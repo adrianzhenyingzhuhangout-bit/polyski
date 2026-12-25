@@ -1,0 +1,240 @@
+// Turns a track (a list of pieces) into a 3D course: a ribbon sampled every metre,
+// plus the queries the physics needs. No rendering in here.
+import { Vector3 } from '../vendor/three.module.min.js';
+
+const RAD = Math.PI / 180;
+export const WALL_H = 1.1;
+export const SLAB = 1.2;
+const CELL = 8;
+const cellKey = (x, z) => (x + 4096) * 8192 + (z + 4096);
+
+// Box filter with a window that shrinks at the ends of a run.
+function smooth(a, half) {
+  const n = a.length;
+  const sum = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + a[i];
+  return a.map((_, i) => {
+    const lo = Math.max(0, i - half);
+    const hi = Math.min(n - 1, i + half);
+    return (sum[hi + 1] - sum[lo]) / (hi - lo + 1);
+  });
+}
+const smooth2 = (a, half) => smooth(smooth(a, Math.ceil(half / 2)), Math.floor(half / 2));
+
+function layout(track) {
+  const runs = [{ raw: [], gap: 0, drop: 0 }];
+  const gates = [];
+  const pylons = [];
+  let turnsOver = 0; // full pitch rotations made by loops so far
+  const add = (n, piece, p, fn) => {
+    const run = runs[runs.length - 1];
+    n = Math.max(2, Math.round(n));
+    for (let i = 0; i < n; i++) {
+      run.raw.push({
+        k: 0, pitch: 0, detail: 0, bank: 0, lat: 0, w: p.width, wall: !!p.walls, ice: !!p.ice, piece, kerb: false, guide: false,
+        ...fn(i, n),
+      });
+    }
+  };
+  const here = () => [runs.length - 1, runs[runs.length - 1].raw.length];
+  const slope = (deg) => -deg * RAD + turnsOver;
+
+  add(16, -1, { width: 12, walls: true }, () => ({ pitch: slope(8) }));
+
+  track.pieces.forEach((p, id) => {
+    const pitch = slope(p.steep);
+    if (p.type === 'straight') add(p.len, id, p, () => ({ pitch }));
+    else if (p.type === 'checkpoint') {
+      add(6, id, p, () => ({ pitch }));
+      gates.push({ type: 'checkpoint', at: here() });
+      add(6, id, p, () => ({ pitch }));
+    } else if (p.type === 'turn') {
+      add(p.radius * p.angle * RAD, id, p, () => ({ pitch, k: p.dir / p.radius, bank: p.dir * p.bank * RAD, kerb: true }));
+    } else if (p.type === 'jump') {
+      add(16, id, p, () => ({ pitch: slope(-p.lip), kerb: true }));
+      runs.push({ raw: [], gap: p.gap, drop: p.drop });
+      add(26, id, p, (i) => ({ pitch, kerb: i < 6 }));
+    } else if (p.type === 'bumps') {
+      const wave = 14;
+      add(p.count * wave, id, p, (i) => ({
+        pitch, detail: Math.atan((Math.PI * p.height) / wave) * Math.sin((i / wave) * 2 * Math.PI),
+      }));
+    } else if (p.type === 'slalom') {
+      const n0 = here();
+      add((p.count + 0.5) * p.spacing, id, p, () => ({ pitch }));
+      for (let i = 0; i < p.count; i++) {
+        pylons.push({ at: [n0[0], n0[1] + Math.round((i + 0.75) * p.spacing)], x: (i % 2 ? 1 : -1) * p.width * 0.17 });
+      }
+    } else if (p.type === 'loop') {
+      // Straight lead in and out, so banking from neighbouring turns does not twist the loop.
+      const len = p.radius * 2 * Math.PI;
+      add(14, id, p, () => ({ pitch }));
+      add(len, id, p, (i, n) => ({
+        pitch: pitch + (i / n) * 2 * Math.PI, lat: (p.dir * (p.width + 3)) / len, kerb: true, guide: true,
+      }));
+      turnsOver += 2 * Math.PI;
+      add(14, id, p, () => ({ pitch: pitch + 2 * Math.PI }));
+    }
+  });
+
+  const end = { width: 14, walls: true };
+  add(12, track.pieces.length, end, () => ({ pitch: slope(8) }));
+  gates.push({ type: 'finish', at: here() });
+  add(60, track.pieces.length, end, (i) => ({ pitch: slope(i < 20 ? 4 : -6) }));
+  return { runs, gates, pylons };
+}
+
+export function buildCourse(track) {
+  const { runs: plan, gates, pylons } = layout(track);
+  const samples = [];
+  const runs = [];
+  const pos = new Vector3(0, 0, 0);
+  const dir = new Vector3();
+  let yaw = 0;
+
+  plan.forEach((run, ri) => {
+    const { raw } = run;
+    if (ri > 0) {
+      pos.x += Math.sin(yaw) * run.gap;
+      pos.z -= Math.cos(yaw) * run.gap;
+      pos.y -= run.drop;
+    }
+    const k = smooth2(raw.map((r) => r.k), 7);
+    const pitch = smooth2(raw.map((r) => r.pitch), 10);
+    const bank = smooth2(raw.map((r) => r.bank), 15);
+    const w = smooth2(raw.map((r) => r.w), 6);
+    const lat = smooth2(raw.map((r) => r.lat), 6);
+    const first = samples.length;
+    raw.forEach((r, i) => {
+      const th = pitch[i] + r.detail;
+      const f = new Vector3(Math.sin(yaw), 0, -Math.cos(yaw));
+      const r0 = new Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+      const t = f.clone().multiplyScalar(Math.cos(th));
+      t.y = Math.sin(th);
+      const n0 = f.clone().multiplyScalar(-Math.sin(th));
+      n0.y = Math.cos(th);
+      const n = n0.multiplyScalar(Math.cos(bank[i])).addScaledVector(r0, Math.sin(bank[i])).normalize();
+      dir.copy(t).addScaledVector(r0, lat[i]).normalize();
+      const right = dir.clone().cross(n).normalize();
+      // Step along the average of neighbouring directions so surface and normals agree.
+      if (i > 0) pos.addScaledVector(samples.at(-1).t, 0.5).addScaledVector(dir, 0.5);
+      samples.push({
+        p: pos.clone(), t: dir.clone(), n: right.clone().cross(dir).normalize(), r: right,
+        w: w[i], wall: r.wall, ice: r.ice, kerb: r.kerb, guide: r.guide, piece: r.piece, run: ri, s: samples.length,
+      });
+      yaw += k[i];
+    });
+    pos.addScaledVector(dir, 0.5);
+    runs.push({ first, last: samples.length - 1 });
+  });
+
+  return new Course(track, samples, runs, gates, pylons);
+}
+
+export class Course {
+  constructor(track, samples, runs, gates, pylons) {
+    this.track = track;
+    this.samples = samples;
+    this.runs = runs;
+    const index = ([run, i]) => Math.min(runs[run].first + i, runs[run].last);
+    this.gates = gates.map((g) => ({ type: g.type, i: index(g.at), s: samples[index(g.at)] }));
+    this.checkpoints = this.gates.filter((g) => g.type === 'checkpoint');
+    this.finish = this.gates.at(-1);
+    this.pylons = pylons.map((o) => {
+      const s = samples[index(o.at)];
+      return { p: s.p.clone().addScaledVector(s.r, o.x), n: s.n, r: 0.6, h: 2.6, x: o.x, i: s.s };
+    });
+    this.grid = new Map();
+    const v = new Vector3();
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      if (a.run !== b.run) continue;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const s of [a, b]) {
+        for (const side of [-1, 1]) {
+          for (const h of [-1.5, 3]) {
+            v.copy(s.p).addScaledVector(s.r, side * (s.w / 2 + 1)).addScaledVector(s.n, h);
+            x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
+            z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
+          }
+        }
+      }
+      for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) {
+        for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {
+          const key = cellKey(cx, cz);
+          if (!this.grid.has(key)) this.grid.set(key, []);
+          this.grid.get(key).push(i);
+        }
+      }
+    }
+  }
+
+  static hit() {
+    return { i: -1, u: 0, x: 0, h: 0, w: 0, wall: false, ice: false, guide: false, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3() };
+  }
+
+  // Finds the piece of ribbon closest above or below a point. Returns false if there is none.
+  // x is the sideways offset from the centre line, h the height above the surface.
+  query(p, out, margin = 0, lo = -1, hi = 3) {
+    const list = this.grid.get(cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL)));
+    out.i = -1;
+    if (!list) return false;
+    let best = Infinity;
+    for (const i of list) {
+      const a = this.samples[i];
+      const b = this.samples[i + 1];
+      const da = (p.x - a.p.x) * a.t.x + (p.y - a.p.y) * a.t.y + (p.z - a.p.z) * a.t.z;
+      const db = (b.p.x - p.x) * b.t.x + (b.p.y - p.y) * b.t.y + (b.p.z - p.z) * b.t.z;
+      if (da < 0 || db < 0 || da + db < 1e-6 || da + db > 4) continue;
+      const u = da / (da + db);
+      TMP.c.copy(a.p).lerp(b.p, u);
+      TMP.n.copy(a.n).lerp(b.n, u).normalize();
+      TMP.r.copy(a.r).lerp(b.r, u).normalize();
+      TMP.d.copy(p).sub(TMP.c);
+      const h = TMP.d.dot(TMP.n);
+      const x = TMP.d.dot(TMP.r);
+      const w = a.w + (b.w - a.w) * u;
+      if (h < lo || h > hi || Math.abs(x) > w / 2 + margin || Math.abs(h) >= best) continue;
+      best = Math.abs(h);
+      out.i = i; out.u = u; out.x = x; out.h = h; out.w = w; out.wall = a.wall; out.ice = a.ice; out.guide = a.guide;
+      out.n.copy(TMP.n); out.r.copy(TMP.r); out.c.copy(TMP.c);
+      out.t.copy(a.t).lerp(b.t, u).normalize();
+    }
+    return out.i >= 0;
+  }
+
+  // Pieces that pass through another part of the run, for the editor to flag.
+  overlaps() {
+    const bad = new Set();
+    const cells = new Map();
+    this.samples.forEach((s, i) => {
+      if (i % 3) return;
+      const cx = Math.floor(s.p.x / 20);
+      const cz = Math.floor(s.p.z / 20);
+      for (let x = cx - 1; x <= cx + 1; x++) {
+        for (let z = cz - 1; z <= cz + 1; z++) {
+          for (const j of cells.get(cellKey(x, z)) || []) {
+            const o = this.samples[j];
+            if (i - j < 30 || o.piece === s.piece) continue;
+            if (Math.hypot(s.p.x - o.p.x, s.p.z - o.p.z) < (s.w + o.w) / 2 && Math.abs(s.p.y - o.p.y) < 4.5) {
+              bad.add(s.piece);
+            }
+          }
+        }
+      }
+      const key = cellKey(cx, cz);
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(i);
+    });
+    return bad;
+  }
+
+  // Where a skier starts from: the gate, a checkpoint, or any piece (editor test runs).
+  spawnAt(i) {
+    const s = this.samples[Math.min(i, this.samples.length - 2)];
+    return { p: s.p.clone(), f: s.t.clone(), n: s.n.clone() };
+  }
+}
+
+const TMP = { c: new Vector3(), n: new Vector3(), r: new Vector3(), d: new Vector3() };

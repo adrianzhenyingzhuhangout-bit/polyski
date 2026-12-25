@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PolySki</title>
+<meta name="claude:search" content="PolySki is a low poly 3D downhill skiing time trial game with a track editor, similar in style to PolyTrack. Ski five built-in runs with the arrow keys, carving, sliding, jumping and looping against the clock and your own ghost. Build your own runs from snap-together pieces and share them as codes.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="menu">
+<canvas id="view" aria-label="3D view of the ski run"></canvas>
+
+<main id="menu">
+  <h1>PolySki</h1>
+  <p id="loading">Building the mountain&hellip;</p>
+  <div id="runs" role="listbox" aria-label="Runs"></div>
+  <div id="run-info"></div>
+  <div class="row" id="run-actions">
+    <button id="play" class="main" type="button">Ski this run</button>
+    <button id="edit" type="button">Edit</button>
+    <button id="delete" type="button" hidden>Delete</button>
+  </div>
+  <div class="row small">
+    <button id="new-run" type="button">New run</button>
+    <button id="import" type="button">Load a code</button>
+  </div>
+  <div class="row toggles">
+    <label class="check"><input type="checkbox" id="set-sound"> Sound</label>
+    <label class="check"><input type="checkbox" id="set-ghost"> Ghost</label>
+    <label class="check"><input type="checkbox" id="set-high"> High detail</label>
+  </div>
+</main>
+
+<div id="hud">
+  <div id="hud-top"><span id="hud-gates"></span><span id="hud-split" hidden></span></div>
+  <button id="hud-menu" type="button">Pause</button>
+  <div id="hud-time">0:00.000</div>
+  <div id="hud-speed"><b>0</b> km/h
+    <div id="slide" role="img" aria-label="How hard you are sliding"><i id="slide-l"></i><i id="slide-r"></i></div>
+  </div>
+  <div id="hint">
+    <div class="keys" aria-hidden="true"><kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd></div>
+    <dl>
+      <dt>Left, right</dt><dd>Tap to carve. Hold to slide and brake.</dd>
+      <dt>Up</dt><dd>Push off, then tuck for speed. In the air, tip forward to match the landing.</dd>
+      <dt>Down</dt><dd>Lean back. In the air, lift your tips.</dd>
+      <dt>Enter, R</dt><dd>Back to checkpoint, restart.</dd>
+    </dl>
+    <p>Press any arrow to go</p>
+  </div>
+  <div id="touch" aria-hidden="true">
+    <button data-key="left" type="button" tabindex="-1">&larr;</button><button data-key="right" type="button" tabindex="-1">&rarr;</button>
+    <button data-key="down" type="button" tabindex="-1">&darr;</button><button data-key="up" type="button" tabindex="-1">&uarr;</button>
+  </div>
+</div>
+
+<section id="card" hidden aria-live="polite">
+  <h2 id="card-title"></h2>
+  <p id="card-big"></p>
+  <p id="card-text"></p>
+  <div class="row" id="card-actions"></div>
+</section>
+
+<div id="editor">
+  <header>
+    <button id="ed-exit" type="button">Done</button>
+    <input id="ed-name" maxlength="28" aria-label="Run name" autocomplete="off">
+    <select id="ed-theme" aria-label="Time of day"></select>
+    <button id="ed-undo" type="button">Undo</button>
+    <button id="ed-redo" type="button">Redo</button>
+    <button id="ed-share" type="button">Share</button>
+    <button id="ed-test" class="main" type="button">Test run</button>
+  </header>
+  <p id="ed-note" role="status" hidden></p>
+  <section id="ed-panel">
+    <h2 id="ed-title"></h2>
+    <div id="ed-params"></div>
+    <div class="row small">
+      <button id="ed-left" type="button">Earlier</button>
+      <button id="ed-right" type="button">Later</button>
+      <button id="ed-copy" type="button">Copy</button>
+      <button id="ed-delete" type="button">Delete</button>
+      <button id="ed-test-here" type="button">Test from here</button>
+    </div>
+  </section>
+  <footer>
+    <div id="ed-stats"></div>
+    <div id="ed-strip" aria-label="Pieces in this run"></div>
+    <div id="ed-add" aria-label="Add a piece"></div>
+  </footer>
+</div>
+
+<dialog id="share">
+  <h2>Share this run</h2>
+  <p>Anyone can paste this code under Load a code on the menu.</p>
+  <textarea id="share-code" readonly rows="5" aria-label="Run code"></textarea>
+  <div class="row"><button id="share-copy" class="main" type="button">Copy code</button><button id="share-close" type="button">Close</button></div>
+</dialog>
+<dialog id="load">
+  <form id="load-form">
+    <h2>Load a run</h2>
+    <p id="load-text">Paste a code that starts with POLYSKI1.</p>
+    <textarea id="load-code" rows="5" aria-label="Run code" autocomplete="off"></textarea>
+    <div class="row"><button class="main" type="submit">Add to my runs</button><button id="load-close" type="button">Cancel</button></div>
+  </form>
+</dialog>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

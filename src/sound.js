@@ -1,0 +1,96 @@
+// All sound is made here from noise and simple tones, so there is nothing to download.
+export class Sound {
+  constructor() { this.on = true; this.ctx = null; }
+
+  // Browsers only allow audio after a click or key press.
+  wake() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      const ctx = this.ctx = new AC();
+      this.out = ctx.createGain();
+      this.out.gain.value = this.on ? 0.55 : 0;
+      this.out.connect(ctx.destination);
+      const buf = this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const layer = (type, freq, q) => {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const f = ctx.createBiquadFilter();
+        f.type = type; f.frequency.value = freq; f.Q.value = q;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        src.connect(f).connect(g).connect(this.out);
+        src.start();
+        return { f, g };
+      };
+      this.wind = layer('bandpass', 400, 0.7);
+      this.glide = layer('lowpass', 900, 0.5);
+      this.edge = layer('bandpass', 2600, 0.6);
+    } catch { this.ctx = null; }
+  }
+
+  toggle(on) {
+    this.on = on;
+    if (this.ctx) this.out.gain.setTargetAtTime(on ? 0.55 : 0, this.ctx.currentTime, 0.05);
+  }
+
+  update(sim) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const live = sim && sim.mode !== 'wiped';
+    const v = live ? Math.min(1, sim.speed / 38) : 0;
+    const set = (p, x) => p.setTargetAtTime(x, t, 0.06);
+    set(this.wind.g.gain, v * v * 0.55);
+    set(this.wind.f.frequency, 300 + v * 900);
+    const down = live && sim.grounded ? 1 : 0;
+    set(this.glide.g.gain, down * Math.min(0.16, v * 0.3));
+    const bite = Math.min(1, Math.abs(Math.sin(sim?.slip || 0)) * 1.5) * Math.min(1, v * 2.2);
+    set(this.edge.g.gain, down * (bite * 0.42 + (sim?.mode === 'tumble' ? 0.25 : 0)));
+    set(this.edge.f.frequency, sim?.hit.ice ? 4300 : 1700 + bite * 900);
+  }
+
+  tone(freq, at = 0, len = 0.16, gain = 0.16, type = 'triangle') {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + at;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(this.out);
+    o.start(t);
+    o.stop(t + len + 0.02);
+  }
+
+  thump(power) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.noise;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(260 + power * 700, t);
+    f.frequency.exponentialRampToValueAtTime(90, t + 0.25);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(Math.min(1, 0.25 + power), t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22 + power * 0.25);
+    s.connect(f).connect(g).connect(this.out);
+    s.start(t, Math.random());
+    s.stop(t + 0.6);
+  }
+
+  event(e) {
+    if (e.type === 'land' && e.air > 0.25) this.thump(Math.min(0.8, e.impact / 18));
+    else if (e.type === 'crash') this.thump(0.9);
+    else if (e.type === 'wipe') { this.thump(1); this.tone(110, 0.02, 0.5, 0.2, 'sawtooth'); }
+    else if (e.type === 'wall' && e.impact > 2) this.thump(Math.min(0.7, e.impact / 16));
+    else if (e.type === 'checkpoint') { this.tone(660); this.tone(990, 0.09); }
+    else if (e.type === 'finish') [523, 659, 784, 1047].forEach((f, i) => this.tone(f, i * 0.1, 0.3, 0.18));
+  }
+}

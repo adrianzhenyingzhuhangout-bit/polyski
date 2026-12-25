@@ -1,0 +1,11 @@
+{
+  "name": "polyski",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Low poly downhill ski time trials with a track editor.",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test"
+  }
+}

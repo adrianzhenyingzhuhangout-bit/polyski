@@ -1,0 +1,467 @@
+// The skier simulation. Deterministic, fixed step, no rendering or DOM.
+// The skier is a point at the skis plus an orientation. Skis point where you steer,
+// momentum keeps going where it was, and edge grip pulls the two together.
+import { Vector3, Quaternion, Matrix4 } from '../vendor/three.module.min.js';
+import { Course, WALL_H, SLAB } from './course.js';
+
+export const DT = 1 / 120;
+const RAD = Math.PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const approach = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
+
+// Every number worth tuning lives here.
+export const TUNE = {
+  gravity: 13,
+  // Steering
+  brakeDelay: 0.5, // seconds of holding a direction before the slide begins
+  brakeRamp: 1.5, // seconds from the start of the slide to fully sideways
+  carveSlip: 9 * RAD, // how far the skis lead the momentum in a carve
+  slideSlip: 84 * RAD, // and in a full slide
+  carveTurn: 1.7, // rad/s
+  slideTurn: 2.4,
+  counterTurn: 2.2, // multiplier when steering out of a slide
+  settleTurn: 2.4, // skis swing back in line when nothing is held
+  grip: 20, // m/s^2 sideways at normal load
+  iceGrip: 0.38,
+  // Going forward
+  pushSpeed: 9, // the up arrow pushes below this speed, and tucks above it
+  push: 6.5,
+  drag: 0.0046,
+  tuckDrag: 0.0029,
+  backDrag: 0.0066,
+  friction: 0.28,
+  // Air: weak on purpose
+  airPitch: 1.1, // rad/s^2
+  airRoll: 0.8,
+  airYaw: 0.6,
+  airDamp: 2,
+  airFollow: 1.5, // body slowly follows the flight path
+  // Crashes
+  crashImpact: 17,
+  wipeImpact: 27,
+  crashTilt: 52 * RAD,
+};
+
+export function skiQuat(f, n, out) {
+  const r = new Vector3().crossVectors(f, n).normalize();
+  const b = f.clone().negate();
+  return out.setFromRotationMatrix(new Matrix4().makeBasis(r, n, b));
+}
+
+export class SkierSim {
+  constructor(course, ground = null) {
+    this.course = course;
+    this.ground = ground; // optional (x, z) => height of the mountain below the track
+    this.p = new Vector3();
+    this.v = new Vector3();
+    this.q = new Quaternion();
+    this.w = new Vector3(); // spin, world space
+    this.hit = Course.hit();
+    this.prev = new Vector3();
+    this.reset(course.spawnAt(4));
+  }
+
+  reset(spawn, speed = 0) {
+    this.p.copy(spawn.p);
+    this.prev.copy(spawn.p);
+    this.v.copy(spawn.f).multiplyScalar(speed);
+    skiQuat(spawn.f, spawn.n, this.q);
+    this.w.set(0, 0, 0);
+    this.mode = 'ski'; // ski, tumble, rise, wiped
+    this.timer = 0;
+    this.grounded = true;
+    this.air = 0;
+    this.hold = 0;
+    this.holdDir = 0;
+    this.brake = 0;
+    this.steer = 0;
+    this.leanF = 0;
+    this.leanS = 0;
+    this.slip = 0;
+    this.load = TUNE.gravity;
+    this.compress = 0;
+    this.wobble = 0;
+    this.pushing = 0;
+    this.sample = 0;
+    this.scrape = 0;
+    this.events = [];
+    this.time = 0;
+    this.lastN = spawn.n.clone();
+    this.lastF = spawn.f.clone();
+    this.groundPitch = 0;
+    this.wasGrounded = false;
+    return this;
+  }
+
+  // Starts the clock. Gates before the first one given do not need to be passed.
+  startRun(gate = 0) {
+    this.time = 0;
+    this.nextGate = gate;
+    this.finished = false;
+    this.splits = [];
+  }
+
+  get speed() { return this.v.length(); }
+  fwd(out) { return out.set(0, 0, -1).applyQuaternion(this.q); }
+  up(out) { return out.set(0, 1, 0).applyQuaternion(this.q); }
+
+  step(input) {
+    const dt = DT;
+    if (this.mode === 'wiped') return;
+    if (!this.finished) this.time += dt;
+    this.prev.copy(this.p);
+    const active = this.mode === 'ski';
+    this.readInput(active ? input : NONE, dt);
+
+    // Slightly lighter inside loops, so an honest run-up is enough to get round.
+    this.v.y -= TUNE.gravity * (this.grounded && this.hit.guide ? 0.7 : 1) * dt;
+    if (this.mode === 'tumble' || this.mode === 'rise') this.tumble(dt);
+    else if (this.grounded) this.ski(input, dt);
+    else this.fly(dt);
+
+    const k = this.leanF > 0 ? lerp(TUNE.drag, TUNE.tuckDrag, this.leanF) : lerp(TUNE.drag, TUNE.backDrag, -this.leanF);
+    this.v.multiplyScalar(1 - Math.min(0.5, k * this.v.length() * dt));
+    this.p.addScaledVector(this.v, dt);
+
+    this.collide(dt);
+    if (this.mode !== 'wiped') this.checkGates();
+  }
+
+  readInput(input, dt) {
+    const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (dir !== 0 && dir === this.holdDir) this.hold += dt;
+    else this.hold = 0;
+    this.holdDir = dir;
+    const target = this.grounded ? clamp((this.hold - TUNE.brakeDelay) / TUNE.brakeRamp, 0, 1) : 0;
+    this.brake = target > this.brake ? target : approach(this.brake, target, 3.5 * dt);
+    this.steer = approach(this.steer, dir, 9 * dt);
+    const lean = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+    this.leanF += (lean - this.leanF) * Math.min(1, 7 * dt);
+    this.leanS += (dir - this.leanS) * Math.min(1, 8 * dt);
+    this.compress = Math.max(0, this.compress - this.compress * 5 * dt);
+    this.wobble = Math.max(0, this.wobble - dt * 1.1);
+  }
+
+  ski(input, dt) {
+    const n = this.lastN;
+    const f = this.fwd(A).addScaledVector(n, -A.dot(n)).normalize();
+    const vt = B.copy(this.v).addScaledVector(n, -this.v.dot(n));
+    const speed = vt.length();
+
+    // Angle from momentum to skis, positive when the skis point right of it.
+    let slip = 0;
+    if (speed > 0.5) {
+      const vd = C.copy(vt).divideScalar(speed);
+      const vr = D.crossVectors(vd, n);
+      slip = Math.atan2(f.dot(vr), f.dot(vd));
+    }
+
+    let turn = 0;
+    const fast = smoothstep(3, 7, speed);
+    if (Math.abs(this.steer) > 0.05) {
+      const dir = Math.sign(this.steer);
+      const limit = lerp(TUNE.carveSlip, TUNE.slideSlip, Math.pow(this.brake, 0.85));
+      let rate = lerp(TUNE.carveTurn, TUNE.slideTurn, this.brake) * Math.abs(this.steer);
+      if (slip * dir < 0) rate *= TUNE.counterTurn;
+      const room = Math.max(0, limit - slip * dir);
+      turn = dir * lerp(rate, Math.min(rate, room / dt), fast);
+    } else if (speed > 2) {
+      turn = -clamp(slip * 4, -1, 1) * TUNE.settleTurn * smoothstep(2, 5, speed);
+    }
+    turn += this.wobble * Math.sin(this.time * 17) * 0.9;
+    f.applyAxisAngle(n, -turn * dt);
+    this.slip = speed > 1 ? slip : 0;
+
+    // Edge grip. Skis at a small angle turn you; skis across your path stop you.
+    const side = D.crossVectors(f, n);
+    const vs = vt.dot(side);
+    const surface = this.hit.ice ? TUNE.iceGrip : 1;
+    const load = clamp(this.load / TUNE.gravity, 0.3, 1.8);
+    const posture = 1 - 0.1 * Math.abs(this.leanF);
+    const skid = 1 - 0.22 * smoothstep(20 * RAD, 70 * RAD, Math.abs(slip));
+    const grip = TUNE.grip * surface * load * posture * skid;
+    const pull = Math.min(grip * dt, Math.abs(vs) * Math.min(1, 6.5 * dt));
+    const hold = speed < 3 ? Math.min(grip * dt, Math.abs(vs)) : pull;
+    this.v.addScaledVector(side, -Math.sign(vs) * hold);
+    // A clean carve gives most of that speed back.
+    const after = E.copy(this.v).addScaledVector(n, -this.v.dot(n)).length();
+    if (after > 1 && after < speed) {
+      const keep = 0.8 * (1 - smoothstep(12 * RAD, 34 * RAD, Math.abs(slip)));
+      this.v.addScaledVector(E, ((speed - after) * keep) / after);
+    }
+
+    // Loops shift sideways as they go round, so the track helps you follow them.
+    if (this.hit.guide && speed > 3) {
+      const off = E.crossVectors(this.v, this.hit.t).dot(n) / speed;
+      f.applyAxisAngle(n, off * 5 * dt);
+      this.v.applyAxisAngle(n, off * 5 * dt);
+    }
+
+    const along = this.v.dot(f);
+    this.pushing = 0;
+    if (input.up && along < TUNE.pushSpeed) {
+      this.pushing = 1 - clamp(along / TUNE.pushSpeed, 0, 1) ** 2;
+      this.v.addScaledVector(f, TUNE.push * this.pushing * dt);
+    }
+    const fr = Math.min(TUNE.friction * (this.hit.ice ? 0.4 : 1) * dt, speed);
+    if (speed > 0.01) this.v.addScaledVector(vt, -fr / speed);
+
+    // The run-out past the finish line is short, so help the skier stop in it.
+    if (this.finished && speed > 1) this.v.addScaledVector(vt, -Math.min(8 * dt, speed) / speed);
+
+    skiQuat(f, n, Q);
+    this.q.copy(Q);
+  }
+
+  fly(dt) {
+    const f = this.fwd(A);
+    const r = B.set(1, 0, 0).applyQuaternion(this.q);
+    const u = this.up(C);
+    const speed = this.v.length();
+    const a = D.set(0, 0, 0);
+    a.addScaledVector(r, -this.leanF * TUNE.airPitch);
+    a.addScaledVector(f, this.leanS * TUNE.airRoll);
+    a.addScaledVector(u, -this.leanS * TUNE.airYaw);
+    if (speed > 4) {
+      const off = E.crossVectors(f, this.v).divideScalar(speed);
+      a.addScaledVector(r, off.dot(r) * TUNE.airFollow);
+    }
+    a.addScaledVector(f, r.y * TUNE.airFollow * 0.8); // slowly level out
+    this.w.addScaledVector(a, dt).multiplyScalar(1 - TUNE.airDamp * dt);
+    spin(this.q, this.w, dt);
+  }
+
+  tumble(dt) {
+    this.timer -= dt;
+    const s = this.v.length();
+    if (this.grounded && this.mode === 'tumble' && s > 0.1) this.v.multiplyScalar(Math.max(0, 1 - (7.5 * dt) / s));
+    if (this.timer > 0 || !this.grounded) return;
+    if (this.mode === 'tumble') {
+      this.mode = 'rise';
+      this.timer = 0.55;
+      // Get up facing the way you were sliding, or down the run if you stopped.
+      const n = this.lastN;
+      const f = A.copy(s > 3 ? this.v : this.hit.t);
+      f.addScaledVector(n, -f.dot(n)).normalize();
+      skiQuat(f, n, this.q);
+      this.events.push({ type: 'rise' });
+    } else {
+      this.mode = 'ski';
+      this.air = 0;
+    }
+  }
+
+  // Hitting something. Bigger impacts move up from a stumble, to a fall, to the end of the run.
+  crash(impact, cause) {
+    if (this.mode === 'tumble' || this.mode === 'wiped') {
+      if (impact > TUNE.wipeImpact) this.wipe(cause, impact);
+      return;
+    }
+    if (impact > TUNE.wipeImpact) return this.wipe(cause, impact);
+    this.events.push({ type: 'crash', cause, impact, v: this.v.clone() });
+    this.v.multiplyScalar(0.5);
+    this.mode = 'tumble';
+    this.timer = lerp(1.0, 1.7, smoothstep(6, TUNE.wipeImpact, impact));
+    this.hold = 0;
+  }
+
+  wipe(cause, impact) {
+    this.mode = 'wiped';
+    this.events.push({ type: 'wipe', cause, impact, v: this.v.clone() });
+  }
+
+  land(n, impact) {
+    const u = this.up(A);
+    const tilt = Math.acos(clamp(u.dot(n), -1, 1));
+    const f = this.fwd(B);
+    const vt = C.copy(this.v).addScaledVector(n, -this.v.dot(n));
+    const speed = vt.length();
+    const across = speed > 6 ? Math.acos(clamp(f.dot(vt) / speed, -1, 1)) : 0;
+    // Landing on your side or head is far worse than the same drop on your skis.
+    const force = impact * (1 + smoothstep(20 * RAD, 85 * RAD, tilt)) + (tilt > TUNE.crashTilt ? speed * 0.08 : 0);
+    if (force > TUNE.wipeImpact) return this.wipe('landing', force);
+    if (force > TUNE.crashImpact || tilt > TUNE.crashTilt || across > 65 * RAD) return this.crash(Math.max(force, 7), 'landing');
+    const rough = clamp(smoothstep(9 * RAD, TUNE.crashTilt, tilt) + smoothstep(10, TUNE.crashImpact, impact) * 0.6, 0, 1);
+    this.v.multiplyScalar(1 - 0.3 * rough);
+    this.wobble = rough * 1.1;
+    this.compress = clamp(impact / 9, 0.15, 1);
+    this.events.push({ type: 'land', impact, rough, air: this.air });
+  }
+
+  collide(dt) {
+    const hit = this.hit;
+    const { course } = this;
+    const on = course.query(this.p, hit, 0.15, -1, 3);
+    let contact = false;
+    if (on) {
+      this.sample = hit.i;
+      const vn = this.v.dot(hit.n);
+      if (hit.h <= 0.02 && vn < 2) {
+        // Clipping the edge of a landing from below
+        if (hit.h < -0.55 && this.air > 0.2) {
+          const speed = this.speed;
+          this.v.multiplyScalar(0.3);
+          this.p.addScaledVector(hit.n, -hit.h);
+          this.crash(speed, 'edge');
+        } else {
+          this.p.addScaledVector(hit.n, -hit.h);
+        }
+        contact = true;
+        if (vn < 0) this.v.addScaledVector(hit.n, -vn);
+        this.load = lerp(this.load, Math.max(0, -vn / dt), 0.08);
+        this.lastN.copy(hit.n);
+        if (this.air > 0.14) {
+          if (this.mode === 'ski') this.land(hit.n, -vn);
+          else if (-vn > TUNE.crashImpact) this.crash(-vn * 1.3, 'landing');
+          else if (this.air > 0.3) this.events.push({ type: 'thud', impact: -vn });
+        }
+        if (this.mode === 'ski' && this.air > 0.02) this.settle(hit.n);
+        this.air = 0;
+      }
+      if (this.mode !== 'wiped') this.walls(hit, dt);
+    }
+    if (!contact) {
+      this.air += dt;
+      this.load = lerp(this.load, 0, 0.05);
+    }
+    const was = this.grounded;
+    this.grounded = contact || this.air < 0.05;
+    if (was && !this.grounded) this.takeoff();
+    if (this.grounded && !contact) this.lastN.copy(on ? hit.n : this.lastN);
+
+    this.trackTurn(dt);
+    this.pylons();
+    if (!on || hit.h < -0.5) this.faces();
+
+    if (this.ground && this.mode !== 'wiped') {
+      const y = this.ground(this.p.x, this.p.z);
+      if (this.p.y < y) {
+        this.p.y = y;
+        this.wipe('off', Math.max(-this.v.y, 0));
+        this.events.at(-1).soft = -this.v.y < TUNE.crashImpact;
+      }
+    }
+    if (this.mode !== 'wiped' && this.air > 12) this.wipe('off', 0);
+  }
+
+  // Rotate upright onto the surface without changing where the skis point.
+  settle(n) {
+    const f = this.fwd(A);
+    f.addScaledVector(n, -f.dot(n));
+    if (f.lengthSq() < 1e-4) f.copy(this.v);
+    skiQuat(f.normalize(), n, this.q);
+  }
+
+  // Remember how fast the ground was tipping you, for the moment you leave it.
+  trackTurn(dt) {
+    const f = this.fwd(A);
+    if (this.grounded && this.wasGrounded) {
+      const r = B.set(1, 0, 0).applyQuaternion(this.q);
+      const rate = clamp(C.crossVectors(this.lastF, f).dot(r) / dt, -2, 2);
+      this.groundPitch = lerp(this.groundPitch, rate, 0.12);
+    }
+    this.wasGrounded = this.grounded;
+    this.lastF.copy(f);
+  }
+
+  takeoff() {
+    if (this.mode !== 'ski') return;
+    this.w.set(1, 0, 0).applyQuaternion(this.q).multiplyScalar(this.groundPitch * 0.4);
+    this.brake = 0;
+    this.events.push({ type: 'takeoff' });
+  }
+
+  walls(hit, dt) {
+    this.scrape = Math.max(0, this.scrape - dt * 5);
+    const edge = hit.w / 2 - 0.8; // room for a leaning body
+    const side = Math.sign(hit.x);
+    if (!hit.wall || hit.h > WALL_H || Math.abs(hit.x) < edge) return;
+    const out = this.v.dot(hit.r) * side;
+    this.p.addScaledVector(hit.r, side * edge - hit.x);
+    hit.x = side * edge;
+    if (out <= 0) return;
+    this.v.addScaledVector(hit.r, -side * out * 1.2);
+    this.v.multiplyScalar(1 - Math.min(0.3, out * 0.018));
+    const s = this.v.length();
+    if (s > 0.1) this.v.multiplyScalar(Math.max(0, 1 - (3 * dt) / s));
+    this.scrape = 1;
+    if (out > 1.5) this.events.push({ type: 'wall', impact: out });
+    if (out > 11) this.crash(out * 1.15, 'wall');
+  }
+
+  pylons() {
+    for (const o of this.course.pylons) {
+      const d = A.copy(this.p).sub(o.p);
+      const h = d.dot(o.n);
+      if (h < -0.5 || h > o.h) continue;
+      d.addScaledVector(o.n, -h);
+      const dist = d.length();
+      const min = o.r + 0.35;
+      if (dist >= min) continue;
+      d.divideScalar(dist || 1);
+      const into = -this.v.dot(d);
+      this.p.addScaledVector(d, min - dist);
+      if (into <= 0) continue;
+      this.v.addScaledVector(d, into * 1.3);
+      this.events.push({ type: 'wall', impact: into });
+      if (into > 5) this.crash(into * 0.95, 'pylon');
+    }
+  }
+
+  // Flying into the front of a landing.
+  faces() {
+    for (const run of this.course.runs) {
+      const s = this.course.samples[run.first];
+      const now = A.copy(this.p).sub(s.p);
+      if (now.lengthSq() > 200) continue;
+      const before = B.copy(this.prev).sub(s.p);
+      if (before.dot(s.t) >= 0 || now.dot(s.t) < 0) continue;
+      const h = now.dot(s.n);
+      if (h > -0.5 || h < -SLAB - 1.6 || Math.abs(now.dot(s.r)) > s.w / 2 + 0.3) continue;
+      const speed = this.v.dot(s.t);
+      this.p.addScaledVector(s.t, -now.dot(s.t) - 0.4);
+      this.v.addScaledVector(s.t, -speed * 1.2);
+      this.crash(speed * 1.4, 'edge');
+      return;
+    }
+  }
+
+  checkGates() {
+    const gate = this.course.gates[this.nextGate];
+    if (!gate || this.finished) return;
+    const { s } = gate;
+    const a = A.copy(this.prev).sub(s.p).dot(s.t);
+    const d = B.copy(this.p).sub(s.p);
+    const b = d.dot(s.t);
+    if (a >= 0 || b < 0) return;
+    if (Math.abs(d.dot(s.r)) > s.w / 2 + 2 || d.dot(s.n) < -2 || d.dot(s.n) > 14) return;
+    // Time at the line itself, not at the end of the step.
+    const t = this.time - DT * (b / (b - a));
+    this.nextGate++;
+    this.splits.push(t);
+    if (gate.type === 'finish') {
+      this.finished = true;
+      this.time = t;
+      this.events.push({ type: 'finish', time: t });
+    } else {
+      this.events.push({ type: 'checkpoint', index: this.nextGate - 1, time: t });
+    }
+  }
+}
+
+function spin(q, w, dt) {
+  const len = w.length();
+  if (len < 1e-6) return;
+  Q.setFromAxisAngle(E.copy(w).divideScalar(len), len * dt);
+  q.premultiply(Q).normalize();
+}
+
+const NONE = {};
+const A = new Vector3();
+const B = new Vector3();
+const C = new Vector3();
+const D = new Vector3();
+const E = new Vector3();
+const Q = new Quaternion();
