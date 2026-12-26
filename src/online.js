@@ -1,9 +1,10 @@
 // Levels shared between players: official and community levels, and the queue of
-// submissions waiting for an admin. Uses the claude.ai page's database; its access rules
-// decide who may write, so the admin controls in the page are only a way in, not the lock.
+// submissions waiting for an admin. Uses the claude.ai page's database there, and
+// Firebase anywhere else (firebase.js). The database's access rules decide who may write, so the admin controls in the page are only a way in, not the lock.
 //
 //   levels/<id>        { tab: 'official' | 'community', grade, code, at }   admins write, all read
 //   submissions/<uid>  { items: { <level id>: { code, at, status } } }      each player writes their own
+import config from './firebase-config.js';
 import { decodeTrack, encodeTrack, hash } from './pieces.js';
 
 const GRADES = ['green', 'blue', 'red', 'black'];
@@ -24,10 +25,17 @@ export class Online {
 
   async start() {
     const { claude } = window;
-    if (!claude?.use) return this.set('off');
+    if (!claude?.use && !config) return this.set('off');
     const slow = setTimeout(() => this.set('lost'), 10000);
-    this.user = claude.use('user').catch(() => null);
-    this.db = await claude.use('db').catch(() => null);
+    if (claude?.use) {
+      this.user = claude.use('user').catch(() => null);
+      this.db = await claude.use('db').catch(() => null);
+    } else {
+      const there = import('./firebase.js').then((m) => m.connect(config));
+      this.user = there.then((t) => t.user, () => null);
+      this.db = await there.then((t) => t.db, () => null);
+      if (!this.db) { clearTimeout(slow); return this.set('lost'); }
+    }
     if (!this.db) { clearTimeout(slow); return this.set('off'); }
     this.db.collection('levels').onSnapshot((snap) => {
       const all = snap.docs.map((d) => [d.data(), d.id]).filter(([d]) => typeof d.code === 'string')
@@ -39,13 +47,26 @@ export class Online {
       this.set(snap.metadata.fromCache ? this.state : 'ready');
     }, () => { clearTimeout(slow); this.set('lost'); });
     const user = await this.user;
-    this.uid = (await user?.id()) ?? null;
-    if (!this.uid) return;
-    this.db.doc('submissions/' + this.uid).onSnapshot((snap) => {
-      this.mine = snap.data()?.items || {};
-      this.mineRead = !snap.metadata.fromCache;
-      this.onChange();
-    }, () => {});
+    this.watchMine((await user?.id()) ?? null);
+  }
+
+  // Follows this player's own submissions. Resolves once they have been read.
+  watchMine(uid) {
+    if (uid === this.uid) return this.mineRead;
+    this.stopMine?.();
+    this.uid = uid;
+    this.mine = {};
+    this.mineRead = !uid ? null : new Promise((done, fail) => {
+      this.stopMine = this.db.doc('submissions/' + uid).onSnapshot((snap) => {
+        if (snap.metadata.hasPendingWrites) return; // not "submitted" until it is saved
+        this.mine = snap.data()?.items || {};
+        if (!snap.metadata.fromCache) done();
+        this.onChange();
+      }, fail);
+      setTimeout(() => fail(new Error('timeout')), 12000);
+    });
+    this.mineRead?.catch(() => {});
+    return this.mineRead;
   }
 
   set(state) {
@@ -73,7 +94,11 @@ export class Online {
   statusOf(track) { return this.mine[safe(track.id)]?.status; }
 
   async submit(track) {
-    if (!this.db || !this.uid || !this.mineRead) throw new Error('unavailable');
+    if (!this.db) throw new Error('unavailable');
+    const user = await this.user;
+    if (!this.uid && user?.join) this.watchMine(await user.join());
+    if (!this.uid) throw new Error('unavailable');
+    await this.mineRead;
     const lid = safe(track.id);
     const old = Object.entries(this.mine).filter(([k]) => k !== lid).sort(([, a], [, b]) => b.at - a.at);
     const waiting = old.filter(([, s]) => s.status === 'waiting');
@@ -86,11 +111,12 @@ export class Online {
 
   // ---- Admins ----
 
-  // Whether this account may manage levels: true, false, or null when there is nothing to manage here.
+  // Whether this account may manage levels: true, false, null when there is nothing to manage
+  // here, or 'sign in' when signing in could change the answer.
   async unlock() {
     if (!this.db) return null;
     const user = await this.user;
-    if ((await user?.canEdit()) === false) return false;
+    if ((await user?.canEdit()) === false) return user.signIn ? 'sign in' : false;
     this.stop ??= this.db.collection('submissions').onSnapshot((snap) => {
       this.review = snap.docs.flatMap((d) => Object.entries(d.data().items || {})
         .filter(([, s]) => s?.status === 'waiting' && typeof s.code === 'string')
@@ -99,6 +125,11 @@ export class Online {
       this.onChange();
     }, () => { this.stop = null; });
     return true;
+  }
+
+  async signIn() {
+    const user = await this.user;
+    this.watchMine(await user.signIn());
   }
 
   lock() {

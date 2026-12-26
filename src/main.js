@@ -26,6 +26,7 @@ let hintDone = false;
 let splitTimer = 0;
 let tab = 'official';
 let admin = false;
+let asking = false; // the PIN was right, but the admin still has to sign in
 let note = '';
 
 const editor = new Editor(stage, { onTest: testRun, onExit: () => { selected = editor.track; tab = 'custom'; note = ''; $('menu').dataset.view = 'levels'; showMenu(); } });
@@ -127,7 +128,7 @@ function emptyNote() {
     loading: 'Loading community levels.',
     ready: 'No community levels yet. Submit one of yours from the Custom tab.',
     lost: "Community levels can't be reached right now.",
-    off: 'Community levels appear when you are signed in on the claude.ai page.',
+    off: 'Community levels are not available here.',
   }[online.state];
 }
 
@@ -185,7 +186,9 @@ const GRADES = { green: 'Easy', blue: 'Medium', red: 'Hard', black: 'Expert' };
 
 function adminActions() {
   const box = $('admin-actions');
-  $('admin-bar').hidden = !admin;
+  $('admin-bar').hidden = !admin && !asking;
+  $('admin-in').hidden = !asking;
+  $('admin-off').textContent = asking ? 'Cancel' : 'Leave admin';
   const t = selected;
   const custom = tabOf(t) === 'custom';
   box.hidden = !admin || !online.db || TRACKS.includes(t) || tabOf(t) !== tab;
@@ -205,7 +208,7 @@ function adminActions() {
     b.onclick = async () => {
       if (label === 'Remove' && b.textContent === label) { b.textContent = 'Really remove?'; return; }
       b.disabled = true;
-      try { await fn(grade.value); box.dataset.for = ''; say(done); list(); } catch { b.disabled = false; say('That did not save. Only the owner and Editors of this page can change shared levels.'); }
+      try { await fn(grade.value); box.dataset.for = ''; say(done); list(); } catch { b.disabled = false; say('That did not save. Check your connection, and that this account is an admin.'); }
     };
     return b;
   };
@@ -224,15 +227,25 @@ function adminActions() {
 }
 
 async function unlock() {
-  const ok = await online.unlock();
-  admin = ok !== false;
-  if (screen === 'editor') { editor.say(admin ? 'Admin is on. Press Done to manage levels.' : NOT_YOURS); return; }
+  let ok;
+  try { ok = await online.unlock(); } catch { ok = false; }
+  asking = ok === 'sign in';
+  admin = ok === true || ok === null;
+  if (screen === 'editor') { editor.say(admin ? 'Admin is on. Press Done to manage levels.' : asking ? 'Press Done, then sign in under Levels.' : NOT_YOURS); return; }
   if (screen !== 'menu') return;
   openLevels();
-  if (ok === null) say('Admin is on, but shared levels are only available on the claude.ai page.');
+  if (ok === null) say('Admin is on, but shared levels are not available here.');
   if (ok === false) say(NOT_YOURS);
+  if (asking) say('Sign in with the admin Google account. This browser will remember it.');
 }
-const NOT_YOURS = 'This account cannot manage levels. The owner of the page can make you an Editor.';
+const NOT_YOURS = 'This account cannot manage levels.';
+
+// Called straight from the click, because browsers block sign-in windows opened any later.
+async function signIn() {
+  try { await online.signIn(); } catch { say('The sign-in did not finish. Try again.'); return; }
+  await unlock();
+  if (asking) say('That Google account is not an admin. Try another one.');
+}
 
 const boxKey = pinBoxes({ onOpen: () => { clearKeys(); pause(true); }, onUnlock: unlock });
 
@@ -466,7 +479,8 @@ $('play').onclick = play;
 $('open-levels').onclick = () => openLevels(tabOf(selected));
 $('levels-back').onclick = goHome;
 for (const name of TABS) $('tab-' + name).onclick = () => pickTab(name);
-$('admin-off').onclick = () => { admin = false; online.lock(); say(''); list(); };
+$('admin-in').onclick = signIn;
+$('admin-off').onclick = () => { admin = asking = false; online.lock(); say(''); list(); };
 
 $('submit').onclick = () => {
   $('send-text').textContent = `An admin looks at every level before it is added. Ready to send "${selected.name}"?`;

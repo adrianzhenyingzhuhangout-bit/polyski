@@ -50,8 +50,8 @@ select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px soli
 #tabs button[aria-selected=true]:focus-visible { outline-color: #fff; }
 #menu #runs:empty { display: none; }
 #levels-note { font-size: 15px; color: var(--soft); } #levels-note:empty { display: none; }
-#admin-bar { display: flex; align-items: center; justify-content: space-between; padding-left: 12px; background: var(--gold); }
-#admin-bar button { background: none; }
+#admin-bar { display: flex; align-items: center; gap: 0 4px; padding-left: 12px; background: var(--gold); }
+#admin-bar b { margin-right: auto; } #admin-bar button { padding: 0 10px; background: none; }
 #admin-actions select { font-size: 16px; }
 h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
 #menu #runs { flex: 1 1 140px; min-height: 140px; overflow-y: auto; margin-left: -26px; }

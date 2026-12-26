@@ -40,6 +40,8 @@ A level is a chain of pieces. New pieces snap onto the end of the selected one, 
 | `src/course.js` | Turns pieces into a 3D ribbon and answers "what is under me" |
 | `src/pieces.js` | Piece types, their limits, and share codes |
 | `src/online.js` | Shared levels, submissions and approvals |
+| `src/firebase.js` | The same, stored in Firebase when the game is not on claude.ai |
+| `firestore.rules` | Who may read and write there. Paste into the Firebase console |
 | `src/admin.js` | Admin sign-in |
 | `src/tracks.js` | Built-in runs |
 | `src/skier.js` | Skier model, poses and ragdoll |
@@ -55,4 +57,4 @@ npm test
 
 The tests check the handling, and have the bot finish every built-in run without falling.
 
-three.js 0.187.0 is included in `vendor/` (MIT).
+three.js 0.187.0 (MIT) and the parts of the Firebase SDK 13.5.1 the game uses (Apache 2.0) are included in `vendor/`.
