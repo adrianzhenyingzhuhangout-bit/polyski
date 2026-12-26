@@ -4,6 +4,7 @@ import { Vector3 } from '../vendor/three.module.min.js';
 import { TUNE } from './physics.js';
 
 const ROWS = 27; // m/s through cones and rocks
+const ICY = 23; // and when they stand on ice
 
 const A = new Vector3();
 const B = new Vector3();
@@ -48,7 +49,10 @@ export class Bot {
       limit = Math.min(limit, Math.sqrt(here * here + 2 * 6 * Math.max(0, j - i - 4)));
     }
     const row = this.sim.course.lanes.find((o) => o.i > i);
-    if (row && row.i - i < 110) limit = Math.min(limit, Math.sqrt(ROWS * ROWS + 2 * 5 * Math.max(0, row.i - i - 12)));
+    if (row && row.i - i < 110) {
+      const past = samples[row.i].ice ? ICY : ROWS;
+      limit = Math.min(limit, Math.sqrt(past * past + 2 * 5 * Math.max(0, row.i - i - 12)));
+    }
     return limit * this.pace;
   }
 

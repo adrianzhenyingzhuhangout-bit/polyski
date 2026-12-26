@@ -5,9 +5,8 @@
 //   levels/<id>        { tab: 'official' | 'community', grade, code, at }   admins write, all read
 //   submissions/<uid>  { items: { <level id>: { code, at, status } } }      each player writes their own
 import config from './firebase-config.js';
-import { decodeTrack, encodeTrack, hash } from './pieces.js';
+import { cleanGrade, decodeTrack, encodeTrack, hash } from './pieces.js';
 
-const GRADES = ['green', 'blue', 'red', 'black'];
 const KEEP = 8; // submissions kept per player
 const safe = (id) => id.replace(/[^\w-]/g, '').slice(0, 40) || 'level';
 
@@ -82,7 +81,7 @@ export class Online {
       t = { code, track: track && Object.assign(track, { id }) };
       this.known.set(id, t);
     }
-    return t.track && Object.assign(t.track, { grade: GRADES.includes(grade) ? grade : 'custom' }, extra);
+    return t.track && Object.assign(t.track, { grade: cleanGrade(grade) }, extra);
   }
 
   // The same level sent again by the same person keeps its id, so it updates instead of piling up.

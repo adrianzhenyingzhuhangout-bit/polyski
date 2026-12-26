@@ -59,7 +59,7 @@ export class Sound {
     const gust = 1 + 0.12 * Math.sin(t * 1.7) + 0.08 * Math.sin(t * 4.3 + 1);
     set(this.wind.g.gain, WIND * snow * gust);
     const bite = Math.min(1, Math.abs(Math.sin(sim?.slip || 0)) * 1.5) * Math.min(1, v * 2.2);
-    fade(this.edge.g.gain, down * (bite * 0.42 + (sim?.mode === 'tumble' ? 0.25 : 0)));
+    fade(this.edge.g.gain, down * (bite * 0.42 + (sim?.mode === 'tumble' ? 0.25 : 0) + (sim?.poling || 0) * Math.min(1, v * 2.2) * 0.16));
     set(this.edge.f.frequency, sim?.hit.ice ? 4300 : 1700 + bite * 900);
   }
 
@@ -120,7 +120,7 @@ export class Sound {
     else if (e.type === 'wipe') { this.thump(1); this.tone(110, 0.02, 0.5, 0.2, 'sawtooth'); }
     else if (e.type === 'wall' && e.impact > 2) this.thump(Math.min(0.7, e.impact / 16));
     else if (e.type === 'cone') { this.thump(0.25); this.tone(190 + Math.random() * 60, 0, 0.09, 0.22, 'square'); }
-    else if (e.type === 'rock') this.thump(Math.min(1, 0.4 + e.impact / 25));
+    else if (e.type === 'rock' || e.type === 'tree') this.thump(Math.min(1, 0.4 + e.impact / 25));
     else if (e.type === 'checkpoint') { this.tone(660); this.tone(990, 0.09); }
     else if (e.type === 'finish') [523, 659, 784, 1047].forEach((f, i) => this.tone(f, i * 0.1, 0.3, 0.18));
   }

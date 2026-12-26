@@ -1,6 +1,6 @@
 # PolySki
 
-A low poly downhill ski time trial, in the spirit of PolyTrack. Official, community and custom levels, a ghost of your best time, replays of it ("Watch best run" on the Levels screen, and behind the menu), and a track editor with share codes.
+A low poly downhill ski time trial, in the spirit of PolyTrack. Official, community and custom levels, a ghost of your best time, replays of it ("Watch best run" on the Levels screen, and behind the menu), a skier you can dress, and a track editor with share codes.
 
 ## Play
 
@@ -14,11 +14,11 @@ Then go to http://localhost:8080.
 
 ## Controls
 
-| Key | On snow | In the air (weak) |
+| Key | On snow | In the air |
 | --- | --- | --- |
-| Left, right | Tap to carve. After 0.5 s of holding, the skis swing sideways and brake, harder the longer you hold | Roll and turn a little |
-| Up | Walk below 5 km/h, with extra push, even uphill. Push off below about 40 km/h, tuck above it | Tip forward |
-| Down | Lean back, which slows you | Tip back |
+| Left, right | Tap to carve. After 0.5 s of holding, the skis swing sideways and brake, harder the longer you hold | Roll. Hold for a side flip |
+| Up | Walk below 15 km/h, with extra push, even uphill. Push off below about 40 km/h, tuck above it | Tip forward. Hold for a front flip |
+| Down | Lean back and dig both poles into the snow ahead, which slows you to a stop. Weaker on ice | Tip back. Hold for a back flip |
 | R | Back to the last checkpoint at a standstill, clock still running. You wait there until you press an arrow. Press R again before moving to start over | |
 | T | Restart | |
 | C | First or third person | |
@@ -26,7 +26,17 @@ Then go to http://localhost:8080.
 
 Every arrow leans the skier, on the snow and off it.
 
-Hard landings, walls and rocks knock you down, which costs speed and a second or two. The worst ones, such as a bad landing from a great height, end the run. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
+Air control builds up over the first third of a second, so small hops stay calm. Let go of the arrows and the spin dies down.
+
+On landing it is the height you fall that hurts, not how fast you are going forward. Hard landings, walls, rocks and trees knock you down, which costs speed and a second or two. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running and the body keeps sliding: it still hits whatever is in its way, and passes checkpoints and the finish if it gets that far. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
+
+## Skier
+
+The Skier button on the menu changes headgear, jacket style, bib number, scarf, backpack and every colour. Drag the picture to turn it. The choice is kept in the browser.
+
+## Difficulty
+
+Levels carry the signs of a ski hill: green circle, blue square, single black diamond, and double black diamond. Levels graded on the old scale move over by themselves: red became single black, and black became double black.
 
 ## Editor
 
@@ -34,8 +44,9 @@ A level is a chain of pieces. New pieces snap onto the end of the selected one, 
 
 The buttons above the strip put things on the track:
 
-- Cone and Rock go wherever you click, on every part except the finish, the upside down part of a loop, and the spot where the skier starts. Drag them, nudge them with the arrow keys, or use the sliders.
-- Ramp goes on straights only. Its rotation is free: "Jump" points it up the way you ski, "Landing" turns it to slope down. Its back and sides are solid.
+- Cone, Rock and Tree go wherever you click, on every part except the finish, the upside down part of a loop, and the spot where the skier starts. Drag them, nudge them with the arrow keys, or use the sliders.
+- Ramp goes on straights only. Its rotation is free: "Jump" points it up the way you ski, "Landing" turns it to slope down. Side tilt leans it over, which throws you into a roll as you leave it. Its back and sides are solid.
+- Mogul brush heaps up snow where you press and hold: the longer you hold, the higher it gets, up to about a third of its width. Its Flatten setting takes snow away again.
 - Ice brush paints ice where you press and hold, as wide as you set it. Its Snow setting paints snow back. Drag beside the track to look around while you paint. The "All ice" box of a piece covers all of it at once.
 
 Levels made when there were still pieces with rows of cones or rocks load as straights with the same cones and rocks on them.
@@ -53,6 +64,8 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/admin.js` | Admin sign-in |
 | `src/tracks.js` | Built-in runs |
 | `src/skier.js` | Skier model, poses and ragdoll |
+| `src/looks.js` | What the skier can wear |
+| `src/wardrobe.js` | The Skier screen's view |
 | `src/cones.js` | Cones that tumble when hit |
 | `src/blur.js` | Speed blur above 70 km/h |
 | `src/race.js` | One attempt: camera, effects, ghost, checkpoints |

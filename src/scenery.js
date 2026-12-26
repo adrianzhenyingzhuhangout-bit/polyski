@@ -216,7 +216,7 @@ export function merge(list) {
   return out;
 }
 
-function treeGeometry(look) {
+export function treeGeometry(look) {
   const parts = [paint(new T.CylinderGeometry(0.28, 0.36, 1.6, 5).translate(0, 0.8, 0), 0x6b4a3a)];
   for (const [r, h, y, c] of [[2.1, 3, 2.6, 0], [1.65, 2.7, 4.3, 1], [1.1, 2.4, 5.9, 2]]) {
     parts.push(paint(new T.ConeGeometry(r, h, 6).translate(0, y, 0), look.trees[c]));

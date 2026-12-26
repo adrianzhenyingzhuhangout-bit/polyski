@@ -1,4 +1,4 @@
-// Built-in runs, graded like real pistes. test/tracks.test.js has the bot ski each one
+// Built-in runs. test/tracks.test.js has the bot ski each one
 // to prove it can be finished.
 import { fromRows, makePiece as m, rowsPiece, shapeKey } from './pieces.js';
 
@@ -13,7 +13,7 @@ const wide = { width: 16, walls: true };
 
 const LEVELS = [
   {
-    id: 'first-snow', name: 'First Snow', theme: 'day', grade: 'green',
+    id: 'first-snow', name: 'First Snow', theme: 'day', grade: 'green', by: 'Claude',
     pieces: [
       straight(50, 18, wide), turn(R, 45, 70, 15, 16, wide), turn(L, 80, 64, 14, 20, wide), straight(40, 18, wide),
       check(16, wide), turn(R, 90, 60, 14, 22, wide), rows('slalom', { count: 4, spacing: 24, steep: 15, ...wide }), m('bumps', { count: 2, height: 0.6, steep: 14, ...wide }),
@@ -22,7 +22,7 @@ const LEVELS = [
     ],
   },
   {
-    id: 'switchback', name: 'Switchback', theme: 'day', grade: 'blue',
+    id: 'switchback', name: 'Switchback', theme: 'day', grade: 'green', by: 'Claude',
     pieces: [
       straight(56, 24), turn(L, 60, 50, 16, 24), turn(R, 150, 40, 13, 32), straight(50, 24),
       turn(L, 165, 38, 12, 34), check(18), rows('rocks', { count: 3, spacing: 34, steep: 18, width: 16 }), straight(30, 24), jump(2, 20, 7, 26), straight(40, 24),
@@ -31,7 +31,7 @@ const LEVELS = [
     ],
   },
   {
-    id: 'big-air', name: 'Big Air', theme: 'sunset', grade: 'red',
+    id: 'big-air', name: 'Big Air', theme: 'sunset', grade: 'blue', by: 'Claude',
     pieces: [
       straight(60, 26), jump(6, 26, 10, 28, { width: 16 }), straight(40, 26), turn(R, 70, 58, 15, 28), straight(40, 26),
       jump(8, 36, 15, 32, { width: 18 }), straight(50, 32, { width: 16 }), straight(30, 16), check(14, { width: 14 }), turn(L, 110, 52, 14, 32), straight(44, 28),
@@ -41,7 +41,7 @@ const LEVELS = [
     ],
   },
   {
-    id: 'blue-ice', name: 'Blue Ice', theme: 'night', grade: 'red',
+    id: 'blue-ice', name: 'Blue Ice', theme: 'night', grade: 'blue', by: 'Claude',
     pieces: [
       straight(44, 22), rows('slalom', { count: 7, spacing: 20, steep: 15, width: 16 }), turn(L, 90, 56, 13, 32),
       straight(50, 18, { ice: true, walls: true }), turn(R, 60, 76, 11, 42, { ice: true, width: 16 }),
@@ -51,7 +51,7 @@ const LEVELS = [
     ],
   },
   {
-    id: 'over-the-top', name: 'Over the Top', theme: 'day', grade: 'black',
+    id: 'over-the-top', name: 'Over the Top', theme: 'day', grade: 'blue', by: 'Claude',
     pieces: [
       straight(70, 30), m('loop', { dir: R, radius: 9, steep: 14 }), turn(L, 80, 54, 16, 32, { width: 10 }), rows('rocks', { count: 3, spacing: 32, steep: 20, width: 14 }), straight(40, 28, { width: 12 }),
       jump(4, 32, 14, 32), straight(50, 32), check(16, { width: 10 }), turn(R, 190, 40, 12, 40, { width: 10 }), straight(80, 34, { width: 10 }),
@@ -62,7 +62,7 @@ const LEVELS = [
   },
 ];
 
-// The key is worked out from the short form above, so best times set before rows were spelled out still count.
+// The key is worked out from the short form above, so it does not depend on how the rows are spelled out.
 export const TRACKS = LEVELS.map((t) => ({
   ...t, key: shapeKey(t.pieces), pieces: t.pieces.flatMap((p, id) => (p.type === 'slalom' || p.type === 'rocks' ? fromRows(p, id) : p)),
 }));

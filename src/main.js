@@ -4,17 +4,20 @@ import { Race } from './race.js';
 import { Editor } from './editor.js';
 import { Sound } from './sound.js';
 import { TRACKS } from './tracks.js';
-import { runOutline } from './icons.js';
+import { gradeIcon, runOutline } from './icons.js';
+import { Wardrobe } from './wardrobe.js';
+import { CHOICES, COLOURS, EXTRAS, cleanLook, randomLook } from './looks.js';
 import { Online } from './online.js';
 import { pinBoxes } from './admin.js';
 import { Confetti } from './confetti.js';
 import { Tape } from './replay.js';
-import { cleanTrack, decodeTrack, encodeTrack, makePiece, newId, trackKey } from './pieces.js';
+import { GRADES, cleanTrack, decodeTrack, encodeTrack, makePiece, newId, trackKey } from './pieces.js';
 import { bestFor, customTracks, deleteCustom, saveBest, saveCustom, saveSettings, settings } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('view'));
 const sound = new Sound();
+const wardrobe = new Wardrobe(stage);
 const confetti = new Confetti($('confetti'));
 const keys = { left: false, right: false, up: false, down: false };
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
@@ -69,7 +72,7 @@ addEventListener('resize', frameView);
 
 function setRace(options) {
   race?.remove();
-  race = options ? new Race(stage, options) : null;
+  race = options ? new Race(stage, { look: settings.look, ...options }) : null;
   if (race) race.first = settings.first;
 }
 
@@ -94,14 +97,75 @@ const sameLevel = (a, b) => a === b || (trackKey(a) === trackKey(b) && a.theme =
 
 function openLevels(name = tab) {
   $('menu').dataset.view = 'levels';
+  undress();
   tab = name;
   say('');
   list();
   frameView();
 }
 
+// ---- The Skier screen ----
+
+settings.look = cleanLook(settings.look);
+
+function openWardrobe() {
+  $('menu').dataset.view = 'skier';
+  setRace(null);
+  dress(settings.look);
+  frameView();
+}
+
+function undress() {
+  if (!wardrobe.skier) return;
+  wardrobe.close();
+  preview();
+}
+
+function dress(look) {
+  settings.look = cleanLook(look);
+  saveSettings();
+  wardrobe.wear(settings.look);
+  const now = settings.look;
+  const change = (k) => (e) => {
+    settings.look = cleanLook({ ...settings.look, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+    saveSettings();
+    wardrobe.wear(settings.look);
+  };
+  const row = (text, input, id) => {
+    const l = document.createElement('label');
+    input.id = 'look-' + id;
+    l.append(input, text);
+    return l;
+  };
+  const pick = ([k, [text, all]]) => {
+    const s = Object.assign(document.createElement('select'), { onchange: change(k) });
+    for (const [v, name] of Object.entries(all)) s.append(new Option(name, v));
+    s.value = now[k];
+    const l = row(text, s, k);
+    l.className = 'choice';
+    l.prepend(l.lastChild);
+    return l;
+  };
+  const number = Object.assign(document.createElement('input'), { type: 'text', inputMode: 'numeric', maxLength: 2, value: now.number, autocomplete: 'off' });
+  number.oninput = (e) => { number.value = number.value.replace(/\D/g, ''); change('number')(e); };
+  const bib = row('Bib number', number, 'number');
+  bib.className = 'choice';
+  bib.prepend(bib.lastChild);
+  const box = (cls, ...list) => { const d = document.createElement('div'); d.className = cls; d.append(...list); return d; };
+  $('look').replaceChildren(
+    ...Object.entries(CHOICES).map(pick), bib,
+    box('row extras', ...Object.entries(EXTRAS).map(([k, [text]]) => {
+      const l = row(text, Object.assign(document.createElement('input'), { type: 'checkbox', checked: now[k], onchange: change(k) }), k);
+      l.className = 'check';
+      return l;
+    })),
+    box('colours', ...Object.entries(COLOURS).map(([k, [text]]) => row(text, Object.assign(document.createElement('input'), { type: 'color', value: now[k], oninput: change(k) }), k))),
+  );
+}
+
 function goHome() {
   $('menu').dataset.view = 'home';
+  undress();
   list();
   frameView();
 }
@@ -150,9 +214,11 @@ function list() {
     b.setAttribute('role', 'option');
     b.setAttribute('aria-selected', String(t.id === selected.id));
     const dot = document.createElement('span');
-    dot.className = 'grade ' + t.grade;
+    dot.innerHTML = gradeIcon(t.grade);
+    dot.title = GRADES[t.grade] || '';
     const name = document.createElement('span');
     name.textContent = t.name;
+    if (t.by) name.append(Object.assign(document.createElement('small'), { className: 'by', textContent: `by ${t.by}` }));
     const time = document.createElement('small');
     const best = bestFor(trackKey(t));
     time.textContent = t.review ? 'To review' : best ? clock(best.time) : '';
@@ -187,7 +253,6 @@ const STATUS = {
 
 // ---- Admin ----
 
-const GRADES = { green: 'Easy', blue: 'Medium', red: 'Hard', black: 'Expert' };
 
 function adminActions() {
   const box = $('admin-actions');
@@ -264,6 +329,7 @@ function preview() {
   const { course } = stage;
   const info = document.createElement('p');
   const line = (k, v) => { const b = document.createElement('b'); b.textContent = v; info.append(k + ' ', b, document.createElement('br')); };
+  if (GRADES[selected.grade]) line('Difficulty', GRADES[selected.grade]);
   line('Length', `${course.finish.i - 8} m`);
   line('Drop', `${Math.round(course.samples[8].p.y - course.finish.s.p.y)} m`);
   $('run-info').innerHTML = runOutline(course);
@@ -401,6 +467,7 @@ function finish(e) {
   else if (best && old) lines.push('New personal best');
   else if (best) lines.push('First time on the board');
   else lines.push(`Your best is ${clock(old.time)}`);
+  if (race.sim.mode === 'wiped') lines.push('Slid over the line');
   const buttons = [['Ski again', restart, true]];
   if (!race.practice && bestFor(trackKey(track))?.tape) buttons.push(['Watch best run', () => watch(track)]);
   const others = testing || track.review ? [] : levelsIn(tabOf(track)).filter((t) => !t.review);
@@ -422,6 +489,7 @@ const CAUSES = {
   landing: 'That landing was too hard to ski away from.',
   wall: 'Hit the wall at full speed.',
   rock: 'Hit a rock at full speed.',
+  tree: 'Hit a tree at full speed.',
   ramp: 'Hit the side of a ramp at full speed.',
   edge: 'Came up short and hit the landing.',
   off: 'Fell from the run.',
@@ -489,6 +557,8 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
   } else if (screen === 'editor' && !typing) {
     if (editor.key(e)) e.preventDefault();
+  } else if (screen === 'menu' && $('menu').dataset.view === 'skier') {
+    if (e.key === 'Escape') goHome();
   } else if (screen === 'menu' && !typing) {
     const levels = $('menu').dataset.view === 'levels';
     if (levels && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
@@ -526,7 +596,10 @@ $('hud-view').onclick = (e) => { e.currentTarget.blur(); changeView(); };
 $('play').onclick = play;
 $('replay').onclick = () => watch(selected);
 $('open-levels').onclick = () => openLevels(tabOf(selected));
-$('levels-back').onclick = goHome;
+$('levels-back').onclick = $('skier-back').onclick = goHome;
+$('open-skier').onclick = openWardrobe;
+$('look-random').onclick = () => dress(randomLook());
+$('look-reset').onclick = () => dress({});
 for (const name of TABS) $('tab-' + name).onclick = () => pickTab(name);
 $('admin-in').onclick = signIn;
 $('admin-off').onclick = () => { admin = asking = false; online.lock(); say(''); list(); };
@@ -633,6 +706,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0);
   last = now;
   if (screen === 'editor') editor.update(dt);
+  else if (screen === 'menu' && wardrobe.skier) wardrobe.update(dt);
   else if (race) {
     if (!paused) {
       race.update(dt, keys);
@@ -658,4 +732,4 @@ online.start();
 requestAnimationFrame(frame);
 
 // For automated checks
-window.polyski = { online, stage, sound, keys, get race() { return race; }, editor };
+window.polyski = { online, stage, sound, keys, get race() { return race; }, editor, wardrobe };

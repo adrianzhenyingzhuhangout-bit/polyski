@@ -2,6 +2,8 @@
 import * as T from '../vendor/three.module.min.js';
 import { Course, WALL_H } from './course.js';
 import { markSkier } from './blur.js';
+import { merge, paint } from './scenery.js';
+import { cleanLook } from './looks.js';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const JOINTS = ['pelvis', 'chest', 'head', 'shL', 'shR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'knL', 'knR', 'foL', 'foR', 'tipL', 'tipR', 'talL', 'talR'];
@@ -58,43 +60,39 @@ function clearPole(j, side, k, back, right) {
 }
 
 export class Skier {
-  constructor({ jacket = 0xe5332a, pants = 0x1b2f4b, helmet = 0xffc21a, skis = 0x1d6fd1, ghost = false } = {}) {
+  // A ghost is one pale colour, fading out as it comes close (see Race.playGhost), and without the details.
+  constructor({ look = null, ghost = false } = {}) {
     this.group = new T.Group();
-    const mat = (color) => {
-      const m = new T.MeshLambertMaterial({ color, flatShading: true, transparent: ghost, opacity: ghost ? 0.38 : 1, depthWrite: !ghost });
-      return ghost ? m : markSkier(m);
-    };
-    const M = { jacket: mat(jacket), sleeve: mat(new T.Color(jacket).multiplyScalar(0.86)), pants: mat(pants), helmet: mat(helmet), skis: mat(skis), dark: mat(0x1a2233), lens: mat(0x7fd4ff), white: mat(0xf4f8ff), pole: mat(0x8d99ad) };
-    const add = (geo, m) => {
-      const o = new T.Mesh(geo, m);
+    const wear = cleanLook(ghost ? { jacket: '#9fd8ff', pants: '#6fb4ea', hat: '#d8f1ff', skis: '#9fd8ff', gloves: '#6fb4ea', boots: '#6fb4ea' } : look);
+    const shape = kit(wear, !ghost);
+    const flat = { flatShading: true, transparent: ghost };
+    const mark = (m) => (ghost ? m : markSkier(m));
+    const material = mark(new T.MeshLambertMaterial({ ...flat, vertexColors: true }));
+    const add = (parts, m = material) => {
+      const o = new T.Mesh(merge(parts), m);
       o.castShadow = !ghost;
       o.frustumCulled = false;
       this.group.add(o);
       return o;
     };
-    const limb = (r1, r2, m) => add(new T.CylinderGeometry(r1, r2, 1, 6), m);
-    this.torso = add(new T.CylinderGeometry(0.23, 0.17, 0.56, 7).scale(1, 1, 0.72), M.jacket);
-    this.bib = add(new T.BoxGeometry(0.26, 0.26, 0.05), M.white);
-    this.hips = add(new T.CylinderGeometry(0.17, 0.19, 0.24, 7).scale(1, 1, 0.8), M.pants);
-    this.helmet = add(new T.IcosahedronGeometry(0.175, 1), M.helmet);
-    this.lens = add(new T.BoxGeometry(0.25, 0.1, 0.12), M.lens);
+    this.material = material;
+    this.torso = add(shape.torso);
+    this.hips = add(shape.hips);
+    this.head = add(shape.head);
+    this.bibs = !wear.number || ghost ? [] : shape.bibs.map((place) => {
+      const o = new T.Mesh(place(new T.PlaneGeometry(0.25, 0.25)), mark(bibMaterial(wear.number)));
+      o.frustumCulled = false;
+      this.torso.add(o);
+      return o;
+    });
     this.parts = {};
-    for (const s of ['L', 'R']) {
-      this.parts[s] = {
-        thigh: limb(0.095, 0.125, M.pants), shin: limb(0.075, 0.09, M.pants),
-        upper: limb(0.07, 0.085, M.sleeve), fore: limb(0.055, 0.07, M.sleeve),
-        hand: add(new T.IcosahedronGeometry(0.075, 0), M.dark),
-        boot: add(new T.BoxGeometry(0.13, 0.24, 0.32), M.dark),
-        ski: add(skiGeometry(), M.skis), pole: limb(0.014, 0.014, M.pole),
-      };
-    }
+    for (const s of ['L', 'R']) this.parts[s] = Object.fromEntries(Object.entries(shape.sides).map(([k, make]) => [k, add(make(s === 'L' ? -1 : 1))]));
     this.joints = newJoints();
     this.target = newJoints();
     this.poleDir = { L: V(0, -0.5, 0.86), R: V(0, -0.5, 0.86) };
     this.s = { crouch: 0.35, leanF: 0, leanS: 0, slip: 0, roll: 0, air: 0, push: 0, phase: 0, speed: 0, walk: 0, step: 0, stride: 0, sink: 0 };
     this.unseen = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    this.body = [this.torso, this.bib, this.hips, this.helmet, this.lens].map((o) => [o, o.material]);
-    for (const s of ['L', 'R']) this.body.push([this.parts[s].upper, this.parts[s].upper.material]);
+    this.body = [this.torso, this.hips, this.head, ...this.bibs, ...['L', 'R'].flatMap((s) => [this.parts[s].upper, this.parts[s].shoulder])].map((o) => [o, o.material]);
   }
 
   // Through the skier's eyes the head and chest would block the view. They still cast shadows.
@@ -129,7 +127,7 @@ export class Skier {
     s.stride = sim.walking ? 0.5 : air || sim.mode !== 'ski' ? 0 : Math.max(0, s.stride - dt);
     ease('walk', s.stride > 0 ? 1 : 0, s.stride > 0 ? 22 : 7);
     const foot = Math.floor(s.step / Math.PI);
-    s.step = s.walk > 0.15 ? s.step + dt * 12.5 : 0;
+    s.step = s.walk > 0.15 ? s.step + dt * (9 + sim.speed * 1.7) : 0;
     this.stepped = s.walk > 0.3 && Math.floor(s.step / Math.PI) !== foot;
     s.phase += dt * 7.5;
     s.shake = sim.wobble;
@@ -139,7 +137,9 @@ export class Skier {
     const j = this.target;
     const { roll, leanF, leanS, slip, air, walk = 0, step = 0 } = s;
     const push = s.push * (1 - walk);
-    const c = lerp(s.crouch, 0.16, walk);
+    // Leaning back on the snow, both poles are held out ahead and dug in.
+    const brace = Math.max(0, -leanF) * (1 - air) * (1 - walk) * clamp(s.speed / 2, 0, 1) * clamp(1.5 - Math.abs(slip) * 1.6, 0, 1);
+    const c = lerp(lerp(s.crouch, 0.16, walk), 0.95, brace);
     const beat = Math.sin(s.phase);
     const swing = push * beat;
     // The body sways after a hit, but not when looking through its eyes.
@@ -149,7 +149,7 @@ export class Skier {
     j.pelvis.set(Math.sin(phi) * height, 0.1 + Math.cos(phi) * height,
       c * 0.26 - leanF * 0.14 * (1 + air) + (leanF < 0 ? -leanF * 0.16 : 0));
 
-    const pitch = 0.42 * (1 - walk * 0.45) + Math.max(0, leanF) * (1 - walk * 0.6) * lerp(0.35, 0.72, clamp(s.speed / 14, 0, 1)) + Math.min(0, leanF) * 0.75 + push * 0.35 * (1 - beat) * 0.6;
+    const pitch = 0.42 * (1 - walk * 0.45) + Math.max(0, leanF) * (1 - walk * 0.6) * lerp(0.35, 0.72, clamp(s.speed / 14, 0, 1)) + Math.min(0, leanF) * lerp(0.75, 0.45, brace) + push * 0.35 * (1 - beat) * 0.6;
     const qt = new T.Quaternion().setFromAxisAngle(V(0, 0, 1), -phi * 0.55)
       .multiply(new T.Quaternion().setFromAxisAngle(V(0, 1, 0), slip * 0.62))
       .multiply(new T.Quaternion().setFromAxisAngle(V(1, 0, 0), -pitch));
@@ -181,13 +181,23 @@ export class Skier {
         .addScaledVector(face, lerp(0.36, 0.42, tuck) + swing * 0.12 - push * 0.1)
         .add(V(0, lerp(-0.26, -0.02, tuck) + air * 0.2 - k * leanS * lerp(0.2, 0.05, tuck) + push * beat * 0.16, 0))
         .addScaledVector(face, -Math.cos(step) * k * 0.24 * walk); // arms swing against the legs
+      if (brace) hand.lerp(sh.clone().addScaledVector(right, k * 0.02).addScaledVector(face, 0.44).add(V(0, -0.38, 0)), brace);
       if (s.first) hand.addScaledVector(face, 0.16).add(V(k * 0.1, 0.12, 0));
       const d = V().subVectors(hand, sh);
       if (d.length() > ARM * 1.9) hand.copy(sh).addScaledVector(d.normalize(), ARM * 1.9);
       ik(sh, hand, ARM, V(k * 0.7, -0.8, 0.5), j['el' + side]);
     }
     const back = V(0, lerp(-0.45, -0.12, Math.max(0, leanF)) - push * 0.4 * (1 - beat), 1).normalize();
-    for (const [side, k] of [['L', -1], ['R', 1]]) this.poleDir[side].copy(clearPole(j, side, k, back, right)).applyQuaternion(q);
+    for (const [side, k] of [['L', -1], ['R', 1]]) {
+      const dir = this.poleDir[side].copy(clearPole(j, side, k, back, right));
+      if (brace > 0.01) {
+        // Reaching the snow in front, by way of the outside.
+        const down = clamp(j['ha' + side].y + 0.05, 0.3, 0.96);
+        const dug = face.clone().multiplyScalar(Math.sqrt(1 - down * down)).addScaledVector(right, k * 0.16).add(V(0, -down, 0)).normalize();
+        dir.lerp(dug, brace).addScaledVector(right, k * 0.5 * Math.sin(Math.PI * brace)).normalize();
+      }
+      dir.applyQuaternion(q);
+    }
     for (const n of JOINTS) this.joints[n].copy(j[n]).applyQuaternion(q).add(p);
     this.face = face.applyQuaternion(q);
     this.skiUp = V(Math.sin(phi * 0.75), Math.cos(phi * 0.75), 0).applyQuaternion(q);
@@ -213,16 +223,12 @@ export class Skier {
     const back = V().crossVectors(right, up).normalize();
     this.torso.position.copy(j.pelvis).lerp(j.chest, 0.62);
     basis(this.torso, right, up);
-    this.bib.position.copy(this.torso.position).addScaledVector(back, 0.155).addScaledVector(up, 0.06);
-    this.bib.quaternion.copy(this.torso.quaternion);
     this.hips.position.copy(j.pelvis);
     basis(this.hips, V().subVectors(j.hipR, j.hipL).normalize(), up);
-    this.helmet.position.copy(j.head);
+    this.head.position.copy(j.head);
     const look = limp ? back.clone().negate() : this.face;
     const headUp = V().subVectors(j.head, j.chest).normalize().lerp(UP, limp ? 0 : 0.6).normalize();
-    basis(this.helmet, V().crossVectors(look, headUp).normalize(), headUp);
-    this.lens.position.copy(j.head).addScaledVector(look, 0.12).addScaledVector(headUp, 0.01);
-    this.lens.quaternion.copy(this.helmet.quaternion);
+    basis(this.head, V().crossVectors(look, headUp).normalize(), headUp);
     for (const s of ['L', 'R']) {
       const p = this.parts[s];
       place(p.thigh, j['kn' + s], j['hip' + s]);
@@ -230,6 +236,13 @@ export class Skier {
       place(p.upper, j['el' + s], j['sh' + s]);
       place(p.fore, j['ha' + s], j['el' + s]);
       p.hand.position.copy(j['ha' + s]);
+      p.hand.quaternion.copy(p.fore.quaternion);
+      p.shoulder.position.copy(j['sh' + s]);
+      p.shoulder.quaternion.copy(p.upper.quaternion);
+      p.elbow.position.copy(j['el' + s]);
+      p.elbow.quaternion.copy(p.fore.quaternion);
+      p.knee.position.copy(j['kn' + s]);
+      p.knee.quaternion.copy(p.shin.quaternion);
       const dir = V().subVectors(j['tal' + s], j['tip' + s]).normalize();
       const skiUp = limp ? V().subVectors(j['kn' + s], j['fo' + s]).normalize() : this.skiUp;
       const r = V().crossVectors(skiUp, dir).normalize();
@@ -248,6 +261,92 @@ export class Skier {
 }
 
 const UP = V(0, 1, 0);
+
+// The shapes a skier is built from, painted. In every one, x is to the skier's right, y is up and
+// -z is ahead. Arms, legs and poles are one long, and stretched to fit.
+function kit(w, detail) {
+  const box = (x, y, z, sx, sy, sz, c) => paint(new T.BoxGeometry(sx, sy, sz).translate(x, y, z), c);
+  const tube = (y, top, low, h, c, n = 8, flat = 1) => paint(new T.CylinderGeometry(top, low, h, n).scale(1, 1, flat).translate(0, y, 0), c);
+  const ball = (x, y, z, r, c, fine = 0) => paint(new T.IcosahedronGeometry(r, fine).translate(x, y, z), c);
+  const dim = (c, k) => new T.Color(c).multiplyScalar(k);
+  const more = (...list) => (detail ? list : []);
+  const DARK = 0x1a2233, METAL = 0x9aa5b8;
+  const wide = (y) => 0.2 + (y / 0.56) * 0.06; // the torso narrows towards the waist
+  const band = (y, h, c) => tube(y, wide(y + h / 2) + 0.007, wide(y - h / 2) + 0.007, h, c, 8, 0.74);
+
+  const torso = [tube(0, 0.23, 0.17, 0.56, w.jacket, 8, 0.72), ...more(
+    band(-0.265, 0.05, w.trim), tube(0.31, 0.095, 0.125, 0.1, w.trim), tube(0.39, 0.062, 0.07, 0.12, w.skin, 6), box(0, 0.02, -0.146, 0.018, 0.46, 0.05, w.trim),
+    ...[-1, 1].map((k) => box(k * 0.095, -0.13, -0.128, 0.075, 0.016, 0.03, dim(w.jacket, 0.6))),
+    ...(w.pattern === 'stripes' ? [band(-0.12, 0.045, w.trim), band(0.0, 0.045, w.trim), band(0.12, 0.045, w.trim)] : []),
+    ...(w.pattern === 'halves' ? [band(-0.12, 0.24, w.trim)] : []),
+    ...(w.pattern === 'shoulders' ? [band(0.2, 0.16, w.trim)] : []),
+    ...(w.scarfOn ? [paint(new T.TorusGeometry(0.105, 0.042, 5, 9).rotateX(Math.PI / 2).translate(0, 0.335, 0), w.scarf), box(0.07, 0.2, 0.2, 0.085, 0.3, 0.03, w.scarf), box(0.07, 0.055, 0.2, 0.087, 0.03, 0.032, dim(w.scarf, 0.7))] : []),
+    ...(w.packOn ? [box(0, 0.04, 0.235, 0.29, 0.4, 0.15, w.pack), box(0, 0.23, 0.235, 0.3, 0.06, 0.165, dim(w.pack, 0.75)), box(0, -0.08, 0.32, 0.2, 0.14, 0.04, dim(w.pack, 0.85)),
+      ...[-1, 1].map((k) => box(k * 0.115, 0.06, -0.14, 0.035, 0.38, 0.05, dim(w.pack, 0.7)))] : []),
+  )];
+  // Bibs on the chest and on the back, or on the backpack.
+  const bibs = [(g) => g.rotateY(Math.PI).translate(0, 0.07, -0.18), (g) => g.scale(w.packOn ? 0.8 : 1, w.packOn ? 0.8 : 1, 1).translate(0, 0.07, w.packOn ? 0.345 : 0.18)];
+
+  const hips = [tube(0, 0.17, 0.19, 0.24, w.pants, 8, 0.8), ...more(tube(0.095, 0.182, 0.184, 0.045, DARK, 8, 0.8), box(0, 0.095, -0.15, 0.06, 0.05, 0.02, METAL))];
+
+  const cap = (r, y, tall, c) => paint(new T.SphereGeometry(r, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(1, tall, 1.06).translate(0, y, 0), c);
+  const knit = w.head === 'beanie' || w.head === 'bobble';
+  const head = detail ? [
+    ball(0, -0.025, -0.012, 0.15, w.skin, 1), box(0, -0.06, -0.165, 0.032, 0.05, 0.045, dim(w.skin, 0.92)), box(0, -0.118, -0.135, 0.065, 0.014, 0.02, dim(w.skin, 0.55)),
+    ...(knit ? [cap(0.168, 0.045, 1.12, w.hat), tube(0.04, 0.178, 0.178, 0.065, w.trim, 9, 1.05), ...(w.head === 'bobble' ? [ball(0, 0.265, 0, 0.062, w.trim)] : [])]
+      : [cap(0.186, 0.0, 1, w.hat), tube(-0.025, 0.186, 0.182, 0.05, dim(w.hat, 0.82), 9, 1.06), box(0, 0.03, 0.165, 0.2, 0.14, 0.06, w.hat),
+        ...[-1, 1].flatMap((k) => [box(k * 0.163, -0.06, 0.02, 0.04, 0.13, 0.13, DARK), box(k * 0.07, 0.165, -0.02, 0.022, 0.03, 0.15, DARK)]),
+        ...(w.head === 'mohawk' ? [-0.12, -0.05, 0.02, 0.09, 0.15].map((z, i) => box(0, 0.2 - Math.abs(i - 1.5) * 0.024, z, 0.03, 0.12, 0.065, w.trim)) : [box(0, 0.178, 0.01, 0.04, 0.02, 0.2, w.trim)])]),
+    box(0, 0.012, -0.142, 0.262, 0.112, 0.07, DARK), box(0, 0.014, -0.17, 0.228, 0.08, 0.034, w.goggles), box(0.055, 0.034, -0.188, 0.07, 0.014, 0.004, 0xffffff),
+    paint(new T.CylinderGeometry(0.191, 0.191, 0.036, 9, 1, true).scale(1, 1, 1.05).translate(0, 0.012, 0), DARK), // the strap
+  ] : [ball(0, 0, 0, 0.175, w.hat, 1)];
+
+  const limb = (top, low, c) => tube(0, top, low, 1, c, 7);
+  const sleeve = dim(w.jacket, 0.88);
+  return {
+    torso, bibs, hips, head,
+    sides: {
+      thigh: () => [limb(0.125, 0.095, w.pants)],
+      shin: () => [limb(0.09, 0.075, w.pants), ...more(tube(-0.24, 0.094, 0.1, 0.1, dim(w.pants, 0.75), 7))],
+      knee: () => [ball(0, 0, 0, 0.092, dim(w.pants, 0.86)), ...more(box(0, 0, -0.07, 0.09, 0.11, 0.05, dim(w.pants, 0.65)))],
+      upper: () => [limb(0.085, 0.07, sleeve), ...more(tube(0.05, 0.087, 0.085, 0.16, w.trim, 7))],
+      fore: () => [limb(0.07, 0.055, sleeve)],
+      shoulder: () => [ball(0, 0, 0, 0.1, w.pattern === 'shoulders' && detail ? w.trim : w.jacket)],
+      elbow: () => [ball(0, 0, 0, 0.074, sleeve)],
+      hand: (k) => [ball(0, -0.01, 0, 0.075, w.gloves), ...more(tube(0.075, 0.074, 0.064, 0.07, dim(w.gloves, 0.7), 7), box(-k * 0.055, 0.0, -0.03, 0.035, 0.035, 0.075, w.gloves))],
+      boot: (k) => (detail ? [
+        box(0, -0.085, -0.005, 0.125, 0.05, 0.36, DARK), box(0, -0.02, -0.02, 0.128, 0.1, 0.29, w.boots), box(0, 0.035, -0.06, 0.11, 0.05, 0.17, dim(w.boots, 0.85)),
+        paint(new T.CylinderGeometry(0.092, 0.08, 0.22, 7).rotateX(-0.16).translate(0, 0.13, 0.035), w.boots), paint(new T.CylinderGeometry(0.096, 0.096, 0.03, 7).rotateX(-0.16).translate(0, 0.225, 0.02), DARK),
+        ...[[0.0, -0.11], [0.085, -0.055], [0.165, -0.065]].map(([y, z]) => box(k * 0.03, y + 0.02, z, 0.1, 0.018, 0.07, METAL)),
+      ] : [box(0, 0, 0, 0.13, 0.24, 0.32, w.boots)]),
+      ski: () => [paint(skiGeometry(), w.skis), ...more(
+        box(0, 0.0165, -0.4, 0.05, 0.004, 0.36, w.trim), box(0, 0.0165, 0.55, 0.05, 0.004, 0.4, w.trim), box(0, 0.0165, 0.78, 0.09, 0.004, 0.05, DARK),
+        box(0, 0.03, -0.185, 0.085, 0.05, 0.1, DARK), box(0, 0.035, 0.235, 0.085, 0.07, 0.11, DARK), box(0, 0.06, -0.15, 0.06, 0.02, 0.05, METAL), box(0, 0.02, 0.02, 0.07, 0.012, 0.34, METAL),
+      )],
+      pole: () => [tube(0, 0.013, 0.011, 1, METAL, 6), ...more(tube(0.435, 0.022, 0.019, 0.13, DARK, 6), tube(0.503, 0.028, 0.024, 0.014, w.trim, 6), tube(-0.43, 0.012, 0.055, 0.02, w.trim, 7), tube(0.1, 0.0155, 0.0155, 0.2, w.skis, 6))],
+    },
+  };
+}
+
+// White cloth with the skier's number. Tests have no canvas to draw on.
+function bibMaterial(number) {
+  const m = new T.MeshLambertMaterial({ color: 0xffffff });
+  if (typeof document === 'undefined') return m;
+  const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 });
+  const g = c.getContext('2d');
+  g.fillStyle = '#f7faff';
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#12263d';
+  g.fillRect(0, 0, 128, 14);
+  g.fillRect(0, 114, 128, 14);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '800 92px Saira, Arial, sans-serif';
+  g.fillText(number, 64, 71, 116);
+  m.map = new T.CanvasTexture(c);
+  m.map.colorSpace = T.SRGBColorSpace;
+  return m;
+}
 
 function skiGeometry() {
   const g = new T.BoxGeometry(0.105, 0.03, 1.72, 1, 1, 8);
@@ -325,6 +424,7 @@ export class Ragdoll {
         s.b.p.addScaledVector(d, -move);
       }
     }
+    this.near = this.course.solids.filter((o) => o.p.distanceToSquared(this.centre) < 80);
     for (const n in this.pt) this.touch(this.pt[n]);
   }
 
@@ -350,11 +450,21 @@ export class Ragdoll {
         land(h.r.clone().multiplyScalar(-side), Math.abs(h.x) - edge, 0.05);
       }
     }
+    for (const s of this.near) {
+      d2.subVectors(o.p, s.p);
+      const h = d2.dot(s.up);
+      if (h < -0.3 || h > s.h) continue;
+      const away = d2.addScaledVector(s.up, -h).length();
+      const min = s.r + o.r * 0.6;
+      if (away < min && away > 1e-4) land(d2.divideScalar(away).clone(), min - away, 0.05);
+    }
     const y = this.ground(o.p.x, o.p.z) + o.r;
     if (o.p.y < y) land(UP, y - o.p.y, 0.07, true);
   }
 
   copyTo(joints) { for (const n of JOINTS) joints[n].copy(this.pt[n].p); }
 }
+
+const d2 = V();
 
 export { JOINTS };

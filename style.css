@@ -38,7 +38,7 @@ select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px soli
 }
 #menu { overflow-y: auto; }
 #menu > * { flex: none; }
-#menu[data-view=home] .levels, #menu[data-view=levels] .home, #menu.none :is(#run-info, #run-actions) { display: none; }
+#menu:not([data-view=levels]) .levels, #menu:not([data-view=home]) .home, #menu:not([data-view=skier]) .outfit, #menu[data-view=skier] :is(#run-info, #run-actions), #menu.none :is(#run-info, #run-actions) { display: none; }
 #menu header { display: flex; align-items: center; gap: 14px; } #menu header h2 { font-size: 34px; }
 #picked { margin-top: auto; font-size: 34px; }
 [data-view=home] #run-info svg { width: 110px; height: 110px; } [data-view=home] #run-info p { font-size: 18px; }
@@ -56,14 +56,21 @@ select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px soli
 h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
 #menu #runs { flex: 1 1 140px; min-height: 140px; overflow-y: auto; margin-left: -26px; }
 #runs button {
-  display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 14px 0 26px;
+  display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 14px 0 26px;
   background: none; text-align: left; clip-path: none; font-size: 19px;
 }
+#runs .by { display: block; font-size: 13px; font-weight: 500; line-height: 1.2; opacity: .75; }
 #runs button:hover { background: var(--mist); }
 #runs button[aria-selected=true] { background: var(--ink); color: #fff; }
 #runs small { font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.grade { width: 18px; height: 18px; border-radius: 50%; background: var(--g, #8a9bb0); box-shadow: 0 0 0 2px #fff; }
-.green { --g: #1f9d55; } .blue { --g: #1d6fd1; } .red { --g: #e5332a; } .black { --g: #0b1522; }
+.grade { display: block; height: 24px; margin: auto; }
+#look { display: grid; gap: 8px; }
+#look .choice { display: grid; grid-template-columns: 1fr 180px; align-items: center; } #look .choice > :is(select, input) { width: 100%; }
+#look-number { min-height: 44px; padding: 0 10px; border: 2px solid var(--line); background: #fff; }
+#look .extras { gap: 0 20px; }
+#look .colours { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+#look .colours label { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+#look input[type=color] { width: 44px; height: 32px; padding: 2px; border: 2px solid var(--line); background: #fff; cursor: pointer; }
 #run-info { display: flex; align-items: center; gap: 14px; min-height: 66px; }
 #run-info svg { width: 64px; height: 64px; flex: none; color: var(--red); }
 #run-info p { font-size: 15px; color: var(--soft); }
@@ -135,7 +142,7 @@ body.ended #hud-buttons, body.ended #touch { display: none; }
 #ed-params input[type=range] { grid-column: 1 / -1; width: 100%; height: 24px; margin: 0; accent-color: var(--red); }
 #editor footer { position: fixed; inset: auto 0 0; padding: 8px 12px 10px; background: rgb(255 255 255 / .97); }
 #ed-stats { position: absolute; right: 12px; bottom: 100%; padding: 3px 12px; background: var(--ink); color: #fff; font-size: 15px; }
-#ed-tools { position: absolute; left: 12px; bottom: calc(100% + 8px); display: flex; gap: 6px; }
+#ed-tools { position: absolute; left: 12px; max-width: calc(100% - 24px); bottom: calc(100% + 8px); display: flex; gap: 6px; overflow-x: auto; } #ed-tools button { flex: none; }
 #ed-tools button { background: rgb(255 255 255 / .95); } #ed-tools button[aria-pressed=true] { background: var(--gold); }
 #ed-params .half { font-size: 15px; } #ed-params .half[aria-pressed=true] { background: var(--gold); }
 #ed-strip, #ed-add { position: relative; display: flex; gap: 4px; overflow-x: auto; }

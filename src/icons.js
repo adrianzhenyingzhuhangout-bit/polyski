@@ -23,3 +23,12 @@ export function runOutline(course) {
   const d = pts.map(([x, z], i) => `${i ? 'L' : 'M'}${(((x - x0 + ox) / size) * 40 + 4).toFixed(1)} ${(((z - z0 + oz) / size) * 40 + 4).toFixed(1)}`).join('');
   return `<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 }
+
+// Difficulty signs: green circle, blue square, black diamond, two black diamonds. Levels without one get a dot.
+export function gradeIcon(grade) {
+  const [w, shape, fill] = {
+    green: [24, '<circle cx="12" cy="12" r="9"/>', '#1f9d55'], blue: [24, '<path d="M4 4h16v16H4z"/>', '#1d6fd1'],
+    single: [24, '<path d="M12 2l10 10-10 10L2 12z"/>', '#0b1522'], double: [36, '<path d="M10 3.500l8.500 8.500-8.500 8.500L1.500 12zM26 3.500l8.500 8.500-8.500 8.500-8.500-8.500z"/>', '#0b1522'],
+  }[grade] || [24, '<circle cx="12" cy="12" r="6"/>', '#8a9bb0'];
+  return `<svg class="grade" viewBox="0 0 ${w} 24" style="width:${w}px" aria-hidden="true" fill="${fill}" stroke="#fff" stroke-width="2.500" stroke-linejoin="round">${shape}</svg>`;
+}

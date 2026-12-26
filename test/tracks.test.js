@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from '../src/tracks.js';
 import { buildCourse } from '../src/course.js';
-import { cleanTrack, decodeTrack, encodeTrack, makePiece, PIECES, trackKey, PAINT, packPaint, unpackPaint } from '../src/pieces.js';
+import { cleanTrack, decodeTrack, encodeTrack, makePiece, PIECES, trackKey, GRADES, PAINT, packPaint, unpackPaint } from '../src/pieces.js';
 import { SkierSim } from '../src/physics.js';
+import { Skier } from '../src/skier.js';
+import { cleanLook, randomLook } from '../src/looks.js';
 import { Bot } from '../src/bot.js';
 
 for (const track of TRACKS) {
@@ -85,9 +87,16 @@ test('times belong to the exact shape of a run', () => {
   assert.notEqual(trackKey(a), trackKey(b));
 });
 
+test('a record key does not depend on the order things were added in', () => {
+  const p = makePiece('straight');
+  const add = { items: [['cone', 5, 0]], paint: [10, 5], moguls: '900A' };
+  const pieces = [{ ...p, moguls: add.moguls, paint: add.paint, items: add.items }];
+  assert.equal(trackKey({ id: 'x', pieces }), trackKey({ id: 'x', pieces: cleanTrack({ pieces }).pieces }));
+});
+
 test('cones and rocks placed by hand sit where they were put, and survive a share code', () => {
   const track = cleanTrack({ name: 'Mine', pieces: [
-    { ...makePiece('straight', { len: 60, width: 14 }), items: [['cone', 10.5, -3], ['rock', 30, 2, 1.4], ['rock', 5000, 99, 50], ['tree', 1, 1], 'x', ['cone', NaN, 0]] },
+    { ...makePiece('straight', { len: 60, width: 14 }), items: [['cone', 10.5, -3], ['rock', 30, 2, 1.4], ['rock', 5000, 99, 50], ['bush', 1, 1], 'x', ['cone', NaN, 0]] },
     { type: 'rocks', items: [] }, { type: 'rocks' },
   ] });
   assert.deepEqual(track.pieces[0].items, [['cone', 10.5, -3], ['rock', 30, 2, 1.4], ['rock', 700, 10, 2]]);
@@ -148,4 +157,31 @@ test('painted ice is only where it was painted, and survives a share code', () =
   assert.deepEqual([icy(1, 15, 1), icy(1, 15, -1)], [false, true], 'snow painted on an icy piece');
   assert.ok(icy(2, 15, 1));
   for (const bad of [[1], [-1, 5], [0.5, 2], ['a', 2], [3, 0], [0, 1e9], [NaN, 1], 'x']) assert.ok(!cleanTrack({ pieces: [{ type: 'straight', paint: bad }] }).pieces[0].paint);
+});
+
+test('moguls survive a share code, and keep off edges, gaps, the finish and the start', () => {
+  const all = 'z'.repeat(21 * 60);
+  const track = cleanTrack({ name: 'Bumpy', start: { moguls: all }, pieces: [{ ...makePiece('straight', { len: 60, width: 14 }), moguls: all }, { ...makePiece('jump'), moguls: all }], finish: { moguls: all } });
+  assert.ok(!track.finish);
+  assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
+  assert.deepEqual(decodeTrack(encodeTrack(track)).start, track.start);
+  assert.notEqual(trackKey(track), trackKey({ ...track, start: undefined }));
+  const course = buildCourse(track);
+  const h = (piece, m, x) => { const s = course.samples.find((a) => a.piece === piece && a.m === m); return course.bumpAt(s.s, x).h; };
+  assert.ok(h(0, 30, 0) > 2 && h(-1, 14, 0) > 1);
+  assert.ok(h(0, 30, 7) === 0 && h(-1, 5, 0) === 0 && h(2, 10, 0) === 0 && h(1, 16, 0) === 0);
+  for (const bad of ['a b', '-3A', 5, ['A'], 'A'.repeat(20001), '<b>']) assert.ok(!cleanTrack({ pieces: [{ type: 'straight', moguls: bad }] }).pieces[0].moguls);
+  assert.ok(!cleanTrack({ pieces: [{ type: 'straight', moguls: '99999999A' }] }).pieces[0].moguls, 'past the end is dropped');
+});
+
+test('difficulty follows ski signs, and levels graded the old way are moved over', () => {
+  const grade = (g) => cleanTrack({ pieces: [], grade: g }).grade;
+  assert.deepEqual(['green', 'blue', 'single', 'double', 'red', 'black', 'constructor', 7].map(grade), ['green', 'blue', 'single', 'double', 'single', 'double', 'custom', 'custom']);
+  assert.ok(TRACKS.every((t) => Object.hasOwn(GRADES, t.grade)));
+});
+
+test('a skier look is always complete and safe', () => {
+  const look = cleanLook({ jacket: 'red; x', hat: '#ABCDEF', head: 'constructor', number: '123', scarfOn: 'yes' });
+  assert.deepEqual([look.jacket, look.hat, look.head, look.number, look.scarfOn], ['#e5332a', '#abcdef', 'helmet', '', false]);
+  for (let i = 0; i < 40; i++) { const r = randomLook(); assert.deepEqual(cleanLook(r), r); new Skier({ look: r }); }
 });

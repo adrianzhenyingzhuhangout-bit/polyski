@@ -12,8 +12,10 @@ import { Tape, WAIT, BACK } from './replay.js';
 const UP = new T.Vector3(0, 1, 0);
 const GHOST_EVERY = 8;
 
+const GHOST_SOLID = 20; // metres
+
 export class Race {
-  constructor(stage, { bot = false, startPiece = null, ghost = null, tape = null, onEvent = () => {} } = {}) {
+  constructor(stage, { bot = false, startPiece = null, ghost = null, tape = null, look = null, onEvent = () => {} } = {}) {
     this.stage = stage;
     this.onEvent = onEvent;
     this.ghostData = ghost;
@@ -22,7 +24,7 @@ export class Race {
     this.isBot = bot;
     this.replay = tape; // a recorded run to play back instead of reading the keys
     this.group = new T.Group();
-    this.skier = new Skier();
+    this.skier = new Skier({ look });
     this.trails = new Trails(stage.look);
     this.spray = new Spray(stage.look);
     this.powder = new Powder(stage.look);
@@ -31,7 +33,7 @@ export class Race {
     this.cones.fallen = (i) => this.sim.down.add(i);
     this.group.add(this.skier.group, this.trails.mesh, this.spray.mesh, this.powder.mesh, this.cones.mesh);
     if (ghost) {
-      this.ghost = new Skier({ jacket: 0x9fd8ff, pants: 0x6fb4ea, helmet: 0xd8f1ff, skis: 0x9fd8ff, ghost: true });
+      this.ghost = new Skier({ ghost: true });
       this.group.add(this.ghost.group);
     }
     stage.scene.add(this.group);
@@ -167,9 +169,9 @@ export class Race {
     if (!this.bot && !this.replay && !this.practice && !sim.finished) this.tape.add(Tape.code(keys));
     sim.step(sim.finished ? COAST : this.bot ? this.bot.think() : keys);
     this.steps++;
-    this.cones.step(sim.mode === 'wiped' ? null : sim);
+    this.cones.step(sim);
     if (this.ragdoll) {
-      this.ragdoll.step(DT, sim.mode === 'tumble' ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
+      this.ragdoll.step(DT, sim.mode === 'tumble' || sim.mode === 'wiped' ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
       if (this.ragdoll.impact > 6) {
         this.spray.burst(this.ragdoll.centre, ZERO, 10, 4, this.ground());
         this.powder.burst(this.ragdoll.centre, ZERO, 5 * this.fine, 2.5);
@@ -177,7 +179,7 @@ export class Race {
       }
     }
     if (sim.mode === 'wiped') this.over += DT;
-    if (!this.practice && !sim.finished && sim.mode !== 'wiped' && this.steps % GHOST_EVERY === 0) this.record();
+    if (!this.practice && !sim.finished && this.steps % GHOST_EVERY === 0) this.record();
     for (const e of sim.events) this.handle(e);
     sim.events.length = 0;
   }
@@ -201,6 +203,13 @@ export class Race {
       this.cones.knock(e.index, e.v, e.away);
       this.spray.burst(this.stage.course.cones[e.index].p, e.v.clone().multiplyScalar(0.4), 9, 3.5, this.ground());
       this.powder.burst(sim.p, e.v.clone().multiplyScalar(0.3), 4 * this.fine, 2);
+    } else if (e.type === 'tree') {
+      // Snow shaken out of the branches
+      const top = e.at.p.clone();
+      top.y += e.at.size * 3;
+      const load = Math.min(1, e.impact / 12);
+      this.powder.burst(top, ZERO, 26 * load * this.fine, 3);
+      this.spray.burst(top, ZERO, 40 * load, 3, this.ground());
     } else if (e.type === 'rise') {
       this.ragdoll?.copyTo(this.from);
       this.ragdoll = null;
@@ -216,7 +225,7 @@ export class Race {
       // Standing on the line, where they crossed it, facing down the run.
       const { s } = this.stage.course.gates[e.index];
       const x = T.MathUtils.clamp(sim.p.clone().sub(s.p).dot(s.r), 1 - s.w / 2, s.w / 2 - 1);
-      this.saved = { p: s.p.clone().addScaledVector(s.r, x), f: s.t.clone(), n: s.n.clone() };
+      this.saved = { p: this.stage.course.stand(s, x), f: s.t.clone(), n: s.n.clone() };
     } else if (e.type === 'finish') e.frames = this.frames;
     this.onEvent(e);
   }
@@ -249,6 +258,15 @@ export class Race {
       else this.spray.emit(s, v, 1.2 + bite * 2.4, 0.05 + bite * 0.085, 0.45 + bite * 0.5, ground);
     }
     this.spray.due -= Math.floor(due);
+    // Two plumes where the poles drag, and little chips on ice.
+    this.digs = (this.digs || 0) + dt * sim.poling * Math.min(1, sim.speed / 9) * 130;
+    for (; this.digs >= 1; this.digs--) {
+      const k = Math.floor(this.digs) % 2 ? 'L' : 'R';
+      const tip = this.skier.joints['ha' + k].clone().addScaledVector(this.skier.poleDir[k], 0.98);
+      const v = sim.v.clone().multiplyScalar(0.75).addScaledVector(n, 0.8 + Math.random() * 1.6);
+      if (ice) this.spray.emit(tip, v, 1.1, 0.03, 0.3);
+      else this.spray.emit(tip, v, 1.3, 0.05 + Math.random() * 0.05, 0.6, ground);
+    }
     if (ice) return;
     // A veil of powder: a wisp behind the tails at speed, a cloud off the edges in a slide.
     this.powder.due += dt * this.fine * (Math.max(0, sim.speed - 7) * 1.1 + bite * 170);
@@ -279,6 +297,9 @@ export class Race {
     GQ.set(a[3], a[4], a[5], a[6]).slerp(GR.set(b[3], b[4], b[5], b[6]), t).normalize();
     const m = (k) => a[k] + (b[k] - a[k]) * t;
     this.ghost.pose(GP, GQ, { crouch: m(7), leanF: m(8), leanS: m(9), slip: m(10), roll: m(11), air: m(12), speed: m(13), push: 0, phase: 0 });
+    this.ghostAt = GP;
+    // Gone when it is inside the player, solid from 20 m away.
+    this.ghost.material.opacity = Math.min(1, Math.max(0, (GP.distanceTo(this.p) - 0.6) / (GHOST_SOLID - 0.6)));
   }
 
   aim() {

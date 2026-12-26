@@ -70,17 +70,21 @@ export const MAX_PIECES = 120;
 // Things placed by hand. Each belongs to a piece, so it moves with it. In metres:
 //   ['cone', along, across]
 //   ['rock', along, across, size]
-//   ['ramp', along, across, height, length, width, turned] turned in degrees: 0 rises down the run,
-//     ready to jump from, and 180 falls down the run, ready to land on
+//   ['tree', along, across, size]
+//   ['ramp', along, across, height, length, width, turned, tilt] in degrees: turned 0 rises down the
+//     run, ready to jump from, and 180 falls down the run, ready to land on. Tilt leans the lip over
+//     to the right, to roll whoever jumps from it.
 // "along" is measured from the start of the piece and "across" from its middle, to the right.
-// The start may hold cones and rocks, and the start and finish may hold painted ice.
+// The start may hold all but ramps, and the start and finish may hold painted ice.
 export const MAX_ITEMS = 300;
 export const ROCK = { min: 0.5, max: 2, def: 1 };
+export const TREE = { min: 0.5, max: 1.6, def: 0.9 };
 export const RAMP = {
   height: { label: 'Height', min: 0.4, max: 5, step: 0.1, def: 1.8, unit: ' m' },
   length: { label: 'Length', min: 3, max: 24, step: 0.5, def: 10, unit: ' m' },
   width: { label: 'Width', min: 2, max: 20, step: 0.5, def: 5, unit: ' m' },
   turned: { label: 'Rotation', min: -180, max: 180, step: 5, def: 0, unit: '\u00b0' },
+  tilt: { label: 'Side tilt', min: -45, max: 45, step: 1, def: 0, unit: '\u00b0' },
 };
 export const CLEAR = 7; // metres kept free where the skier stands at the start
 
@@ -91,6 +95,7 @@ export function cleanItem(raw) {
   if (at === null || x === null) return null;
   if (raw[0] === 'cone') return ['cone', at, x];
   if (raw[0] === 'rock') return ['rock', at, x, num(raw[3], ROCK.min, ROCK.max) ?? ROCK.def];
+  if (raw[0] === 'tree') return ['tree', at, x, num(raw[3], TREE.min, TREE.max) ?? TREE.def];
   if (raw[0] === 'ramp') return ['ramp', at, x, ...Object.values(RAMP).map((d, i) => num(raw[3 + i], d.min, d.max) ?? d.def)];
   return null;
 }
@@ -122,12 +127,43 @@ function cleanPaint(raw) {
   return raw.reduce((a, n) => a + n, 0) <= PAINT.cols * PAINT.rows ? raw.slice() : null;
 }
 
-// The items and paint of a piece, or of the start or finish. Leaves out whatever is empty.
+// Moguls are heights on a grid of whole metres over each piece, 21 across. Written as text: a letter
+// is a height, from A for one step to z for 52, and a number is that many flat spots in a row.
+export const SNOW = { cols: 21, rows: 700, step: 0.04, most: 52 };
+export const MAX_SNOW = 20000; // characters in a level
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+export function packMoguls(heights) {
+  let out = '';
+  let flat = 0;
+  for (const h of heights) {
+    if (!h) { flat++; continue; }
+    out += (flat || '') + LETTERS[Math.min(SNOW.most, h) - 1];
+    flat = 0;
+  }
+  return out;
+}
+
+export function unpackMoguls(text) {
+  const out = new Uint8Array(SNOW.cols * SNOW.rows);
+  let i = 0;
+  for (const [t] of text.matchAll(/\d+|[A-Za-z]/g)) {
+    if (/\d/.test(t)) i += Number(t);
+    else out[i++] = LETTERS.indexOf(t) + 1; // past the end is ignored
+  }
+  return out;
+}
+
+const cleanMoguls = (raw) => (typeof raw === 'string' && raw && raw.length <= MAX_SNOW && /^[\dA-Za-z]+$/.test(raw) ? packMoguls(unpackMoguls(raw)) : '');
+
+// The items, moguls and paint of a piece, or of the start or finish. Leaves out whatever is empty.
 function cleanLoad(raw, out, kinds) {
   const items = (Array.isArray(raw?.items) ? raw.items : []).slice(0, MAX_ITEMS).map(cleanItem).filter((o) => o && kinds.includes(o[0]));
   if (items.length) out.items = items;
   const paint = cleanPaint(raw?.paint);
   if (paint) out.paint = paint;
+  const moguls = kinds.length ? cleanMoguls(raw?.moguls) : '';
+  if (moguls) out.moguls = moguls;
   return out;
 }
 
@@ -152,7 +188,7 @@ function cleanPiece(raw) {
   }
   out.walls = typeof raw.walls === 'boolean' ? raw.walls : def.walls;
   out.ice = raw.ice === true;
-  return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'ramp'] : ['cone', 'rock']);
+  return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'ramp'] : ['cone', 'rock', 'tree']);
 }
 
 // ---- Rows from older levels ----
@@ -215,25 +251,35 @@ export function fromRows(p, id) {
   });
 }
 
+// Difficulty, as on the signs at a ski resort. Levels shared before double black was added had red
+// and black in place of the last two.
+export const GRADES = { green: 'Green', blue: 'Blue', single: 'Single black', double: 'Double black' };
+export function cleanGrade(grade) {
+  const now = { red: 'single', black: 'double' }[grade] || grade;
+  return typeof now === 'string' && Object.hasOwn(GRADES, now) ? now : 'custom';
+}
+
 // Accepts anything (saved data, pasted codes) and returns a safe track, or null.
 export function cleanTrack(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.pieces)) return null;
   const pieces = raw.pieces.slice(0, MAX_PIECES * 2).map((p) => (isRows(p) ? rowsPiece(p) : cleanPiece(p))).filter(Boolean)
     .flatMap((p, id) => (isRows(p) ? fromRows(p, id).map(cleanPiece) : p)).slice(0, MAX_PIECES * 2);
-  const start = cleanLoad(raw.start, {}, ['cone', 'rock']);
+  const start = cleanLoad(raw.start, {}, ['cone', 'rock', 'tree']);
   if (start.items) start.items = start.items.filter((o) => o[1] >= CLEAR);
   const finish = cleanLoad(raw.finish, {}, []);
   let left = MAX_ITEMS;
   let paint = MAX_PAINT;
+  let snow = MAX_SNOW;
   for (const p of [start, ...pieces, finish]) {
     if (p.items) { p.items = p.items.slice(0, left); left -= p.items.length; if (!p.items.length) delete p.items; }
     if (p.paint && (paint -= p.paint.length) < 0) delete p.paint;
+    if (p.moguls && (snow -= p.moguls.length) < 0) delete p.moguls;
   }
   return {
     id: typeof raw.id === 'string' ? raw.id.slice(0, 40) : newId(),
     name: (typeof raw.name === 'string' ? raw.name.trim().slice(0, 28) : '') || 'Untitled level',
     theme: THEMES.includes(raw.theme) ? raw.theme : 'day',
-    grade: ['green', 'blue', 'red', 'black'].includes(raw.grade) ? raw.grade : 'custom',
+    grade: cleanGrade(raw.grade),
     pieces,
     ...(Object.keys(start).length && { start }),
     ...(Object.keys(finish).length && { finish }),
@@ -251,7 +297,7 @@ export const newId = () => 'c' + Date.now().toString(36) + Math.floor(Math.rando
 // Share codes: base64url JSON of only the fields that differ from the defaults.
 const PREFIX = 'POLYSKI1.';
 
-const ends = ({ start, finish }) => ({ ...(start?.items || start?.paint ? { start } : {}), ...(finish?.paint ? { finish } : {}) });
+const ends = ({ start, finish }) => ({ ...(start?.items || start?.paint || start?.moguls ? { start } : {}), ...(finish?.paint ? { finish } : {}) });
 
 export function encodeTrack(track) {
   const pieces = track.pieces.map((p) => {
@@ -260,6 +306,7 @@ export function encodeTrack(track) {
     for (const k in base) if (p[k] !== base[k]) o[k] = p[k];
     if (p.items) o.items = p.items;
     if (p.paint) o.paint = p.paint;
+    if (p.moguls) o.moguls = p.moguls;
     return o;
   });
   const bytes = new TextEncoder().encode(JSON.stringify({ name: track.name, theme: track.theme, pieces, ...ends(track) }));
@@ -271,7 +318,7 @@ export function encodeTrack(track) {
 export function decodeTrack(code) {
   try {
     const s = code.replace(/\s+/g, '');
-    if (!s.startsWith(PREFIX) || s.length > 90000) return null;
+    if (!s.startsWith(PREFIX) || s.length > 120000) return null;
     const bin = atob(s.slice(PREFIX.length).replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
     const raw = JSON.parse(new TextDecoder().decode(bytes));
@@ -283,13 +330,16 @@ export function decodeTrack(code) {
 
 // Raise this when handling or piece shapes change enough that old times and ghosts are not comparable,
 // or when a recorded run would no longer play back the same way.
-const RULES = 5;
+const RULES = 6;
 
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {
   if (track.key) return track.id + '-' + track.key;
-  const extra = JSON.stringify(ends(track));
-  return track.id + '-' + shapeKey(track.pieces, extra === '{}' ? '' : extra);
+  // In one set order, whichever was put on the piece first.
+  const tidy = ({ items, paint, moguls, ...rest }) => ({ ...rest, items, paint, moguls });
+  const { start, finish } = ends(track);
+  const extra = JSON.stringify({ start: start && tidy(start), finish: finish && tidy(finish) });
+  return track.id + '-' + shapeKey(track.pieces.map(tidy), extra === '{}' ? '' : extra);
 }
 export const shapeKey = (pieces, extra = '') => hash(RULES + JSON.stringify(pieces) + extra);
 

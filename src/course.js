@@ -1,7 +1,7 @@
 // Turns a track (a list of pieces) into a 3D course: a ribbon sampled every metre,
 // plus the queries the physics needs. No rendering in here.
 import { Vector3 } from '../vendor/three.module.min.js';
-import { PAINT, unpackPaint } from './pieces.js';
+import { CLEAR, PAINT, SNOW, unpackMoguls, unpackPaint } from './pieces.js';
 
 const RAD = Math.PI / 180;
 export const WALL_H = 1.1;
@@ -23,13 +23,15 @@ function smooth(a, half) {
 const smooth2 = (a, half) => smooth(smooth(a, Math.ceil(half / 2)), Math.floor(half / 2));
 
 // Shrinks a ramp that is too big for where it stands, and keeps it on its piece.
-function fitRamp(m, x, [h, l, w, turned], len, width) {
+function fitRamp(m, x, [h, l, w, turned, tilt = 0], len, width) {
   const a = turned * RAD;
   const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
   const k = Math.min(1, len / (c * l + s * w), width / (s * l + c * w));
   const reach = (k * (c * l + s * w)) / 2, side = (k * (s * l + c * w)) / 2; // half its size along and across
+  // How far one side of a tilted lip is above the middle. The low side never goes under the snow.
+  const e = Math.sign(tilt) * Math.min(3, Math.tan(Math.abs(tilt) * RAD) * w * k * 0.5);
   return {
-    h: h * k, l: l * k, w: w * k, cos: Math.cos(a), sin: Math.sin(a), reach, side,
+    h: Math.max(h * k, Math.abs(e)), e, l: l * k, w: w * k, cos: Math.cos(a), sin: Math.sin(a), reach, side,
     m: Math.max(reach, Math.min(len - reach, m)), x: Math.max(side - width / 2, Math.min(width / 2 - side, x)),
   };
 }
@@ -65,11 +67,16 @@ function route(rows) {
   return lanes;
 }
 
+// How high a ramp is at a spot on it, along and across the ramp itself.
+export const rampTop = (o, l, q) => (l / o.l) ** 2 * (o.h - (o.e * q * 2) / o.w);
+const tilt = (n, top, t, r) => n.addScaledVector(t, -top.along).addScaledVector(r, -top.across).normalize();
+
 function layout(track) {
   const runs = [{ raw: [], gap: 0, drop: 0 }];
   const gates = [];
   const cones = [];
   const rocks = [];
+  const trees = [];
   const ramps = [];
   const rows = []; // things placed close together, which the skier on the menu passes in one go
   const spots = []; // for each piece, where each metre of it ended up
@@ -105,8 +112,9 @@ function layout(track) {
       const x = Math.max(0.5 - p.width / 2, Math.min(p.width / 2 - 0.5, across));
       const o = { at, x, piece: id, k, f: m % 1, m };
       if (kind === 'cone') cones.push(o);
+      else if (kind === 'tree') trees.push(Object.assign(o, { size: size[0], turn: k * 2.4 }));
       else rocks.push(Object.assign(o, { size: size[0], turn: k * 2.4 }));
-      here.push({ m, x, r: kind === 'cone' ? 0.3 : size[0] * 0.95 });
+      here.push({ m, x, r: kind === 'cone' ? 0.3 : size[0] * (kind === 'tree' ? 0.6 : 0.95) });
     });
     here.sort((a, b) => a.m - b.m);
     for (let i = 0, j; i < here.length; i = j) {
@@ -154,7 +162,7 @@ function layout(track) {
   add(12, track.pieces.length, end, () => ({ pitch: slope(8) }));
   gates.push({ type: 'finish', at: here() });
   add(100, track.pieces.length, end, (i) => ({ pitch: slope(i < 25 ? 4 : 0) })); // room to stop
-  return { runs, gates, cones, rocks, ramps, lanes: route(rows) };
+  return { runs, gates, cones, rocks, trees, ramps, lanes: route(rows) };
 }
 
 export function buildCourse(track) {
@@ -205,7 +213,7 @@ export function buildCourse(track) {
 }
 
 export class Course {
-  constructor(track, samples, runs, gates, { cones, rocks, ramps, lanes }) {
+  constructor(track, samples, runs, gates, { cones, rocks, trees, ramps, lanes }) {
     this.track = track;
     this.samples = samples;
     this.runs = runs;
@@ -220,18 +228,23 @@ export class Course {
     this.ramps = ramps.map(place);
     this.rampsOn = new Map();
     for (const o of this.ramps) this.rampsOn.set(o.piece, [...(this.rampsOn.get(o.piece) || []), o]);
-    this.rise = Math.max(0, ...this.ramps.map((o) => o.h));
-    // Cones and rocks stand on top of a ramp that is under them. None hang upside down in a loop.
+    this.rise = Math.max(0, ...this.ramps.map((o) => o.h + Math.abs(o.e)));
+    this.bumps = null; // moguls: a height for every metre along and across
+    [track.start, ...track.pieces].forEach((p, i) => { if (p?.moguls) this.pile(i - 1, unpackMoguls(p.moguls)); });
+    // Things stand on top of a ramp or mogul that is under them. None hang upside down in a loop.
     const stand = (o) => {
-      const top = this.rampAt(o.piece, o.m, o.x);
+      const top = this.topAt(o.piece, o.m, o.i + o.f, o.x);
       if (!top) return o;
-      const n = this.tilt(o.n.clone(), top, o.t, o.right);
+      const n = tilt(o.n.clone(), top, o.t, o.right);
       const t = o.t.clone().addScaledVector(n, -o.t.dot(n)).normalize();
       return { ...o, p: o.p.addScaledVector(o.n, top.h), n, t, right: t.clone().cross(n) };
     };
     const upright = (o) => o.n.y > 0;
-    this.cones = cones.map(place).filter(upright).map(stand);
-    this.rocks = rocks.map(place).filter(upright).map(stand).map((o) => ({ ...o, r: o.size * 0.95, h: o.size * 1.15 }));
+    const put = (list) => list.map(place).filter(upright).map(stand);
+    this.cones = put(cones);
+    this.rocks = put(rocks).map((o) => ({ ...o, up: o.n, r: o.size * 0.95, h: o.size * 1.15 }));
+    this.trees = put(trees).map((o) => ({ ...o, up: UP, r: o.size * 0.36, h: o.size * 7, tree: true }));
+    this.solids = [...this.rocks, ...this.trees];
     this.lanes = lanes.map(place);
     this.paint = new Map(); // painted cells by piece
     [track.start, ...track.pieces, track.finish].forEach((p, i) => { if (p?.paint) this.paint.set(i - 1, unpackPaint(p.paint)); });
@@ -262,7 +275,7 @@ export class Course {
   }
 
   static hit() {
-    return { i: -1, u: 0, x: 0, h: 0, w: 0, wall: false, ice: false, guide: false, lift: 0, block: null, depth: 0, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3() };
+    return { i: -1, u: 0, x: 0, h: 0, w: 0, wall: false, ice: false, guide: false, lift: 0, ramp: false, block: null, depth: 0, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3() };
   }
 
   // Finds the piece of ribbon closest above or below a point. Returns false if there is none.
@@ -271,6 +284,7 @@ export class Course {
     const list = this.grid.get(cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL)));
     out.i = -1;
     out.lift = 0;
+    out.ramp = false;
     out.block = null;
     if (!list) return false;
     let best = Infinity;
@@ -298,7 +312,8 @@ export class Course {
     const a = this.samples[out.i];
     if (this.paint.size && this.painted(a.piece, a.m + out.u, out.x)) out.ice = !out.ice;
     if (this.rise) {
-      if (this.rampsOn.has(a.piece)) this.onRamp(a.piece, a.m + out.u, out);
+      const top = this.topAt(a.piece, a.m + out.u, out.i + out.u, out.x);
+      if (top) this.onTop(top, out);
       if (out.h > hi) { out.i = -1; return false; }
     }
     return true;
@@ -311,29 +326,90 @@ export class Course {
     return col >= 0 && col < PAINT.cols && mask[row * PAINT.cols + col] === 1;
   }
 
-  // The highest ramp over a spot: its height there, its slope, and where on it the spot is.
-  // Ramps start out flat and curl up towards the lip.
+  // The highest ramp over a spot: its height there, its slope along and across the run, and where on
+  // it the spot is. Ramps start out flat and level, and curl up and tilt towards the lip.
   rampAt(piece, m, x) {
     let best = null;
     for (const o of this.rampsOn.get(piece) || []) {
       const dm = m - o.m, dx = x - o.x;
       const l = dm * o.cos + dx * o.sin + o.l / 2, q = dx * o.cos - dm * o.sin;
       if (l < 0 || l > o.l || Math.abs(q) > o.w / 2) continue;
-      const h = o.h * (l / o.l) ** 2;
-      if (!best || h > best.h) best = { o, l, q, h, slope: (2 * o.h * l) / (o.l * o.l) };
+      const h = rampTop(o, l, q);
+      if (best && h <= best.h) continue;
+      const up = (2 * h) / Math.max(l, 1e-6), over = (-2 * o.e * (l / o.l) ** 2) / o.w;
+      best = { o, l, q, h, along: up * o.cos - over * o.sin, across: up * o.sin + over * o.cos };
     }
     return best;
   }
 
-  tilt(n, top, t, r) { return n.addScaledVector(t, -top.slope * top.o.cos).addScaledVector(r, -top.slope * top.o.sin).normalize(); }
+  // The ramp or mogul on top of the run at a spot, if there is one. s counts metres over the whole course.
+  topAt(piece, m, s, x) {
+    const ramp = this.rampsOn.has(piece) ? this.rampAt(piece, m, x) : null;
+    const bump = this.bumps && this.bumpAt(s, x);
+    return bump && bump.h > (ramp?.h ?? 1e-4) ? bump : ramp;
+  }
 
-  // Puts a point on top of a ramp, or finds the way out of its side if it is inside.
-  onRamp(piece, m, out) {
-    const top = this.rampAt(piece, m, out.x);
-    if (!top) return;
+  // Heights in between the marks are smoothed, so moguls are round.
+  bumpAt(s, x) {
+    const { bumps } = this;
+    const i = Math.round(s), c = Math.round(x);
+    const f = s - i, g = x - c;
+    const a = [(0.5 - f) ** 2 / 2, 0.75 - f * f, (0.5 + f) ** 2 / 2], da = [f - 0.5, -2 * f, f + 0.5];
+    const b = [(0.5 - g) ** 2 / 2, 0.75 - g * g, (0.5 + g) ** 2 / 2], db = [g - 0.5, -2 * g, g + 0.5];
+    let h = 0, along = 0, across = 0;
+    for (let j = 0; j < 3; j++) {
+      for (let k = 0; k < 3; k++) {
+        const col = c + k + 9;
+        const v = col < 0 || col >= SNOW.cols ? 0 : bumps[(i + j - 1) * SNOW.cols + col] || 0;
+        if (!v) continue;
+        h += v * a[j] * b[k];
+        along += v * da[j] * b[k];
+        across += v * a[j] * db[k];
+      }
+    }
+    return { o: null, h, along, across };
+  }
+
+  // Moguls keep clear of edges, walls, gaps, the finish, the skier at the start and the top of a loop.
+  mayPile(i, x) {
+    const a = this.samples[i];
+    if (!a || a.piece === this.track.pieces.length || (a.piece < 0 && a.m < CLEAR + 2) || a.n.y < 0.3) return false;
+    const { first, last } = this.runs[a.run];
+    return i - first > 1 && last - i > 1 && Math.abs(x) <= a.w / 2 - (a.wall ? 2.45 : 2.05);
+  }
+
+  // Heaps a piece up from its saved heights.
+  pile(piece, heights) {
+    this.startPiling();
+    for (const a of this.samples) {
+      if (a.piece !== piece) continue;
+      for (let c = 0; c < SNOW.cols; c++) {
+        const h = heights[a.m * SNOW.cols + c];
+        if (h && this.mayPile(a.s, c - 10)) this.bumps[a.s * SNOW.cols + c] = h * SNOW.step;
+      }
+    }
+  }
+
+  startPiling() {
+    this.bumps ??= new Float32Array(this.samples.length * SNOW.cols);
+    this.rise = Math.max(this.rise, SNOW.most * SNOW.step);
+  }
+
+  // The saved form of a piece's heights.
+  heights(piece) {
+    const out = [];
+    for (const a of this.samples) {
+      if (a.piece !== piece) continue;
+      for (let c = 0; c < SNOW.cols; c++) out[a.m * SNOW.cols + c] = Math.min(SNOW.most, Math.round(this.bumps[a.s * SNOW.cols + c] / SNOW.step));
+    }
+    return out;
+  }
+
+  // Puts a point on top of a ramp or mogul, or finds the way out of the side of a ramp if it is inside.
+  onTop(top, out) {
     const over = out.h - top.h;
     const { o } = top;
-    if (over < -0.35) {
+    if (o && over < -0.35) {
       const back = o.l - top.l, side = o.w / 2 - Math.abs(top.q);
       const s = Math.sign(top.q) || 1;
       const [a, b] = back < side ? [o.cos, o.sin] : [-o.sin * s, o.cos * s];
@@ -342,12 +418,13 @@ export class Course {
       return;
     }
     TMP.n.copy(out.n);
-    this.tilt(out.n, top, out.t, out.r);
+    tilt(out.n, top, out.t, out.r);
     out.h = over * out.n.dot(TMP.n);
     out.t.addScaledVector(out.n, -out.t.dot(out.n)).normalize();
     out.r.crossVectors(out.t, out.n);
     out.lift = top.h;
-    out.ice = false;
+    out.ramp = !!o;
+    if (o) out.ice = false;
   }
 
   // Pieces that pass through another part of the run, for the editor to flag.
@@ -379,8 +456,12 @@ export class Course {
   // Where a skier starts from: the gate, a checkpoint, or any piece (editor test runs).
   spawnAt(i) {
     const s = this.samples[Math.min(i, this.samples.length - 2)];
-    return { p: s.p.clone(), f: s.t.clone(), n: s.n.clone() };
+    return { p: this.stand(s, 0), f: s.t.clone(), n: s.n.clone() };
   }
+
+  // On top of whatever is at a spot.
+  stand(s, x) { return s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, this.topAt(s.piece, s.m, s.s, x)?.h || 0); }
 }
 
+const UP = new Vector3(0, 1, 0);
 const TMP = { c: new Vector3(), n: new Vector3(), r: new Vector3(), d: new Vector3() };

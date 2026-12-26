@@ -1,10 +1,10 @@
 // Draws a course: snow ribbon, kerbs, walls, gates, rocks and supports.
 import * as T from '../vendor/three.module.min.js';
-import { WALL_H, SLAB } from './course.js';
-import { PAINT } from './pieces.js';
-import { merge, paint } from './scenery.js';
+import { WALL_H, SLAB, rampTop } from './course.js';
+import { PAINT, SNOW } from './pieces.js';
+import { merge, paint, treeGeometry } from './scenery.js';
 
-const SNOW = 0.65; // how deep the snow lies on the board
+const DEPTH = 0.65; // how deep the snow lies on the board
 
 export function courseMesh(course, look, height) {
   const group = new T.Group();
@@ -51,12 +51,12 @@ export function courseMesh(course, look, height) {
       const j = Math.floor(i / 2);
       const soft = lump(j, d) * 0.3;
       o[k] = {
-        out: at(d * (w + 0.4), -SNOW), low: at(d * (w + 0.05), -SLAB - 0.15),
+        out: at(d * (w + 0.4), -DEPTH), low: at(d * (w + 0.05), -SLAB - 0.15),
         // Snow is flat, then rounds over and drops to the kerb, or drifts up against a wall.
         flat: icy ? at(d * w, 0) : at(d * (w - (wall ? 1 : 0.5) - soft), 0),
         lip: icy ? at(d * w, 0) : wall ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.1 - soft * 0.5), -0.2),
-        foot: wall && !icy ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w + 0.02), -SNOW),
-        wall: [at(d * w, -SNOW), at(d * w, WALL_H), at(d * (w - 0.28), WALL_H), at(d * (w - 0.28), -SNOW)],
+        foot: wall && !icy ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w + 0.02), -DEPTH),
+        wall: [at(d * w, -DEPTH), at(d * w, WALL_H), at(d * (w - 0.28), WALL_H), at(d * (w - 0.28), -DEPTH)],
         cap: [at(d * (w + 0.05), WALL_H), at(d * (w - 0.02), WALL_H + 0.14 + soft * 0.2), at(d * (w - 0.26), WALL_H + 0.14 + soft * 0.2), at(d * (w - 0.33), WALL_H)],
       };
     }
@@ -139,6 +139,10 @@ export function courseMesh(course, look, height) {
     put(new T.DodecahedronGeometry(z * 0.5, 0).rotateY(o.turn * 2).translate(z * 0.72, z * 0.1, z * 0.35), tone.clone().multiplyScalar(0.85));
     put(new T.DodecahedronGeometry(z * 0.62, 0).scale(1, 0.42, 0.9).rotateY(o.turn).translate(0, z * 1.12, 0), look.snow);
   });
+  course.trees.forEach((o, i) => {
+    const g = treeGeometry(look).rotateY(o.turn).scale(o.size, o.size * (0.92 + (i % 4) * 0.06), o.size).translate(o.p.x, o.p.y - 0.25, o.p.z);
+    solid.push(g);
+  });
   const flags = [];
   const arch = (s, main, trim, check) => {
     const m = new T.Matrix4().makeBasis(s.r, s.n, s.t.clone().negate()).setPosition(s.p);
@@ -200,21 +204,20 @@ function rampMesh(course, o, look) {
   const pos = [], colour = [];
   const quad = (a, b, c, d, k) => { for (const v of [a, b, c, a, c, d]) { pos.push(v.x, v.y, v.z); colour.push(k.r, k.g, k.b); } };
   const w = o.w / 2;
-  const top = (l) => o.h * (l / o.l) ** 2;
   for (let i = 0; i < STEPS; i++) {
     const a = (o.l * i) / STEPS, b = (o.l * (i + 1)) / STEPS;
-    const ha = top(a) + 0.03, hb = top(b) + 0.03;
+    const ha = (q) => rampTop(o, a, q) + 0.012, hb = (q) => rampTop(o, b, q) + 0.012;
     const last = i === STEPS - 1;
     // Cut across as well, so a turned ramp still lies on a bending run.
     for (let k = 0; k < 4; k++) {
       const q0 = -w + (o.w * k) / 4, q1 = q0 + o.w / 4;
-      quad(at(a, q0, ha), at(a, q1, ha), at(b, q1, hb), at(b, q0, hb), last ? (k % 2 ? white : lip) : snow[i % 2]);
+      quad(at(a, q0, ha(q0)), at(a, q1, ha(q1)), at(b, q1, hb(q1)), at(b, q0, hb(q0)), last ? (k % 2 ? white : lip) : snow[i % 2]);
     }
-    for (const q of [-w, w]) quad(at(a, q, ha), at(b, q, hb), at(b, q, -0.2), at(a, q, -0.2), side);
+    for (const q of [-w, w]) quad(at(a, q, ha(q)), at(b, q, hb(q)), at(b, q, -0.2), at(a, q, -0.2), side);
   }
   for (let k = 0; k < 4; k++) {
     const q0 = -w + (o.w * k) / 4, q1 = q0 + o.w / 4;
-    quad(at(o.l, q0, o.h + 0.03), at(o.l, q1, o.h + 0.03), at(o.l, q1, -0.2), at(o.l, q0, -0.2), side.clone().multiplyScalar(k % 2 ? 1 : 0.86));
+    quad(at(o.l, q0, rampTop(o, o.l, q0) + 0.012), at(o.l, q1, rampTop(o, o.l, q1) + 0.012), at(o.l, q1, -0.2), at(o.l, q0, -0.2), side.clone().multiplyScalar(k % 2 ? 1 : 0.86));
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
@@ -226,7 +229,7 @@ function rampMesh(course, o, look) {
   return m;
 }
 
-// Painted ice (and snow painted on icy pieces), as thin sheets over the run. Built in blocks, so
+// Moguls, painted ice, and snow painted on icy pieces, as thin sheets over the run. Built in blocks, so
 // that a brush stroke only has to redraw what it touches.
 const BLOCK = 32; // metres
 export class PaintMesh {
@@ -236,10 +239,10 @@ export class PaintMesh {
     this.iceTone = [col(look.snow).lerp(col(0x4fbdf0), 0.72), col(look.snow).lerp(col(0x2c9fe0), 0.82)];
     this.snowTone = [col(look.snow), col(look.snow).lerp(col(look.snowLow), 0.62)];
     const both = { vertexColors: true, flatShading: true, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
-    this.material = new T.MeshPhongMaterial({ ...both, specular: 0xffffff, shininess: 60 });
+    this.material = { ice: new T.MeshPhongMaterial({ ...both, specular: 0xffffff, shininess: 60 }), snow: new T.MeshLambertMaterial(both) };
     this.group = new T.Group();
     this.blocks = new Map();
-    if (course.paint.size) for (let b = 0; b * BLOCK < course.samples.length; b++) this.draw(b);
+    if (course.paint.size || course.bumps) for (let b = 0; b * BLOCK < course.samples.length; b++) this.draw(b);
   }
 
   // Redraws the blocks around these metres of the course.
@@ -249,15 +252,18 @@ export class PaintMesh {
 
   draw(b) {
     const old = this.blocks.get(b);
-    if (old) { this.group.remove(old); old.geometry.dispose(); this.blocks.delete(b); }
-    const { samples, paint } = this.course;
-    const pos = [], colour = [];
+    for (const m of old || []) { this.group.remove(m); m.geometry.dispose(); }
+    this.blocks.delete(b);
+    const { samples, paint, bumps } = this.course;
+    const sheets = { ice: { pos: [], colour: [] }, snow: { pos: [], colour: [] } };
     const n = PAINT.cols;
     for (let row = b * BLOCK * 2; row < (b + 1) * BLOCK * 2; row++) {
       const s = samples[row >> 1], t = samples[(row + 1) >> 1];
       if (!s || !t || s.run !== t.run) continue;
       const ma = paint.get(s.piece), mb = paint.get(t.piece);
-      if (!ma && !mb) continue;
+      const from = Math.max(0, ((row >> 1) - 1) * SNOW.cols);
+      const hilly = !!bumps && bumps.subarray(from, ((row >> 1) + 3) * SNOW.cols).some((h) => h > 0);
+      if (!ma && !mb && !hilly) continue;
       const lim = s.w / 2 - (s.ice ? 0.02 : s.wall ? 0.95 : 0.55);
       const icy = (o, mask, r, c) => o.ice !== (mask?.[(o.m * 2 + (r & 1)) * n + c] === 1);
       // Middles of the cells across this row, with the outer ones stretched to the edge.
@@ -266,15 +272,20 @@ export class PaintMesh {
       if (!cells.length) continue;
       cells.unshift([-lim, cells[0][1], cells[0][2]]);
       cells.push([lim, cells.at(-1)[1], cells.at(-1)[2]]);
-      const at = (r, x) => onSnow(this.course, (r + 0.5) / 2 + (r > row ? 0.02 : 0), x, 0.014); // overlapping, so no seams show
+      const at = (r, x) => onSnow(this.course, (r + 0.5) / 2 + (r > row ? 0.02 : 0), x, 0.014 + hill(r, x)); // overlapping, so no seams show
+      const hill = (r, x) => (hilly ? this.course.bumpAt((r + 0.5) / 2, x).h : 0);
+      const up = cells.map(([x]) => hill(row, x) + hill(row + 1, x) > 0);
       for (const ice of [true, false]) {
-        if (ice ? s.ice && t.ice : !s.ice && !t.ice) continue; // already looks like that
+        const same = ice ? s.ice && t.ice : !s.ice && !t.ice; // the run already looks like that
+        if (same && !hilly) continue;
+        const { pos, colour } = sheets[ice ? 'ice' : 'snow'];
         const tone = (ice ? this.iceTone : this.snowTone)[Math.floor((row >> 1) / (ice ? 5 : 8)) % 2 ^ (ice ? 1 : 0)];
         const fan = (p) => {
           for (let i = 1; i < p.length - 1; i++) for (const v of [p[0], p[i], p[i + 1]]) { pos.push(v.x, v.y, v.z); colour.push(tone.r, tone.g, tone.b); }
         };
         for (let c = 0; c < cells.length - 1; c++) {
-          const on = (k) => cells[k][1] === ice && cells[k][2] === ice;
+          const on = (k) => cells[k][1] === ice && cells[k][2] === ice && !up[k];
+          if (same && !up[c] && !up[c + 1]) continue;
           if (on(c) && on(c + 1)) { // a whole stretch at once
             let e = c + 1;
             while (e + 1 < cells.length && on(e + 1)) e++;
@@ -295,15 +306,21 @@ export class PaintMesh {
         }
       }
     }
-    if (!pos.length) return;
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new T.Float32BufferAttribute(colour, 3));
-    g.computeVertexNormals();
-    const m = new T.Mesh(g, this.material);
-    m.receiveShadow = true;
-    this.blocks.set(b, m);
-    this.group.add(m);
+    const made = [];
+    for (const kind in sheets) {
+      const { pos, colour } = sheets[kind];
+      if (!pos.length) continue;
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new T.Float32BufferAttribute(colour, 3));
+      g.computeVertexNormals();
+      const m = new T.Mesh(g, this.material[kind]);
+      m.receiveShadow = true;
+      made.push(m);
+    }
+    if (!made.length) return;
+    this.blocks.set(b, made);
+    this.group.add(...made);
   }
 }
 
@@ -343,7 +360,7 @@ function ring(outer, x, z, turn, right, n, t, p) {
 export function dispose(obj) {
   obj.traverse((o) => {
     o.geometry?.dispose();
-    if (o.material) for (const m of [].concat(o.material)) m.dispose();
+    if (o.material) for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); }
     o.dispose?.();
   });
 }

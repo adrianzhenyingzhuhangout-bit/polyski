@@ -15,6 +15,9 @@
 <main id="menu" data-view="home">
   <h1 class="home">PolySki</h1>
   <p id="loading">Building the mountain&hellip;</p>
+  <header class="outfit"><button id="skier-back" type="button">Back</button><h2>Your skier</h2></header>
+  <div id="look" class="outfit"></div>
+  <div class="row outfit"><button id="look-random" type="button">Surprise me</button><button id="look-reset" type="button">Reset</button></div>
   <header class="levels"><button id="levels-back" type="button">Back</button><h2>Levels</h2></header>
   <div id="admin-bar" class="levels" hidden><b>Admin</b><button id="admin-in" type="button" hidden>Sign in with Google</button><button id="admin-off" type="button">Leave admin</button></div>
   <div id="tabs" class="levels" role="tablist" aria-label="Kinds of level">
@@ -29,6 +32,7 @@
   <div class="row" id="run-actions">
     <button id="play" class="main" type="button">Play</button>
     <button id="open-levels" class="home" type="button">Levels</button>
+    <button id="open-skier" class="home" type="button">Skier</button>
     <button id="replay" class="levels" type="button" hidden>Watch best run</button>
     <button id="edit" class="levels" type="button">Edit</button>
     <button id="submit" class="levels" type="button">Submit</button>
@@ -59,9 +63,9 @@
   <div id="hint">
     <div class="keys" aria-hidden="true"><kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd></div>
     <dl>
-      <dt>Left, right</dt><dd>Tap to carve. Hold to slide and brake.</dd>
-      <dt>Up</dt><dd>Walk and push off, then tuck for speed. In the air, tip forward to match the landing.</dd>
-      <dt>Down</dt><dd>Lean back. In the air, lift your tips.</dd>
+      <dt>Left, right</dt><dd>Tap to carve. Hold to slide and brake. In the air, roll.</dd>
+      <dt>Up</dt><dd>Walk and push off, then tuck for speed. In the air, tip forward to match the landing, or hold for a flip.</dd>
+      <dt>Down</dt><dd>Lean back and dig your poles in to slow down. In the air, tip back.</dd>
       <dt>R, T</dt><dd>R goes back to the last checkpoint, at a standstill. T starts over.</dd>
       <dt>C</dt><dd>First person, or back again.</dd>
     </dl>
@@ -107,7 +111,7 @@
   </section>
   <footer>
     <div id="ed-stats"></div>
-    <div id="ed-tools"><button id="place-cone" type="button" aria-pressed="false">Cone</button><button id="place-rock" type="button" aria-pressed="false">Rock</button><button id="place-ramp" type="button" aria-pressed="false">Ramp</button><button id="place-ice" type="button" aria-pressed="false">Ice brush</button></div>
+    <div id="ed-tools"><button id="place-cone" type="button" aria-pressed="false">Cone</button><button id="place-rock" type="button" aria-pressed="false">Rock</button><button id="place-tree" type="button" aria-pressed="false">Tree</button><button id="place-ramp" type="button" aria-pressed="false">Ramp</button><button id="place-ice" type="button" aria-pressed="false">Ice brush</button><button id="place-mogul" type="button" aria-pressed="false">Mogul brush</button></div>
     <div id="ed-strip" aria-label="Pieces in this level"></div>
     <div id="ed-add" aria-label="Add a piece"></div>
   </footer>

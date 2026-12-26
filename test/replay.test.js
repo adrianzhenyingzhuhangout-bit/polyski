@@ -69,3 +69,30 @@ for (const track of [...TRACKS.filter((t) => ['first-snow', 'switchback', 'blue-
 test('damaged recordings are refused', () => {
   for (const bad of [null, [], [1], [1, 0], [18, 4], [1, 2.5], ['1', 2], [-1, 3]]) assert.ok(!Tape.valid(bad), JSON.stringify(bad));
 });
+
+test('a run that crosses the line sliding after a wipeout counts, and replays exactly', () => {
+  const course = buildCourse(cleanTrack({ pieces: [{ type: 'straight', len: 120, steep: 18, width: 20, walls: true, items: [['ramp', 80, 0, 4, 12, 12, 0, 0]] }, { type: 'straight', len: 30, steep: 18, width: 20, walls: true }] }));
+  const run = (tape) => {
+    const seen = [];
+    const race = new Race(stageFor(course), { tape, onEvent: (e) => seen.push({ ...e }) });
+    for (let i = 0; i < 4000 && !race.sim.finished && !(tape && tape.done); i++) race.update(DT, race.sim.grounded ? { up: true } : { right: true });
+    return { race, wipe: seen.findIndex((e) => e.type === 'wipe'), finish: seen.findIndex((e) => e.type === 'finish'), end: seen.find((e) => e.type === 'finish')?.time };
+  };
+  const first = run(null);
+  assert.ok(first.wipe >= 0 && first.finish > first.wipe, `${first.wipe} ${first.finish}`);
+  const again = run(new Tape(JSON.parse(JSON.stringify(first.race.tape.data))));
+  assert.equal(again.end, first.end);
+});
+
+test('the ghost fades from gone inside the player to solid 20 m away', () => {
+  const stage = stageFor(buildCourse(TRACKS[0]));
+  const { race } = ski(stage);
+  const again = new Race(stage, { ghost: race.frames });
+  const seen = [];
+  for (let i = 0; i < 600; i++) {
+    again.update(DT, { down: true });
+    if (again.ghost.group.visible) seen.push([again.p.distanceTo(again.ghostAt), again.ghost.material.opacity]);
+  }
+  assert.ok(seen.some(([d, o]) => d < 0.5 && o === 0) && seen.some(([d, o]) => d > 20 && o === 1), JSON.stringify(seen.filter((_, i) => i % 60 === 0)));
+  assert.ok(seen.every(([d, o]) => d < 0.6 || d > 20 || (o > 0 && o < 1)));
+});

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCourse } from '../src/course.js';
-import { cleanTrack, makePiece } from '../src/pieces.js';
-import { SkierSim, DT } from '../src/physics.js';
+import { cleanTrack, makePiece, SNOW, packMoguls, unpackMoguls } from '../src/pieces.js';
+import { SkierSim, DT, TUNE } from '../src/physics.js';
 import { Cones } from '../src/cones.js';
 import { LOOKS } from '../src/scenery.js';
 import { Vector3 } from '../vendor/three.module.min.js';
@@ -80,18 +80,19 @@ test('every arrow leans the skier, on the ground and in the air', () => {
   }
 });
 
-test('air control rotates the body but only weakly', () => {
-  const pitch = (keys) => {
+test('air control can flip or roll you, stops when let go, and does nothing in a tiny hop', () => {
+  const turned = (time, keys, after = 0) => {
     const sim = skier(flat(), 20);
     sim.p.y += 60;
-    run(sim, 1, keys);
-    return Math.asin(sim.fwd(new Vector3()).y) * DEG;
+    let angle = 0;
+    for (let t = 0; t < time + after; t += DT) { sim.step(t < time ? keys : {}); if (!sim.grounded) angle += sim.w.length() * DT * DEG; }
+    return { angle, spin: sim.w.length() };
   };
-  const none = pitch({});
-  const fwd = pitch({ up: true });
-  const back = pitch({ down: true });
-  assert.ok(fwd < none - 8 && back > none + 8, `${back} ${none} ${fwd}`);
-  assert.ok(back - fwd < 60, 'a nudge, not a flip');
+  assert.ok(turned(1.6, { up: true }).angle > 270 && turned(1.6, { down: true }).angle > 270);
+  assert.ok(turned(1.6, { right: true }).angle > 270);
+  assert.ok(turned(1.6, {}).angle < 40);
+  assert.ok(turned(0.25, { right: true }).angle < 25, `${turned(0.25, { right: true }).angle}`);
+  assert.ok(turned(1, { right: true }, 1).spin < turned(1, { right: true }).spin * 0.2);
 });
 
 const drop = (height, tilt = 0) => {
@@ -130,10 +131,10 @@ test('a fall costs speed and time, then you get up', () => {
 
 test('over a jump, leaning forward matches the landing and leaning back costs speed', () => {
   const course = buildCourse({ pieces: [makePiece('straight', { len: 60, steep: 24 }), makePiece('jump', { lip: 12, gap: 20, drop: 7, steep: 26 }), makePiece('straight', { len: 60, steep: 26 })] });
-  const land = (keys) => {
+  const land = (keys, held = 0.35) => {
     const sim = new SkierSim(course);
     while (sim.time < 20) {
-      sim.step(sim.grounded ? {} : keys);
+      sim.step(sim.grounded || sim.air > held ? {} : keys);
       const e = sim.events.find((x) => /crash|wipe/.test(x.type) || (x.type === 'land' && x.air > 0.6));
       if (e) return e;
       sim.events.length = 0;
@@ -143,7 +144,7 @@ test('over a jump, leaning forward matches the landing and leaning back costs sp
   for (const e of [up, none]) assert.equal(e.type, 'land');
   assert.ok(up.rough < none.rough, `${up.rough} ${none.rough}`);
   assert.ok(down.type === 'crash' || down.rough > none.rough + 0.2);
-  assert.notEqual(down.type, 'wipe', 'one held key on a medium jump never ends the run');
+  assert.notEqual(down.type, 'wipe', 'a short press on a medium jump never ends the run');
 });
 
 test('slopes are fast, and steeper is faster', () => {
@@ -214,15 +215,15 @@ test('knocked cones fly, take neighbours with them, and come to rest', () => {
   assert.ok(far > 5 && far < 60, `moved ${far}`);
 });
 
-test('walks below 5 km/h with extra push, on the level and uphill, and stands still with nothing held', () => {
+test('walks below 15 km/h with extra push, on the level and uphill, and stands still with nothing held', () => {
   const sim = skier(flat(), 0);
   sim.step({ up: true });
   sim.step({ up: true });
   assert.ok(sim.walking);
   const gain = (v) => { const s = skier(flat(), v); run(s, 0.05); const from = s.speed; s.step({ up: true }); return (s.speed - from) / DT; };
-  assert.ok(gain(0.5) > gain(3) * 1.8, `${gain(0.5)} against ${gain(3)}`);
+  assert.ok(gain(2) > gain(5) * 1.8, `${gain(2)} against ${gain(5)}`);
   run(sim, 1, { up: true });
-  assert.ok(!sim.walking && sim.speed > 5 / 3.6);
+  assert.ok(!sim.walking && sim.speed > 15 / 3.6);
   assert.ok(!run(skier(flat(), 0), 0.5).walking);
 
   const up = buildCourse({ pieces: Array.from({ length: 4 }, () => makePiece('jump', { lip: 20 })) });
@@ -307,4 +308,78 @@ test('the back and sides of a ramp are solid, and turning a ramp turns the way u
 test('ramps are made to fit the straight they are on', () => {
   const [o] = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 10, width: 6 }), items: [['ramp', 0, 9, 5, 24, 20, 30]] }] })).ramps;
   assert.ok(o.side <= 3.001 && Math.abs(o.x) + o.side <= 3.001 && o.m - o.reach >= -0.001 && o.m + o.reach <= 10.001);
+});
+
+test('leaning back on the snow digs the poles in and slows you down, less so on ice', () => {
+  const on = (keys, ice = false) => run(skier(buildCourse({ pieces: Array.from({ length: 4 }, () => makePiece('straight', { len: 120, steep: 0, width: 20, ice })) }), 15), 2, keys).speed;
+  const lost = on({}) - on({ down: true });
+  assert.ok(lost > 5 && lost < 10, `${lost}`);
+  assert.ok(on({}, true) - on({ down: true }, true) < lost * 0.7);
+  assert.ok(run(skier(flat(), 5), 4, { down: true }).speed < 0.3, 'comes to a stop');
+  const sim = run(skier(flat(), 15), 0.6, { down: true });
+  assert.ok(sim.poling > 0.9);
+  assert.equal(run(sim, 0.1, {}).poling < 0.9, true);
+});
+
+test('a tilted ramp rolls you, to the side it tilts', () => {
+  const spin = (tilt) => { const { sim } = ride(ramped([50, 0, 2.5, 12, 8, 0, tilt]), 24, 0, 30, {}, 1.35); assert.ok(!sim.grounded); return sim.w.dot(sim.fwd(new Vector3())); };
+  assert.ok(spin(30) > 0.6 && spin(-30) < -0.6 && Math.abs(spin(0)) < 0.05, `${spin(30)} ${spin(-30)} ${spin(0)}`);
+});
+
+test('trees stop you, and moguls throw you up', () => {
+  const treed = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 120, steep: 0, width: 20 }), items: [['tree', 60, 0, 1]] }] }));
+  assert.ok(ride(treed, 15).types.includes('crash'));
+  assert.ok(ride(treed, 48).types.includes('wipe'));
+  assert.ok(!ride(treed, 15, 2).types.includes('tree'));
+  const heights = new Uint8Array(SNOW.cols * SNOW.rows);
+  for (let m = 45; m < 50; m++) for (let c = 8; c < 13; c++) heights[m * SNOW.cols + c] = Math.max(0, Math.round(32 * (1 - ((m - 47) ** 2 + (c - 10) ** 2) / 8)));
+  const moguls = packMoguls(heights);
+  assert.deepEqual(unpackMoguls(moguls), heights);
+  const lumpy = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 120, steep: 0, width: 20 }), moguls }] }));
+  const over = ride(lumpy, 20, 0), beside = ride(lumpy, 20, 6);
+  assert.ok(over.top > 0.7 && over.air > 0.15, `${over.top} ${over.air}`);
+  assert.ok(beside.top < 0.05);
+  assert.ok(!over.types.includes('crash'));
+});
+
+test('after a wipeout the clock runs on, and the body still hits cones and gates', () => {
+  const course = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 60, steep: 20, width: 20 }), items: [['cone', 52, 0], ['cone', 55, 0]] }, makePiece('checkpoint')] }));
+  const go = () => {
+    const sim = new SkierSim(course);
+    sim.startRun();
+    const s = course.finish.s;
+    const c = course.cones[0];
+    sim.reset({ p: c.p.clone().addScaledVector(c.t, -8), f: c.t.clone(), n: c.n.clone() }, 45);
+    sim.wipe('landing', 40);
+    sim.events.length = 0;
+    const types = [];
+    for (let i = 0; i < 120 * 8; i++) { sim.step({}); types.push(...sim.events.map((e) => e.type)); sim.events.length = 0; }
+    return { sim, types, s };
+  };
+  const { sim, types } = go();
+  assert.equal(sim.mode, 'wiped');
+  assert.equal(types.filter((t) => t === 'cone').length, 2);
+  assert.ok(types.includes('checkpoint') && types.includes('finish'), types.join());
+  assert.ok(!types.includes('wipe'), 'only once');
+  assert.ok(sim.speed < 0.5 && sim.time < 8);
+  assert.equal(go().sim.time, sim.time, 'the same every time');
+  const still = skier(flat(), 3);
+  still.startRun();
+  still.wipe('landing', 40);
+  run(still, 4);
+  assert.ok(still.time > 3.9);
+});
+
+test('landing damage comes from the drop, hardly from forward speed', () => {
+  const into = (rise, high, speed) => {
+    const sim = skier(flat(), 0);
+    const n = new Vector3(0, Math.cos(rise / DEG), Math.sin(rise / DEG));
+    sim.sinking = 0;
+    sim.v.set(0, -Math.sqrt(2 * TUNE.gravity * high), -speed);
+    return sim.drop(n);
+  };
+  assert.ok(Math.abs(into(0, 5, 45) - into(0, 5, 5)) < 0.01);
+  assert.ok(into(20, 3, 45) < into(20, 3, 5) + 3 && into(20, 3, 45) < TUNE.crashImpact);
+  assert.ok(into(0, 16, 5) > TUNE.crashImpact, 'a long fall still hurts');
+  assert.ok(into(-15, 5, 30) < into(0, 5, 30), 'landing on a downslope is softer');
 });
