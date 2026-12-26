@@ -11,7 +11,6 @@ import { bestFor, customTracks, deleteCustom, saveBest, saveCustom, saveSettings
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('view'));
 const sound = new Sound();
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const keys = { left: false, right: false, up: false, down: false };
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
 
@@ -62,7 +61,7 @@ addEventListener('resize', frameView);
 function setRace(options) {
   race?.remove();
   race = options ? new Race(stage, options) : null;
-  if (race) { race.calm = calm.matches; race.first = settings.first; }
+  if (race) race.first = settings.first;
 }
 
 // ---- Menu ----

@@ -71,7 +71,6 @@ export class Race {
     this.acc = 0;
     this.ragdoll = null;
     this.over = 0;
-    this.shake = 0;
     this.trails.clear();
     this.prevQ.copy(sim.q);
     this.snapCamera();
@@ -150,7 +149,6 @@ export class Race {
     if (this.ragdoll) {
       this.ragdoll.step(DT, sim.mode === 'tumble' ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
       if (this.ragdoll.impact > 6) {
-        this.shake = Math.max(this.shake, 0.25);
         this.spray.burst(this.ragdoll.centre, ZERO, 7, 4);
         this.onEvent({ type: 'bounce', impact: this.ragdoll.impact });
       }
@@ -180,21 +178,17 @@ export class Race {
         this.skier.pose(sim.p, sim.q);
         this.ragdoll = new Ragdoll(this.skier.joints, v, this.stage.course, this.stage.mountain.height, { loseSkis: e.type === 'wipe' });
       } else if (e.type === 'wipe') this.ragdoll.sticks = this.ragdoll.sticks.filter((s) => !isSki(this.ragdoll, s));
-      this.shake = e.type === 'wipe' ? 1 : 0.6;
       this.spray.burst(sim.p, v.multiplyScalar(0.35), e.type === 'wipe' ? 90 : 45, 5 + speed * 0.12);
       this.over = 0;
     } else if (e.type === 'cone') {
       this.cones.knock(e.index, e.v, e.away);
-      this.shake = Math.max(this.shake, 0.22);
     } else if (e.type === 'rise') {
       this.ragdoll?.copyTo(this.from);
       this.ragdoll = null;
     } else if (e.type === 'land' && e.air > 0.25) {
-      this.shake = Math.max(this.shake, Math.min(0.5, e.impact / 30 + e.rough * 0.3));
       this.spray.burst(sim.p, sim.v.clone().multiplyScalar(0.4), Math.round(8 + e.impact * 1.6), 4);
       this.trails.lift();
     } else if (e.type === 'takeoff') this.trails.lift();
-    else if (e.type === 'wall' || e.type === 'rock') this.shake = Math.max(this.shake, Math.min(0.4, e.impact / 20));
     else if (e.type === 'checkpoint') {
       const n = sim.lastN.clone();
       const f = sim.fwd(new T.Vector3());
@@ -267,7 +261,6 @@ export class Race {
   }
 
   moveCamera(dt, snap = false) {
-    this.dt = dt;
     if (!this.first) this.wasFirst = false;
     const { sim } = this;
     const { camera } = this.stage;
@@ -294,11 +287,6 @@ export class Race {
     camera.position.copy(this.focus).addScaledVector(this.camDir, -dist).addScaledVector(up, rag ? 3 : 2.35 * (near + 0.12 * this.zoom));
     const floor = this.stage.mountain.height(camera.position.x, camera.position.z) + 1;
     if (camera.position.y < floor) camera.position.y = floor;
-    this.shake = Math.max(0, this.shake - dt * 1.8);
-    if (this.shake > 0 && !this.calm) {
-      const s = this.shake * this.shake * 0.35;
-      camera.position.add(new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(s));
-    }
     camera.up.copy(this.camUp);
     camera.lookAt(new T.Vector3().copy(this.focus).addScaledVector(this.camDir, rag ? 0 : 5).addScaledVector(up, rag ? 0.4 : 1.0));
     this.lens(62 + v * v * 30, k);
@@ -319,12 +307,10 @@ export class Race {
     const { sim, skier } = this;
     const { camera } = this.stage;
     const dir = this.camDir.clone().multiplyScalar(0.7).addScaledVector(sim.fwd(new T.Vector3()), sim.grounded ? 0.3 : 0.7).normalize();
-    this.look = (this.look || new T.Vector3()).lerp(dir, this.wasFirst ? k(14) : 1).normalize();
+    this.look = (this.look || new T.Vector3()).lerp(dir, this.wasFirst ? k(sim.wobble > 0.05 ? 5 : 14) : 1).normalize();
     this.wasFirst = true;
     const up = this.camUp.clone().applyAxisAngle(this.look, skier.s.roll * 0.45);
     camera.position.copy(skier.joints.head).addScaledVector(this.look, -0.12).addScaledVector(up, 0.12);
-    if (this.shake > 0 && !this.calm) camera.position.addScaledVector(up, (Math.random() - 0.5) * this.shake * 0.12);
-    this.shake = Math.max(0, this.shake - this.dt * 1.8);
     camera.up.copy(up);
     camera.lookAt(new T.Vector3().copy(camera.position).add(this.look).addScaledVector(up, -0.2));
     this.lens(80 + v * v * 22, k);

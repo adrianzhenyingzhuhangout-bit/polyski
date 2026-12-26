@@ -93,7 +93,8 @@ export class Skier {
     const c = s.crouch;
     const beat = Math.sin(s.phase);
     const swing = push * beat;
-    const wob = (s.shake || 0) * Math.sin(s.phase * 2.3) * 0.25;
+    // The body sways after a hit, but not when looking through its eyes.
+    const wob = (s.first ? 0 : s.shake || 0) * Math.sin(s.phase * 2.3) * 0.25;
     const height = lerp(0.96, 0.52, c) - push * 0.05 * (1 + beat);
     const phi = roll + wob;
     j.pelvis.set(Math.sin(phi) * height, 0.1 + Math.cos(phi) * height,
