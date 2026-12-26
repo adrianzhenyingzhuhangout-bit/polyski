@@ -224,8 +224,8 @@ export class SkierSim {
     const fr = Math.min(TUNE.friction * (this.hit.ice ? 0.15 : 1) * dt, speed);
     if (speed > 0.01) this.v.addScaledVector(vt, -fr / speed);
 
-    // Climbing costs more than gravity alone, so rises really bite.
-    if (this.v.y > 0 && speed > 0.5 && !this.hit.guide) {
+    // Climbing costs more than gravity alone, so rises really bite. Ramps are for jumping, so not there.
+    if (this.v.y > 0 && speed > 0.5 && !this.hit.guide && !this.hit.lift) {
       const rise = this.v.y / speed;
       const climb = TUNE.climb * (input.up ? 1 - walk : 1); // feet do not slide back
       this.v.addScaledVector(vt, -Math.min(TUNE.gravity * climb * rise * dt, speed) / speed);
@@ -359,6 +359,7 @@ export class SkierSim {
         if (this.mode === 'ski' && this.air > 0.02) this.settle(hit.n);
         this.air = 0;
       }
+      if (hit.block && this.mode !== 'wiped') this.bump(hit);
       if (this.mode !== 'wiped') this.walls(hit, dt);
     }
     if (!contact) {
@@ -412,11 +413,21 @@ export class SkierSim {
     this.events.push({ type: 'takeoff' });
   }
 
+  // Into the side or the back of a ramp.
+  bump(hit) {
+    const into = -this.v.dot(hit.block);
+    this.p.addScaledVector(hit.block, hit.depth + 0.05);
+    if (into <= 0) return;
+    this.v.addScaledVector(hit.block, into * 1.15);
+    if (into > 1.5) this.events.push({ type: 'wall', impact: into });
+    if (into > 7) this.crash(into * 0.95, 'ramp');
+  }
+
   walls(hit, dt) {
     this.scrape = Math.max(0, this.scrape - dt * 5);
     const edge = hit.w / 2 - 0.8; // room for a leaning body
     const side = Math.sign(hit.x);
-    if (!hit.wall || hit.h > WALL_H || Math.abs(hit.x) < edge) return;
+    if (!hit.wall || hit.h + (hit.lift || 0) > WALL_H || Math.abs(hit.x) < edge) return;
     const out = this.v.dot(hit.r) * side;
     this.p.addScaledVector(hit.r, side * edge - hit.x);
     hit.x = side * edge;

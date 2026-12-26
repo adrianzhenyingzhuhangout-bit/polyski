@@ -342,7 +342,8 @@ export class Ragdoll {
     };
     if (this.course.query(o.p, h, 0.1, -1, 2)) {
       const r = h.ice ? o.r : o.r * 0.55; // the body presses into the snow
-      if (h.h < r) land(h.n, r - h.h, h.ice ? 0.012 : 0.035, !h.ice);
+      if (h.block) land(h.block, h.depth + 0.02, 0.05);
+      else if (h.h < r) land(h.n, r - h.h, h.ice ? 0.012 : 0.035, !h.ice);
       const edge = h.w / 2 - 0.35;
       if (h.wall && h.h < WALL_H && Math.abs(h.x) > edge) {
         const side = Math.sign(h.x);

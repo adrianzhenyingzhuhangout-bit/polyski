@@ -47,26 +47,6 @@ export const PIECES = {
     },
     walls: false,
   },
-  slalom: {
-    label: 'Cone rows',
-    params: {
-      count: { label: 'Rows', min: 1, max: 12, step: 1, def: 6 },
-      spacing: { label: 'Row spacing', min: 10, max: 50, step: 1, def: 20, unit: ' m' },
-      steep: { ...P.steep, def: 16 },
-      width: { ...P.width, def: 14 },
-    },
-    walls: true,
-  },
-  rocks: {
-    label: 'Rock rows',
-    params: {
-      count: { label: 'Rows', min: 1, max: 10, step: 1, def: 4 },
-      spacing: { label: 'Row spacing', min: 16, max: 50, step: 1, def: 30, unit: ' m' },
-      steep: { ...P.steep, def: 14 },
-      width: { ...P.width, def: 16 },
-    },
-    walls: true,
-  },
   loop: {
     label: 'Loop',
     params: {
@@ -87,19 +67,68 @@ export const PIECES = {
 export const THEMES = ['day', 'sunset', 'night'];
 export const MAX_PIECES = 120;
 
-// Cones and rocks placed by hand. Each belongs to a piece, so it moves with it:
-// ['cone', metres along the piece, metres right of the middle] or ['rock', along, across, size].
-// Rows of cones and rocks have no list until something in them is moved; an empty list means none.
+// Things placed by hand. Each belongs to a piece, so it moves with it. In metres:
+//   ['cone', along, across]
+//   ['rock', along, across, size]
+//   ['ramp', along, across, height, length, width, turned] turned in degrees: 0 rises down the run,
+//     ready to jump from, and 180 falls down the run, ready to land on
+// "along" is measured from the start of the piece and "across" from its middle, to the right.
+// The start may hold cones and rocks, and the start and finish may hold painted ice.
 export const MAX_ITEMS = 300;
 export const ROCK = { min: 0.5, max: 2, def: 1 };
-export const hasRows = (piece) => piece.type === 'slalom' || piece.type === 'rocks';
+export const RAMP = {
+  height: { label: 'Height', min: 0.4, max: 5, step: 0.1, def: 1.8, unit: ' m' },
+  length: { label: 'Length', min: 3, max: 24, step: 0.5, def: 10, unit: ' m' },
+  width: { label: 'Width', min: 2, max: 20, step: 0.5, def: 5, unit: ' m' },
+  turned: { label: 'Rotation', min: -180, max: 180, step: 5, def: 0, unit: '\u00b0' },
+};
+export const CLEAR = 7; // metres kept free where the skier stands at the start
 
 export function cleanItem(raw) {
-  if (!Array.isArray(raw) || (raw[0] !== 'cone' && raw[0] !== 'rock')) return null;
+  if (!Array.isArray(raw)) return null;
   const num = (v, lo, hi) => (Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v)) * 100) / 100 : null);
   const at = num(raw[1], 0, 700), x = num(raw[2], -10, 10);
   if (at === null || x === null) return null;
-  return raw[0] === 'cone' ? ['cone', at, x] : ['rock', at, x, num(raw[3], ROCK.min, ROCK.max) ?? ROCK.def];
+  if (raw[0] === 'cone') return ['cone', at, x];
+  if (raw[0] === 'rock') return ['rock', at, x, num(raw[3], ROCK.min, ROCK.max) ?? ROCK.def];
+  if (raw[0] === 'ramp') return ['ramp', at, x, ...Object.values(RAMP).map((d, i) => num(raw[3 + i], d.min, d.max) ?? d.def)];
+  return null;
+}
+
+// Painted ice is a grid of half-metre cells over each piece, 40 to a row. A painted cell is the
+// opposite of the rest of its piece: ice on snow, or snow on ice. It is stored as the lengths of
+// the stretches that are not painted and painted, in turn.
+export const PAINT = { cols: 40, rows: 1400, cell: 0.5 };
+export const MAX_PAINT = 9000; // numbers in a level
+
+export function packPaint(mask) {
+  const out = [];
+  let now = 0, from = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i] !== now) { out.push(i - from); from = i; now = mask[i]; }
+  if (now) out.push(mask.length - from);
+  return out;
+}
+
+export function unpackPaint(runs) {
+  const mask = new Uint8Array(PAINT.cols * PAINT.rows);
+  let i = 0;
+  runs?.forEach((n, k) => { if (k % 2) mask.fill(1, i, i + n); i += n; });
+  return mask;
+}
+
+function cleanPaint(raw) {
+  if (!Array.isArray(raw) || !raw.length || raw.length % 2 || raw.length > MAX_PAINT) return null;
+  if (!raw.every((n, i) => Number.isInteger(n) && (n > 0 || (i === 0 && n === 0)))) return null;
+  return raw.reduce((a, n) => a + n, 0) <= PAINT.cols * PAINT.rows ? raw.slice() : null;
+}
+
+// The items and paint of a piece, or of the start or finish. Leaves out whatever is empty.
+function cleanLoad(raw, out, kinds) {
+  const items = (Array.isArray(raw?.items) ? raw.items : []).slice(0, MAX_ITEMS).map(cleanItem).filter((o) => o && kinds.includes(o[0]));
+  if (items.length) out.items = items;
+  const paint = cleanPaint(raw?.paint);
+  if (paint) out.paint = paint;
+  return out;
 }
 
 export function makePiece(type, over = {}) {
@@ -123,26 +152,98 @@ function cleanPiece(raw) {
   }
   out.walls = typeof raw.walls === 'boolean' ? raw.walls : def.walls;
   out.ice = raw.ice === true;
-  if (Array.isArray(raw.items)) {
-    const items = raw.items.slice(0, MAX_ITEMS).map(cleanItem).filter(Boolean);
-    if (items.length || hasRows(out)) out.items = items;
+  return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'ramp'] : ['cone', 'rock']);
+}
+
+// ---- Rows from older levels ----
+// Levels used to have pieces that came with rows of cones or rocks. They are now plain straights
+// of the same shape, with every cone and rock in the same place, each free to be moved.
+
+const ROWS = {
+  slalom: { count: [1, 12, 6], spacing: [10, 50, 20], steep: [-15, 40, 16], width: [6, 20, 14] },
+  rocks: { count: [1, 10, 4], spacing: [16, 50, 30], steep: [-15, 40, 14], width: [6, 20, 16] },
+};
+const isRows = (p) => !!p && Object.hasOwn(ROWS, p.type);
+
+export function rowsPiece(raw) {
+  const out = { type: raw.type };
+  for (const [k, [min, max, def]] of Object.entries(ROWS[raw.type])) {
+    const v = Number(raw[k]);
+    out[k] = Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def;
   }
+  out.walls = typeof raw.walls === 'boolean' ? raw.walls : true;
+  out.ice = raw.ice === true;
+  if (Array.isArray(raw.items)) out.items = raw.items.slice(0, MAX_ITEMS).map(cleanItem).filter(Boolean);
   return out;
+}
+
+// id is the piece's place in the level, which decides how its rocks were scattered.
+export function fromRows(p, id) {
+  let items = p.items;
+  if (!items) {
+    items = [];
+    const edge = p.width / 2 - 1.6;
+    let lane = 0;
+    for (let i = 0; i < p.count; i++) {
+      const at = Math.round((i + 0.75) * p.spacing);
+      if (p.type === 'slalom') {
+        const fence = Math.min(5, Math.floor(p.width / 2 - 1));
+        for (let c = 0; c < fence; c++) items.push(['cone', at, (i % 2 ? 1 : -1) * (0.1 + c)]);
+        continue;
+      }
+      const rand = (k) => { const v = Math.sin((id + 1) * 127.1 + i * 311.7 + k * 74.7) * 43758.5; return v - Math.floor(v); };
+      lane = Math.max(-edge + 1, Math.min(edge - 1, lane + (rand(0) - 0.5) * p.spacing * 0.17));
+      for (let k = 0; k < 3; k++) {
+        const size = 0.7 + rand(k + 1) * 0.7;
+        const side = k === 0 ? (rand(9) < 0.5 ? -1 : 1) : k === 1 ? -1 : 1;
+        const x = lane + side * (1.5 + size + rand(k + 4) * 3.4);
+        const near = items.at(-1);
+        if (Math.abs(x) > edge + 0.6 || (near && near[1] === at && Math.abs(near[2] - x) < size + near[3])) continue;
+        items.push(['rock', at, x, size]);
+      }
+    }
+  }
+  // Long ones become several straights in a row.
+  const total = Math.round((p.count + 0.5) * p.spacing);
+  const parts = Math.ceil(total / PIECES.straight.params.len.max);
+  return Array.from({ length: parts }, (_, i) => {
+    const from = Math.round((total * i) / parts), to = Math.round((total * (i + 1)) / parts);
+    const o = { type: 'straight', len: to - from, steep: p.steep, width: p.width, walls: p.walls, ice: p.ice };
+    const mine = items.filter((it) => it[1] >= from && it[1] < to).map((it) => [it[0], it[1] - from, ...it.slice(2)]);
+    if (mine.length) o.items = mine;
+    return o;
+  });
 }
 
 // Accepts anything (saved data, pasted codes) and returns a safe track, or null.
 export function cleanTrack(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.pieces)) return null;
-  const pieces = raw.pieces.slice(0, MAX_PIECES).map(cleanPiece).filter(Boolean);
+  const pieces = raw.pieces.slice(0, MAX_PIECES * 2).map((p) => (isRows(p) ? rowsPiece(p) : cleanPiece(p))).filter(Boolean)
+    .flatMap((p, id) => (isRows(p) ? fromRows(p, id).map(cleanPiece) : p)).slice(0, MAX_PIECES * 2);
+  const start = cleanLoad(raw.start, {}, ['cone', 'rock']);
+  if (start.items) start.items = start.items.filter((o) => o[1] >= CLEAR);
+  const finish = cleanLoad(raw.finish, {}, []);
   let left = MAX_ITEMS;
-  for (const p of pieces) if (p.items) { p.items = p.items.slice(0, left); left -= p.items.length; }
+  let paint = MAX_PAINT;
+  for (const p of [start, ...pieces, finish]) {
+    if (p.items) { p.items = p.items.slice(0, left); left -= p.items.length; if (!p.items.length) delete p.items; }
+    if (p.paint && (paint -= p.paint.length) < 0) delete p.paint;
+  }
   return {
     id: typeof raw.id === 'string' ? raw.id.slice(0, 40) : newId(),
     name: (typeof raw.name === 'string' ? raw.name.trim().slice(0, 28) : '') || 'Untitled level',
     theme: THEMES.includes(raw.theme) ? raw.theme : 'day',
     grade: ['green', 'blue', 'red', 'black'].includes(raw.grade) ? raw.grade : 'custom',
     pieces,
+    ...(Object.keys(start).length && { start }),
+    ...(Object.keys(finish).length && { finish }),
   };
+}
+
+// The piece with this number, or the start (-1) or finish (one past the last piece).
+export function partOf(track, id) {
+  if (id < 0) return (track.start ??= {});
+  return id === track.pieces.length ? (track.finish ??= {}) : track.pieces[id];
 }
 
 export const newId = () => 'c' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
@@ -150,15 +251,18 @@ export const newId = () => 'c' + Date.now().toString(36) + Math.floor(Math.rando
 // Share codes: base64url JSON of only the fields that differ from the defaults.
 const PREFIX = 'POLYSKI1.';
 
+const ends = ({ start, finish }) => ({ ...(start?.items || start?.paint ? { start } : {}), ...(finish?.paint ? { finish } : {}) });
+
 export function encodeTrack(track) {
   const pieces = track.pieces.map((p) => {
     const base = makePiece(p.type);
     const o = { type: p.type };
     for (const k in base) if (p[k] !== base[k]) o[k] = p[k];
     if (p.items) o.items = p.items;
+    if (p.paint) o.paint = p.paint;
     return o;
   });
-  const bytes = new TextEncoder().encode(JSON.stringify({ name: track.name, theme: track.theme, pieces }));
+  const bytes = new TextEncoder().encode(JSON.stringify({ name: track.name, theme: track.theme, pieces, ...ends(track) }));
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
   return PREFIX + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -167,7 +271,7 @@ export function encodeTrack(track) {
 export function decodeTrack(code) {
   try {
     const s = code.replace(/\s+/g, '');
-    if (!s.startsWith(PREFIX) || s.length > 60000) return null;
+    if (!s.startsWith(PREFIX) || s.length > 90000) return null;
     const bin = atob(s.slice(PREFIX.length).replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
     const raw = JSON.parse(new TextDecoder().decode(bytes));
@@ -183,8 +287,11 @@ const RULES = 5;
 
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {
-  return track.id + '-' + hash(RULES + JSON.stringify(track.pieces));
+  if (track.key) return track.id + '-' + track.key;
+  const extra = JSON.stringify(ends(track));
+  return track.id + '-' + shapeKey(track.pieces, extra === '{}' ? '' : extra);
 }
+export const shapeKey = (pieces, extra = '') => hash(RULES + JSON.stringify(pieces) + extra);
 
 export function hash(s) {
   let h = 2166136261;

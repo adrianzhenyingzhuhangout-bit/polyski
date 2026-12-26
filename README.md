@@ -30,7 +30,15 @@ Hard landings, walls and rocks knock you down, which costs speed and a second or
 
 ## Editor
 
-A level is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it. "Test from here" starts at the selected piece with some speed. "Place cone" and "Place rock" put one wherever you click on the track. Drag it, nudge it with the arrow keys, or use the sliders. Dragging one out of an automatic row works too. Levels save in the browser as you work. Share gives a code to send to others.
+A level is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it. "Test from here" starts at the selected piece with some speed. Levels save in the browser as you work. Share gives a code to send to others.
+
+The buttons above the strip put things on the track:
+
+- Cone and Rock go wherever you click, on every part except the finish, the upside down part of a loop, and the spot where the skier starts. Drag them, nudge them with the arrow keys, or use the sliders.
+- Ramp goes on straights only. Its rotation is free: "Jump" points it up the way you ski, "Landing" turns it to slope down. Its back and sides are solid.
+- Ice brush paints ice where you press and hold, as wide as you set it. Its Snow setting paints snow back. Drag beside the track to look around while you paint. The "All ice" box of a piece covers all of it at once.
+
+Levels made when there were still pieces with rows of cones or rocks load as straights with the same cones and rocks on them.
 
 ## Code
 

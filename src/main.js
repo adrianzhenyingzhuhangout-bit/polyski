@@ -422,6 +422,7 @@ const CAUSES = {
   landing: 'That landing was too hard to ski away from.',
   wall: 'Hit the wall at full speed.',
   rock: 'Hit a rock at full speed.',
+  ramp: 'Hit the side of a ramp at full speed.',
   edge: 'Came up short and hit the landing.',
   off: 'Fell from the run.',
 };

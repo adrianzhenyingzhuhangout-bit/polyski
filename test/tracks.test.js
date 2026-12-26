@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from '../src/tracks.js';
 import { buildCourse } from '../src/course.js';
-import { cleanTrack, decodeTrack, encodeTrack, makePiece, PIECES, trackKey } from '../src/pieces.js';
+import { cleanTrack, decodeTrack, encodeTrack, makePiece, PIECES, trackKey, PAINT, packPaint, unpackPaint } from '../src/pieces.js';
 import { SkierSim } from '../src/physics.js';
 import { Bot } from '../src/bot.js';
 
@@ -52,7 +52,7 @@ test('after the finish line the skier goes straight and stops, whatever the spee
 test('share codes survive a round trip', () => {
   for (const track of TRACKS) {
     const back = decodeTrack(encodeTrack(track));
-    assert.deepEqual(back.pieces, track.pieces);
+    assert.deepEqual(back.pieces, cleanTrack(track).pieces); // codes hold places to the centimetre
     assert.equal(back.name, track.name);
     assert.equal(back.theme, track.theme);
   }
@@ -88,7 +88,7 @@ test('times belong to the exact shape of a run', () => {
 test('cones and rocks placed by hand sit where they were put, and survive a share code', () => {
   const track = cleanTrack({ name: 'Mine', pieces: [
     { ...makePiece('straight', { len: 60, width: 14 }), items: [['cone', 10.5, -3], ['rock', 30, 2, 1.4], ['rock', 5000, 99, 50], ['tree', 1, 1], 'x', ['cone', NaN, 0]] },
-    { ...makePiece('rocks'), items: [] }, makePiece('rocks'),
+    { type: 'rocks', items: [] }, { type: 'rocks' },
   ] });
   assert.deepEqual(track.pieces[0].items, [['cone', 10.5, -3], ['rock', 30, 2, 1.4], ['rock', 700, 10, 2]]);
   assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
@@ -96,7 +96,7 @@ test('cones and rocks placed by hand sit where they were put, and survive a shar
   assert.equal(course.cones.length, 1);
   assert.equal(course.rocks.filter((o) => o.piece === 0).length, 1, 'one past the end of the piece is left out');
   assert.equal(course.rocks.filter((o) => o.piece === 1).length, 0, 'an emptied row stays empty');
-  assert.ok(course.rocks.filter((o) => o.piece === 2).length > 3, 'other rows are still automatic');
+  assert.ok(course.rocks.filter((o) => o.piece >= 2).length > 3, 'rows from an older level are spelled out');
   const [cone] = course.cones;
   const out = course.constructor.hit();
   assert.ok(course.query(cone.p.clone().addScaledVector(cone.n, 0.05), out));
@@ -105,7 +105,47 @@ test('cones and rocks placed by hand sit where they were put, and survive a shar
   assert.equal(many.pieces.reduce((n, q) => n + (q.items?.length || 0), 0), 300);
 });
 
-test('levels without placed things keep the same code and record key as before', () => {
-  const track = cleanTrack({ name: 'Old', pieces: [makePiece('straight'), makePiece('slalom')] });
-  assert.ok(track.pieces.every((q) => !('items' in q)));
+test('rows of cones and rocks in older levels become straights of the same length', () => {
+  const track = cleanTrack({ name: 'Old', pieces: [{ type: 'straight', len: 40 }, { type: 'slalom', count: 12, spacing: 50 }, { type: 'rocks', count: 4, spacing: 30, ice: true }] });
+  assert.ok(track.pieces.every((q) => q.type === 'straight'));
+  assert.equal(track.pieces.reduce((n, q) => n + q.len, 0), 40 + 625 + 135);
+  assert.equal(track.pieces.flatMap((q) => q.items || []).filter((o) => o[0] === 'cone').length, 60);
+  assert.ok(track.pieces.at(-1).ice && !track.pieces[1].ice);
+  assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
+  for (const t of TRACKS) assert.deepEqual(cleanTrack(t).pieces.map((q) => q.type), t.pieces.map((q) => q.type));
+});
+
+test('the start takes cones and rocks past the skier, the finish takes none, and loops only where upright', () => {
+  const items = [['cone', 2, 0], ['rock', 12, 3, 1], ['ramp', 12, 0]];
+  const loop = { ...makePiece('loop'), items: Array.from({ length: 80 }, (_, i) => ['cone', i, 0]) };
+  const track = cleanTrack({ name: 'Ends', pieces: [loop, { ...makePiece('checkpoint'), items }, { ...makePiece('turn'), items }], start: { items }, finish: { items } });
+  assert.deepEqual(track.start.items, [['rock', 12, 3, 1]]);
+  assert.ok(!track.finish);
+  assert.ok(track.pieces.slice(1).every((q) => q.items.length === 2), 'ramps stay on straights');
+  const course = buildCourse(track);
+  assert.equal(course.rocks.filter((o) => o.piece === -1).length, 1);
+  const inLoop = course.cones.filter((o) => o.piece === 0);
+  assert.ok(inLoop.length > 40 && inLoop.length < 78 && inLoop.every((o) => o.n.y > 0));
+  assert.deepEqual(decodeTrack(encodeTrack(track)).start, track.start);
+  assert.notEqual(trackKey(track), trackKey({ ...track, start: undefined }));
+});
+
+test('painted ice is only where it was painted, and survives a share code', () => {
+  const mask = new Uint8Array(PAINT.cols * PAINT.rows);
+  for (let row = 20; row < 40; row++) mask.fill(1, row * PAINT.cols + 20, row * PAINT.cols + 26); // 10 to 20 m along, 0 to 3 m right
+  const paint = packPaint(mask);
+  assert.deepEqual(unpackPaint(paint), mask);
+  const track = cleanTrack({ name: 'Ice', pieces: [{ ...makePiece('straight'), paint }, { ...makePiece('straight', { ice: true }), paint }], finish: { paint } });
+  assert.deepEqual({ ...decodeTrack(encodeTrack(track)), id: track.id }, track);
+  const course = buildCourse(track);
+  const icy = (piece, m, x) => {
+    const s = course.samples.find((a) => a.piece === piece && a.m === m);
+    const out = course.constructor.hit();
+    assert.ok(course.query(s.p.clone().addScaledVector(s.r, x).addScaledVector(s.t, 0.3), out));
+    return out.ice;
+  };
+  assert.deepEqual([icy(0, 15, 1), icy(0, 15, -1), icy(0, 25, 1), icy(0, 15, 4)], [true, false, false, false]);
+  assert.deepEqual([icy(1, 15, 1), icy(1, 15, -1)], [false, true], 'snow painted on an icy piece');
+  assert.ok(icy(2, 15, 1));
+  for (const bad of [[1], [-1, 5], [0.5, 2], ['a', 2], [3, 0], [0, 1e9], [NaN, 1], 'x']) assert.ok(!cleanTrack({ pieces: [{ type: 'straight', paint: bad }] }).pieces[0].paint);
 });

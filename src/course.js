@@ -1,6 +1,7 @@
 // Turns a track (a list of pieces) into a 3D course: a ribbon sampled every metre,
 // plus the queries the physics needs. No rendering in here.
 import { Vector3 } from '../vendor/three.module.min.js';
+import { PAINT, unpackPaint } from './pieces.js';
 
 const RAD = Math.PI / 180;
 export const WALL_H = 1.1;
@@ -21,12 +22,56 @@ function smooth(a, half) {
 }
 const smooth2 = (a, half) => smooth(smooth(a, Math.ceil(half / 2)), Math.floor(half / 2));
 
+// Shrinks a ramp that is too big for where it stands, and keeps it on its piece.
+function fitRamp(m, x, [h, l, w, turned], len, width) {
+  const a = turned * RAD;
+  const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  const k = Math.min(1, len / (c * l + s * w), width / (s * l + c * w));
+  const reach = (k * (c * l + s * w)) / 2, side = (k * (s * l + c * w)) / 2; // half its size along and across
+  return {
+    h: h * k, l: l * k, w: w * k, cos: Math.cos(a), sin: Math.sin(a), reach, side,
+    m: Math.max(reach, Math.min(len - reach, m)), x: Math.max(side - width / 2, Math.min(width / 2 - side, x)),
+  };
+}
+
+// The smoothest way past every row of cones, rocks and ramps, with room to spare where there is any.
+// Where a ramp leaves no way round, that is over the middle of it.
+function route(rows) {
+  let before = null;
+  const steps = rows.map(({ at, w, row }) => {
+    const gap = before && before[0] === at[0] ? Math.max(8, at[1] - before[1]) : 60;
+    before = at;
+    const spots = [];
+    for (let x = 1 - w / 2; x <= w / 2 - 1; x += 0.25) {
+      const room = Math.min(w / 2 - Math.abs(x) - 1.5, ...row.map((o) => Math.abs(o.x - x) - o.r));
+      spots.push({ x, cost: (1.5 - Math.max(0, Math.min(1.5, room))) * 4 + x * x * 0.002, from: null });
+    }
+    return { gap, spots };
+  });
+  steps.forEach(({ gap, spots }, i) => {
+    if (!i) return;
+    for (const o of spots) {
+      let best = Infinity;
+      for (const b of steps[i - 1].spots) {
+        const total = b.cost + (o.x - b.x) ** 2 / gap;
+        if (total < best) { best = total; o.from = b; }
+      }
+      o.cost += best;
+    }
+  });
+  const lanes = [];
+  let o = steps.at(-1)?.spots.reduce((a, b) => (b.cost < a.cost ? b : a));
+  for (let i = rows.length - 1; i >= 0; i--, o = o.from) lanes.unshift({ at: rows[i].at, x: o.x });
+  return lanes;
+}
+
 function layout(track) {
   const runs = [{ raw: [], gap: 0, drop: 0 }];
   const gates = [];
   const cones = [];
   const rocks = [];
-  const lanes = []; // the clear way through each row of cones or rocks
+  const ramps = [];
+  const rows = []; // things placed close together, which the skier on the menu passes in one go
   const spots = []; // for each piece, where each metre of it ended up
   let turnsOver = 0; // full pitch rotations made by loops so far
   const add = (n, piece, p, fn) => {
@@ -44,37 +89,35 @@ function layout(track) {
   const here = () => [runs.length - 1, runs[runs.length - 1].raw.length];
   const slope = (deg) => -deg * RAD + turnsOver;
 
-  // Cones and rocks put down by hand. One past the end of a shortened piece waits there unused.
+  // Things put down by hand. One past the end of a shortened piece waits there unused.
   const placed = (p, id) => {
     const here = [];
-    p.items.forEach(([kind, m, across, size], k) => {
+    const len = spots[id].length;
+    p.items.forEach(([kind, m, across, ...size], k) => {
+      if (kind === 'ramp') {
+        const o = fitRamp(m, across, size, len, p.width);
+        ramps.push({ ...o, at: spots[id][Math.min(len - 1, Math.floor(o.m))], f: o.m % 1, piece: id, k });
+        for (const along of [-1, 0, 1]) here.push({ m: Math.max(0, Math.min(len - 1, o.m + along * o.reach)), x: o.x, r: o.side });
+        return;
+      }
       const at = spots[id][Math.floor(m)];
       if (!at) return;
       const x = Math.max(0.5 - p.width / 2, Math.min(p.width / 2 - 0.5, across));
       const o = { at, x, piece: id, k, f: m % 1, m };
       if (kind === 'cone') cones.push(o);
-      else rocks.push(Object.assign(o, { size, turn: k * 2.4 }));
-      here.push({ m, x, r: kind === 'cone' ? 0.3 : size * 0.95 });
+      else rocks.push(Object.assign(o, { size: size[0], turn: k * 2.4 }));
+      here.push({ m, x, r: kind === 'cone' ? 0.3 : size[0] * 0.95 });
     });
-    // Find the clearest way past each cluster, for the skier on the menu.
     here.sort((a, b) => a.m - b.m);
-    let last = 0;
     for (let i = 0, j; i < here.length; i = j) {
       for (j = i + 1; j < here.length && here[j].m - here[j - 1].m < 3; j++);
       const row = here.slice(i, j);
-      let best = -Infinity;
-      let lane = 0;
-      for (let x = 1 - p.width / 2; x <= p.width / 2 - 1; x += 0.5) {
-        const room = Math.min(...row.map((o) => Math.abs(o.x - x) - o.r));
-        const score = Math.min(room, 1.2) * 10 - Math.abs(x - last);
-        if (score > best) { best = score; lane = x; }
-      }
-      last = lane;
-      lanes.push({ at: spots[id][Math.floor(row[Math.floor(row.length / 2)].m)], x: lane });
+      rows.push({ at: spots[id][Math.floor(row[Math.floor(row.length / 2)].m)], w: p.width, row });
     }
   };
 
   add(16, -1, { width: 12, walls: true }, () => ({ pitch: slope(8) }));
+  if (track.start?.items) placed({ ...track.start, width: 12 }, -1);
 
   track.pieces.forEach((p, id) => {
     const pitch = slope(p.steep);
@@ -94,37 +137,6 @@ function layout(track) {
       add(p.count * wave, id, p, (i) => ({
         pitch, detail: Math.atan((Math.PI * p.height) / wave) * Math.sin((i / wave) * 2 * Math.PI),
       }));
-    } else if (p.type === 'slalom') {
-      const n0 = here();
-      add((p.count + 0.5) * p.spacing, id, p, () => ({ pitch }));
-      for (let i = 0; i < p.count && !p.items; i++) {
-        // Each row is a tight fence of cones, a metre apart, reaching just past the middle.
-        const at = [n0[0], n0[1] + Math.round((i + 0.75) * p.spacing)];
-        const side = i % 2 ? 1 : -1;
-        const fence = Math.min(5, Math.floor(p.width / 2 - 1));
-        for (let c = 0; c < fence; c++) cones.push({ at, x: side * (0.1 + c), piece: id });
-        lanes.push({ at, x: -side * 1.25 });
-      }
-    } else if (p.type === 'rocks') {
-      const n0 = here();
-      add((p.count + 0.5) * p.spacing, id, p, () => ({ pitch }));
-      const edge = p.width / 2 - 1.6;
-      let lane = 0;
-      for (let i = 0; i < p.count && !p.items; i++) {
-        // Scattered, but the same every time, and never closing off the way through.
-        const rand = (k) => { const v = Math.sin((id + 1) * 127.1 + i * 311.7 + k * 74.7) * 43758.5; return v - Math.floor(v); };
-        const at = [n0[0], n0[1] + Math.round((i + 0.75) * p.spacing)];
-        lane = Math.max(-edge + 1, Math.min(edge - 1, lane + (rand(0) - 0.5) * p.spacing * 0.17));
-        lanes.push({ at, x: lane });
-        for (let k = 0; k < 3; k++) {
-          const size = 0.7 + rand(k + 1) * 0.7;
-          const side = k === 0 ? (rand(9) < 0.5 ? -1 : 1) : k === 1 ? -1 : 1;
-          const x = lane + side * (1.5 + size + rand(k + 4) * 3.4);
-          const near = rocks.at(-1);
-          if (Math.abs(x) > edge + 0.6 || (near && near.at[1] === at[1] && Math.abs(near.x - x) < size + near.size)) continue;
-          rocks.push({ at, x, size, turn: rand(k + 7) * 6, piece: id });
-        }
-      }
     } else if (p.type === 'loop') {
       // Straight lead in and out, so banking from neighbouring turns does not twist the loop.
       const len = p.radius * 2 * Math.PI;
@@ -142,7 +154,7 @@ function layout(track) {
   add(12, track.pieces.length, end, () => ({ pitch: slope(8) }));
   gates.push({ type: 'finish', at: here() });
   add(100, track.pieces.length, end, (i) => ({ pitch: slope(i < 25 ? 4 : 0) })); // room to stop
-  return { runs, gates, cones, rocks, lanes };
+  return { runs, gates, cones, rocks, ramps, lanes: route(rows) };
 }
 
 export function buildCourse(track) {
@@ -193,7 +205,7 @@ export function buildCourse(track) {
 }
 
 export class Course {
-  constructor(track, samples, runs, gates, { cones, rocks, lanes }) {
+  constructor(track, samples, runs, gates, { cones, rocks, ramps, lanes }) {
     this.track = track;
     this.samples = samples;
     this.runs = runs;
@@ -205,11 +217,24 @@ export class Course {
       const s = samples[index(o.at)];
       return { m: s.m, ...o, i: s.s, p: s.p.clone().addScaledVector(s.r, o.x).addScaledVector(s.t, o.f || 0), n: s.n, t: s.t, right: s.r };
     };
-    this.cones = cones.map(place);
-    this.rocks = rocks.map(place).map((o) => ({ ...o, r: o.size * 0.95, h: o.size * 1.15 }));
+    this.ramps = ramps.map(place);
+    this.rampsOn = new Map();
+    for (const o of this.ramps) this.rampsOn.set(o.piece, [...(this.rampsOn.get(o.piece) || []), o]);
+    this.rise = Math.max(0, ...this.ramps.map((o) => o.h));
+    // Cones and rocks stand on top of a ramp that is under them. None hang upside down in a loop.
+    const stand = (o) => {
+      const top = this.rampAt(o.piece, o.m, o.x);
+      if (!top) return o;
+      const n = this.tilt(o.n.clone(), top, o.t, o.right);
+      const t = o.t.clone().addScaledVector(n, -o.t.dot(n)).normalize();
+      return { ...o, p: o.p.addScaledVector(o.n, top.h), n, t, right: t.clone().cross(n) };
+    };
+    const upright = (o) => o.n.y > 0;
+    this.cones = cones.map(place).filter(upright).map(stand);
+    this.rocks = rocks.map(place).filter(upright).map(stand).map((o) => ({ ...o, r: o.size * 0.95, h: o.size * 1.15 }));
     this.lanes = lanes.map(place);
-    const count = {};
-    for (const o of [...this.cones, ...this.rocks]) o.k ??= (count[o.piece] = (count[o.piece] ?? -1) + 1);
+    this.paint = new Map(); // painted cells by piece
+    [track.start, ...track.pieces, track.finish].forEach((p, i) => { if (p?.paint) this.paint.set(i - 1, unpackPaint(p.paint)); });
     this.grid = new Map();
     const v = new Vector3();
     for (let i = 0; i < samples.length - 1; i++) {
@@ -237,7 +262,7 @@ export class Course {
   }
 
   static hit() {
-    return { i: -1, u: 0, x: 0, h: 0, w: 0, wall: false, ice: false, guide: false, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3() };
+    return { i: -1, u: 0, x: 0, h: 0, w: 0, wall: false, ice: false, guide: false, lift: 0, block: null, depth: 0, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3() };
   }
 
   // Finds the piece of ribbon closest above or below a point. Returns false if there is none.
@@ -245,6 +270,8 @@ export class Course {
   query(p, out, margin = 0, lo = -1, hi = 3) {
     const list = this.grid.get(cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL)));
     out.i = -1;
+    out.lift = 0;
+    out.block = null;
     if (!list) return false;
     let best = Infinity;
     for (const i of list) {
@@ -261,13 +288,66 @@ export class Course {
       const h = TMP.d.dot(TMP.n);
       const x = TMP.d.dot(TMP.r);
       const w = a.w + (b.w - a.w) * u;
-      if (h < lo || h > hi || Math.abs(x) > w / 2 + margin || Math.abs(h) >= best) continue;
+      if (h < lo || h > hi + this.rise || Math.abs(x) > w / 2 + margin || Math.abs(h) >= best) continue;
       best = Math.abs(h);
       out.i = i; out.u = u; out.x = x; out.h = h; out.w = w; out.wall = a.wall; out.ice = a.ice; out.guide = a.guide;
       out.n.copy(TMP.n); out.r.copy(TMP.r); out.c.copy(TMP.c);
       out.t.copy(a.t).lerp(b.t, u).normalize();
     }
-    return out.i >= 0;
+    if (out.i < 0) return false;
+    const a = this.samples[out.i];
+    if (this.paint.size && this.painted(a.piece, a.m + out.u, out.x)) out.ice = !out.ice;
+    if (this.rise) {
+      if (this.rampsOn.has(a.piece)) this.onRamp(a.piece, a.m + out.u, out);
+      if (out.h > hi) { out.i = -1; return false; }
+    }
+    return true;
+  }
+
+  painted(piece, m, x) {
+    const mask = this.paint.get(piece);
+    if (!mask) return false;
+    const col = Math.floor(x / PAINT.cell) + PAINT.cols / 2, row = Math.floor(m / PAINT.cell);
+    return col >= 0 && col < PAINT.cols && mask[row * PAINT.cols + col] === 1;
+  }
+
+  // The highest ramp over a spot: its height there, its slope, and where on it the spot is.
+  // Ramps start out flat and curl up towards the lip.
+  rampAt(piece, m, x) {
+    let best = null;
+    for (const o of this.rampsOn.get(piece) || []) {
+      const dm = m - o.m, dx = x - o.x;
+      const l = dm * o.cos + dx * o.sin + o.l / 2, q = dx * o.cos - dm * o.sin;
+      if (l < 0 || l > o.l || Math.abs(q) > o.w / 2) continue;
+      const h = o.h * (l / o.l) ** 2;
+      if (!best || h > best.h) best = { o, l, q, h, slope: (2 * o.h * l) / (o.l * o.l) };
+    }
+    return best;
+  }
+
+  tilt(n, top, t, r) { return n.addScaledVector(t, -top.slope * top.o.cos).addScaledVector(r, -top.slope * top.o.sin).normalize(); }
+
+  // Puts a point on top of a ramp, or finds the way out of its side if it is inside.
+  onRamp(piece, m, out) {
+    const top = this.rampAt(piece, m, out.x);
+    if (!top) return;
+    const over = out.h - top.h;
+    const { o } = top;
+    if (over < -0.35) {
+      const back = o.l - top.l, side = o.w / 2 - Math.abs(top.q);
+      const s = Math.sign(top.q) || 1;
+      const [a, b] = back < side ? [o.cos, o.sin] : [-o.sin * s, o.cos * s];
+      out.block = new Vector3().addScaledVector(out.t, a).addScaledVector(out.r, b).normalize();
+      out.depth = Math.min(back, side);
+      return;
+    }
+    TMP.n.copy(out.n);
+    this.tilt(out.n, top, out.t, out.r);
+    out.h = over * out.n.dot(TMP.n);
+    out.t.addScaledVector(out.n, -out.t.dot(out.n)).normalize();
+    out.r.crossVectors(out.t, out.n);
+    out.lift = top.h;
+    out.ice = false;
   }
 
   // Pieces that pass through another part of the run, for the editor to flag.

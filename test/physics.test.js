@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCourse } from '../src/course.js';
-import { makePiece } from '../src/pieces.js';
+import { cleanTrack, makePiece } from '../src/pieces.js';
 import { SkierSim, DT } from '../src/physics.js';
 import { Cones } from '../src/cones.js';
 import { LOOKS } from '../src/scenery.js';
@@ -171,7 +171,7 @@ test('ice barely lets you turn or brake', () => {
 });
 
 const obstacle = (type, key, speed) => {
-  const course = buildCourse({ pieces: [makePiece('straight', { steep: 0 }), makePiece(type, { steep: 0 }), makePiece('straight', { steep: 0 })] });
+  const course = buildCourse({ pieces: cleanTrack({ pieces: [makePiece('straight', { steep: 0 }), { type, steep: 0 }, makePiece('straight', { steep: 0 })] }).pieces });
   const o = course[key][0];
   const sim = new SkierSim(course);
   sim.startRun();
@@ -194,7 +194,7 @@ test('cones fall over and slow you a little; rocks knock you down, or worse at s
 test('there is always a way through the rocks and cones', () => {
   for (const type of ['rocks', 'slalom']) {
     for (const width of [8, 12, 16, 20]) {
-      const c = buildCourse({ pieces: [makePiece('straight'), makePiece(type, { count: 10, width })] });
+      const c = buildCourse(cleanTrack({ pieces: [makePiece('straight'), { type, count: 10, width }] }));
       for (const lane of c.lanes) {
         assert.ok(Math.abs(lane.x) < width / 2 - 1);
         for (const o of [...c.rocks, ...c.cones]) if (o.i === lane.i) assert.ok(Math.abs(o.x - lane.x) > (o.r ?? 0.3) + 0.7, `${type} ${width}`);
@@ -204,7 +204,7 @@ test('there is always a way through the rocks and cones', () => {
 });
 
 test('knocked cones fly, take neighbours with them, and come to rest', () => {
-  const course = buildCourse({ pieces: [makePiece('straight', { steep: 15 }), makePiece('slalom', { steep: 15 }), makePiece('straight', { len: 120, steep: 15, width: 14 })] });
+  const course = buildCourse(cleanTrack({ pieces: [makePiece('straight', { steep: 15 }), { type: 'slalom', steep: 15 }, makePiece('straight', { len: 120, steep: 15, width: 14 })] }));
   const cones = new Cones(course, LOOKS.day, () => -1e4);
   cones.knock(0, course.cones[0].t.clone().multiplyScalar(30), 1);
   let steps = 0;
@@ -248,4 +248,63 @@ test('soft snow holds the skis down over a small crest, and a clean landing does
   const y = [];
   for (let i = 0; i < 60; i++) { sim.step({}); y.push(sim.hit.h); }
   assert.ok(sim.grounded && Math.max(...y) < 0.02, `${Math.max(...y)}`);
+});
+
+// A flat run with ramps on it: [along, across, height, length, width, turned].
+const ramped = (...ramps) => buildCourse(cleanTrack({ pieces: [
+  { ...makePiece('straight', { len: 120, steep: 0, width: 20 }), items: ramps.map((o) => ['ramp', ...o]) },
+  makePiece('straight', { len: 120, steep: 0, width: 20 }),
+] }));
+const ride = (course, speed, x = 0, from = 30, keys = {}, time = 5) => {
+  const sim = new SkierSim(course);
+  sim.startRun();
+  const s = course.samples.find((a) => a.piece === 0 && a.m === from);
+  sim.reset({ p: s.p.clone().addScaledVector(s.r, x), f: s.t.clone(), n: s.n.clone() }, speed);
+  const seen = [];
+  let air = 0, top = 0;
+  for (let t = 0; t < time; t += DT) {
+    sim.step(keys);
+    seen.push(...sim.events);
+    sim.events.length = 0;
+    if (!sim.grounded) air += DT;
+    top = Math.max(top, sim.p.y - s.p.y);
+  }
+  return { sim, air, top, seen, types: seen.map((e) => e.type), start: s };
+};
+
+test('a ramp throws you into the air, and faster means further', () => {
+  const course = ramped([50, 0, 2, 12, 6, 0]);
+  const slow = ride(course, 14), fast = ride(course, 24), beside = ride(course, 24, 7);
+  assert.ok(slow.top > 1.9 && fast.top > slow.top + 0.5, `${slow.top} ${fast.top}`);
+  assert.ok(slow.air > 0.4 && fast.air > slow.air, `${slow.air} ${fast.air}`);
+  assert.ok(beside.air < 0.05 && beside.top < 0.2 && !beside.types.includes('wall'), 'it is only there where it stands');
+});
+
+test('a ramp turned around is a landing, and softer than flat snow', () => {
+  const drop = (...landing) => {
+    const course = ramped([40, 0, 3, 12, 8, 0], ...landing);
+    const r = ride(course, 20, 0, 25);
+    return { ...r, impact: Math.max(0, ...r.seen.filter((e) => e.type === 'land').map((e) => e.impact)) };
+  };
+  const flat = drop(), soft = drop([64, 0, 3, 24, 8, 180]);
+  assert.ok(flat.impact > 4, `${flat.impact}`);
+  assert.ok(soft.impact < flat.impact * 0.75, `${soft.impact} ${flat.impact}`);
+  assert.ok(!soft.types.includes('crash') && !soft.types.includes('wipe'));
+});
+
+test('the back and sides of a ramp are solid, and turning a ramp turns the way up it', () => {
+  const back = ride(ramped([60, 0, 3, 10, 8, 180]), 15);
+  assert.ok(back.types.includes('crash') || back.types.includes('wipe'), back.types.join());
+  assert.ok(back.sim.p.clone().sub(back.start.p).dot(back.start.t) < 27, 'stopped by it');
+  const course = ramped([60, 0, 2, 10, 6, 90]); // rises to the right
+  const out = course.constructor.hit();
+  const s = course.samples.find((a) => a.piece === 0 && a.m === 60);
+  const lift = (x) => { course.query(s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, 2), out); return out.lift; };
+  assert.ok(lift(4.5) > 1.5 && lift(-4.5) < 0.05 && lift(5.5) === 0);
+  assert.ok(ride(ramped([60, 0, 5, 10, 6, 90]), 15, 4.5).types.includes('wall'));
+});
+
+test('ramps are made to fit the straight they are on', () => {
+  const [o] = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 10, width: 6 }), items: [['ramp', 0, 9, 5, 24, 20, 30]] }] })).ramps;
+  assert.ok(o.side <= 3.001 && Math.abs(o.x) + o.side <= 3.001 && o.m - o.reach >= -0.001 && o.m + o.reach <= 10.001);
 });

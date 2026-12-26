@@ -7,7 +7,7 @@ import * as T from '../vendor/three.module.min.js';
 // On ice nothing gives way: the edges only leave fine, broken scratches.
 const POINTS = 5 * 2 * 3;
 const CELL = 1.5;
-const FLOOR = 0.012;
+const FLOOR = 0.028; // just clear of the snow, and of any painted ice
 export class Trails {
   constructor(look, max = 1800) {
     this.max = max;
@@ -186,7 +186,7 @@ export class Trails {
       const thick = 0.007 + slide * (0.006 + Math.random() * 0.016);
       const go = was?.on ? 0.86 : 0.5;
       const on = edge ? slide < 0.25 || Math.random() < go : slide > 0.25 && Math.random() < go;
-      return { a: at(mid - thick, 0.006), b: at(mid + thick, 0.006), drift, on, white: edge ? 0.35 + slide * 0.5 : 0.3 + Math.random() * 0.6 };
+      return { a: at(mid - thick, FLOOR), b: at(mid + thick, FLOOR), drift, on, white: edge ? 0.35 + slide * 0.5 : 0.3 + Math.random() * 0.6 };
     });
     return { lines };
   }

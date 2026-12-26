@@ -1,15 +1,18 @@
 // The track editor. A run is a chain of pieces: add one and it snaps onto the end of
 // the piece before it, change one and everything after it moves along.
 import * as T from '../vendor/three.module.min.js';
-import { PIECES, THEMES, MAX_PIECES, MAX_ITEMS, ROCK, cleanItem, hasRows, makePiece, encodeTrack } from './pieces.js';
+import { PIECES, THEMES, MAX_PIECES, MAX_ITEMS, MAX_PAINT, ROCK, RAMP, PAINT, CLEAR, cleanItem, makePiece, encodeTrack, packPaint, partOf } from './pieces.js';
 import { Course } from './course.js';
 import { Cones } from './cones.js';
-import { pieceHighlight, itemRing, dispose } from './course-mesh.js';
+import { pieceHighlight, itemRing, brushRing, dispose } from './course-mesh.js';
 import { saveCustom } from './store.js';
 import { pieceIcon } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
-const FULL = `A level can have up to ${MAX_ITEMS} placed cones and rocks.`;
+const FULL = `A level can have up to ${MAX_ITEMS} cones, rocks and ramps.`;
+const DETAIL = 'This level has as much painted ice as it can hold.';
+const TOOLS = ['cone', 'rock', 'ramp', 'ice'];
+const BRUSH = { label: 'Width', min: 1, max: 20, step: 0.5, unit: ' m' };
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
 export class Editor {
@@ -20,11 +23,13 @@ export class Editor {
     this.goal = { target: new T.Vector3(), dist: 90 };
     this.pointers = new Map();
     this.active = false;
-    this.item = null; // the picked cone or rock: { piece, k }
-    this.tool = null; // 'cone' or 'rock' while placing
+    this.item = null; // the picked cone, rock or ramp: { piece, k }
+    this.tool = null; // one of TOOLS while placing or painting
+    this.brush = { width: 3, ice: true };
+    this.stroke = null; // the brush stroke being painted
     this.hit = Course.hit();
 
-    for (const kind of ['cone', 'rock']) $('place-' + kind).onclick = () => this.setTool(this.tool === kind ? null : kind);
+    for (const kind of TOOLS) $('place-' + kind).onclick = () => this.setTool(this.tool === kind ? null : kind);
     $('ed-add').append(...Object.entries(PIECES).map(([type, def]) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -65,28 +70,33 @@ export class Editor {
   close() {
     this.active = false;
     clearTimeout(this.later);
-    this.drag = null;
+    this.drag = this.stroke = this.hover = null;
+    this.ring(null);
     this.mark(null);
     this.standCones(false);
   }
 
   // ---- Changes ----
 
+  shot() {
+    const { pieces, theme, start, finish } = this.track;
+    return copy({ pieces, theme, start, finish, sel: this.sel });
+  }
+
   remember() {
-    this.past.push(copy({ pieces: this.track.pieces, theme: this.track.theme, sel: this.sel }));
+    this.past.push(this.shot());
     if (this.past.length > 200) this.past.shift();
     this.future = [];
   }
 
   restore(from, to) {
-    if (!from.length) return;
-    to.push(copy({ pieces: this.track.pieces, theme: this.track.theme, sel: this.sel }));
-    const s = from.pop();
-    this.track.pieces = s.pieces;
-    this.track.theme = s.theme;
-    this.sel = Math.min(s.sel, s.pieces.length - 1);
+    if (!from.length || this.stroke) return;
+    to.push(this.shot());
+    const { sel, ...was } = from.pop();
+    Object.assign(this.track, { start: undefined, finish: undefined }, was);
+    this.sel = Math.min(sel, was.pieces.length - 1);
     this.item = null;
-    $('ed-theme').value = s.theme;
+    $('ed-theme').value = was.theme;
     this.changed(true);
   }
   undo() { this.restore(this.past, this.future); }
@@ -95,6 +105,7 @@ export class Editor {
   add(type) {
     const { pieces } = this.track;
     this.item = null;
+    this.leaveBrush();
     if (pieces.length >= MAX_PIECES) return this.say(`A level can have up to ${MAX_PIECES} pieces.`);
     this.remember();
     const near = pieces[this.sel];
@@ -112,7 +123,9 @@ export class Editor {
     const p = this.track.pieces[this.sel];
     if (!p || this.track.pieces.length >= MAX_PIECES) return;
     this.item = null;
+    this.leaveBrush();
     if (p.items && this.itemCount() + p.items.length > MAX_ITEMS) return this.say(FULL);
+    if (p.paint && this.paintCount() + p.paint.length > MAX_PAINT) return this.say(DETAIL);
     this.remember();
     this.track.pieces.splice(++this.sel, 0, copy(p));
     this.changed(true);
@@ -130,41 +143,55 @@ export class Editor {
     this.lookAtPiece();
   }
 
-  // ---- Cones and rocks placed by hand ----
+  // ---- Cones, rocks and ramps ----
 
   setTool(kind) {
     this.tool = kind;
-    for (const k of ['cone', 'rock']) $('place-' + k).setAttribute('aria-pressed', String(k === kind));
+    this.ring(null);
+    for (const k of TOOLS) $('place-' + k).setAttribute('aria-pressed', String(k === kind));
     this.stage.renderer.domElement.style.cursor = kind ? 'crosshair' : '';
-    if (kind) this.say(`Click the track to put down a ${kind}. Drag one to move it.`);
+    if (kind === 'ice') {
+      this.item = null;
+      this.say('Press and hold on the track to paint. Drag beside the track to look around.');
+    } else if (kind === 'ramp') this.say('Click a straight to put down a ramp. Drag one to move it.');
+    else if (kind) this.say(`Click the track to put down a ${kind}. Drag one to move it.`);
+    this.panel();
+    this.mark(this.sel);
   }
 
-  itemCount() { return this.track.pieces.reduce((n, p) => n + (p.items?.length || 0), 0); }
+  leaveBrush() { if (this.tool === 'ice') this.setTool(null); }
 
-  // The list of things on a piece. Automatic rows are written out the first time one is changed.
-  itemsOf(piece) {
-    const p = this.track.pieces[piece];
-    if (!p.items) {
-      const { cones, rocks } = this.stage.course;
-      p.items = !hasRows(p) ? [] : [...cones, ...rocks].filter((o) => o.piece === piece).sort((a, b) => a.k - b.k)
-        .map((o) => cleanItem([o.size ? 'rock' : 'cone', o.m, o.x, o.size]));
-    }
-    return p.items;
-  }
+  parts() { return [this.track.start, ...this.track.pieces, this.track.finish].filter(Boolean); }
+  itemCount() { return this.parts().reduce((n, p) => n + (p.items?.length || 0), 0); }
+  paintCount() { return this.parts().reduce((n, p) => n + (p.paint?.length || 0), 0); }
+  itemsOf(piece) { return (partOf(this.track, piece).items ??= []); }
 
-  // Where the pointer meets the track, as a place on a piece.
-  spotAt(e) {
-    const [hit] = this.ray(e).intersectObjects(this.stage.courseGroup.userData.picks, false);
+  // Where the pointer meets the track: the piece, metres along it, and metres right of its middle.
+  // Piece -1 is the start, and the one after the last piece is the finish.
+  spotAt(e, onRamps = true) {
+    const { picks, ramps } = this.stage.courseGroup.userData;
+    const [hit] = this.ray(e).intersectObjects(onRamps ? [...picks, ...ramps] : picks, false);
     const { course } = this.stage;
-    if (!hit || !course.query(hit.point, this.hit, 0.5, -1, 2)) return null;
+    if (!hit || !course.query(hit.point, this.hit, 0.5, -1, 6)) return null;
     const { piece, m } = course.samples[this.hit.i];
-    return this.track.pieces[piece] ? { piece, m: m + this.hit.u, x: this.hit.x } : null;
+    return { piece, m: m + this.hit.u, x: this.hit.x, s: this.hit.i + this.hit.u };
   }
 
-  // The cone or rock under the pointer, with some slack for fingers.
+  // Why something cannot stand here, or nothing if it can.
+  refuse(kind, { piece, m }) {
+    const { pieces } = this.track;
+    if (kind === 'ramp') return pieces[piece]?.type === 'straight' ? '' : 'Ramps only go on straights.';
+    if (piece === pieces.length) return 'Cones and rocks cannot go at the finish.';
+    if (piece < 0 && m < CLEAR) return 'The skier starts here, so this spot stays clear.';
+    const s = this.stage.course.samples.find((a) => a.piece === piece && a.m === Math.floor(m));
+    return !s || s.n.y > 0 ? '' : 'Cones and rocks cannot go on the upside down part of a loop.';
+  }
+
+  // The cone, rock or ramp under the pointer, with some slack for fingers.
   itemAt(e) {
     const { camera, course } = this.stage;
-    const [ground] = this.ray(e).intersectObjects(this.stage.courseGroup.userData.picks, false);
+    const { picks, ramps } = this.stage.courseGroup.userData;
+    const [ground] = this.ray(e).intersectObjects([...picks, ...ramps], false);
     const scale = innerHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
     let best = null;
     let near = Infinity;
@@ -178,16 +205,18 @@ export class Editor {
       const reach = Math.max(e.pointerType === 'touch' ? 20 : 10, ((o.size || 0.5) * scale) / away);
       if (d < reach && d < near) { near = d; best = { piece: o.piece, k: o.k }; }
     }
-    return best;
+    // Cones and rocks can be put on top of a ramp, so their tools do not pick the ramp up.
+    if (best || this.tool === 'cone' || this.tool === 'rock') return best;
+    return ground?.object.userData.item || null;
   }
 
   addItem(kind, spot) {
-    const p = this.track.pieces[spot.piece];
-    const rows = p.items || !hasRows(p) ? 0 : this.stage.course.cones.concat(this.stage.course.rocks).filter((o) => o.piece === spot.piece).length;
-    if (this.itemCount() + rows >= MAX_ITEMS) return this.say(FULL);
+    const no = this.refuse(kind, spot);
+    if (no) return this.say(no);
+    if (this.itemCount() >= MAX_ITEMS) return this.say(FULL);
     this.remember();
     const items = this.itemsOf(spot.piece);
-    items.push(cleanItem([kind, spot.m, spot.x, ROCK.def]));
+    items.push(cleanItem([kind, spot.m, spot.x])); // the rest takes its default
     this.selectItem({ piece: spot.piece, k: items.length - 1 }, true);
   }
 
@@ -203,8 +232,9 @@ export class Editor {
   moveItem(spot) {
     const { piece, k } = this.item;
     const from = this.itemsOf(piece);
-    const it = from[k];
-    const now = cleanItem([it[0], spot.m, spot.x, it[3]]);
+    const now = cleanItem([from[k][0], spot.m, spot.x, ...from[k].slice(3)]);
+    const no = this.refuse(now[0], spot);
+    if (no) return this.say(no);
     if (spot.piece === piece) from[k] = now;
     else {
       const to = this.itemsOf(spot.piece);
@@ -225,15 +255,92 @@ export class Editor {
     this.mark(this.sel);
   }
 
-  // After cones or rocks change. The track itself has not, so the mountain can stay.
+  // After cones, rocks or ramps change. The track itself has not, so the mountain can stay.
   placed(panel = true) {
-    for (const p of this.track.pieces) if (p.items && !p.items.length && !hasRows(p)) delete p.items;
+    for (const p of this.parts()) if (p.items && !p.items.length) delete p.items;
     clearTimeout(this.later);
     this.stage.reshape(this.track);
     this.standCones();
     this.mark(this.sel);
     if (panel) this.panel();
     this.strip();
+    this.save();
+    this.buttons();
+  }
+
+  // ---- Ice brush ----
+
+  // A yellow ring where the brush would paint.
+  ring(spot) {
+    if (this.halo) { this.stage.scene.remove(this.halo); dispose(this.halo); this.halo = null; }
+    if (!spot) return;
+    const { c, r, n, t } = this.hit;
+    this.halo = brushRing(this.brush.width / 2, { right: r, n, t, p: c.clone().addScaledVector(r, spot.x) });
+    this.stage.scene.add(this.halo);
+  }
+
+  startStroke(e, spot) {
+    this.remember();
+    this.stroke = { pointer: e.pointerId, began: performance.now(), last: null, pieces: new Set() };
+    this.paintTo(spot);
+  }
+
+  // Paints from the last spot to this one. Goes by distance along the run, so one side of a loop
+  // or a crossing never paints the other.
+  paintTo(spot) {
+    const { stroke } = this;
+    const { course, courseGroup } = this.stage;
+    if (!spot) { stroke.last = null; return; }
+    const radius = this.brush.width / 2;
+    const run = (at) => course.samples[Math.floor(at.s)].run;
+    const near = stroke.last && Math.abs(stroke.last.s - spot.s) < 60 && run(stroke.last) === run(spot);
+    const from = near ? stroke.last : spot;
+    const steps = Math.max(1, Math.ceil(Math.hypot(spot.s - from.s, spot.x - from.x) / (radius / 2)));
+    for (let i = 1; i <= steps; i++) this.dab(from.s + ((spot.s - from.s) * i) / steps, from.x + ((spot.x - from.x) * i) / steps, radius, run(spot));
+    courseGroup.userData.paint.update(Math.min(from.s, spot.s) - radius, Math.max(from.s, spot.s) + radius);
+    stroke.last = spot;
+  }
+
+  dab(s, x, radius, run) {
+    const { samples, paint } = this.stage.course;
+    const { cols, rows, cell } = PAINT;
+    for (let row = Math.max(0, Math.floor((s - radius) / cell)); row * cell <= s + radius; row++) {
+      const a = samples[row >> 1];
+      if (!a || a.run !== run) continue;
+      const half = radius ** 2 - ((row + 0.5) * cell - s) ** 2;
+      if (half < 0) continue;
+      for (let col = 0; col < cols; col++) {
+        const across = (col + 0.5) * cell - 10;
+        if ((across - x) ** 2 > half || Math.abs(across) > a.w / 2) continue;
+        const on = this.brush.ice !== a.ice ? 1 : 0;
+        let mask = paint.get(a.piece);
+        if (!mask) {
+          if (!on) continue;
+          paint.set(a.piece, (mask = new Uint8Array(cols * rows)));
+        }
+        const k = (a.m * 2 + (row & 1)) * cols + col;
+        if (mask[k] === on) continue;
+        mask[k] = on;
+        this.stroke.pieces.add(a.piece);
+      }
+    }
+  }
+
+  endStroke(keep = true) {
+    const { pieces } = this.stroke;
+    this.stroke = null;
+    if (!pieces.size) { this.past.pop(); return this.buttons(); }
+    for (const id of pieces) {
+      const part = partOf(this.track, id);
+      part.paint = packPaint(this.stage.course.paint.get(id));
+      if (!part.paint.length) delete part.paint;
+    }
+    const full = this.paintCount() > MAX_PAINT;
+    if (full || !keep) {
+      this.restore(this.past, []);
+      if (full) this.say(DETAIL);
+      return;
+    }
     this.save();
     this.buttons();
   }
@@ -262,6 +369,7 @@ export class Editor {
   }
 
   select(i, look = true) {
+    this.leaveBrush();
     this.sel = i;
     this.item = null;
     this.panel();
@@ -328,15 +436,18 @@ export class Editor {
   }
 
   panel() {
+    if (!this.track) return;
     const p = this.track.pieces[this.sel];
-    $('ed-panel').hidden = !p;
-    if (!p) return;
-    for (const id of ['ed-left', 'ed-right', 'ed-copy', 'ed-test-here']) $(id).hidden = !!this.item;
+    const ice = this.tool === 'ice';
+    $('ed-panel').hidden = !p && !this.item && !ice;
+    for (const id of ['ed-left', 'ed-right', 'ed-copy', 'ed-test-here']) $(id).hidden = !!this.item || ice;
+    $('ed-delete').hidden = ice;
+    if (ice) return this.brushPanel();
     if (this.item) return this.itemPanel();
+    if (!p) return;
     const def = PIECES[p.type];
     $('ed-title').textContent = def.label;
-    const byHand = hasRows(p) && p.items;
-    const rows = Object.entries(def.params).filter(([k]) => !byHand || (k !== 'count' && k !== 'spacing')).map(([k, d]) => {
+    const rows = Object.entries(def.params).map(([k, d]) => {
       const row = document.createElement('label');
       const id = 'param-' + k;
       const name = document.createElement('span');
@@ -353,16 +464,16 @@ export class Editor {
       }
       return this.slider(id, d, p[k], (v) => { p[k] = v; this.changed(false); });
     });
-    if (byHand) {
-      const b = Object.assign(document.createElement('button'), { type: 'button', id: 'ed-rows', textContent: 'Back to automatic rows' });
-      b.onclick = () => { this.remember(); delete p.items; this.placed(); };
-      rows.push(b);
-    }
-    for (const [k, text] of [['walls', 'Side walls'], ['ice', 'Ice']]) {
+    for (const [k, text] of [['walls', 'Side walls'], ['ice', 'All ice']]) {
       const row = document.createElement('label');
       row.className = 'check';
       const c = Object.assign(document.createElement('input'), { type: 'checkbox', id: 'param-' + k, checked: p[k] });
-      c.onchange = () => { this.remember(); p[k] = c.checked; this.changed(true); };
+      c.onchange = () => {
+        this.remember();
+        p[k] = c.checked;
+        if (k === 'ice') delete p.paint; // the box covers the whole piece
+        this.changed(true);
+      };
       row.append(c, text);
       rows.push(row);
     }
@@ -371,7 +482,7 @@ export class Editor {
     $('ed-right').disabled = this.sel >= this.track.pieces.length - 1;
   }
 
-  slider(id, d, value, set) {
+  slider(id, d, value, set, undo = true) {
     const row = document.createElement('label');
     const name = document.createElement('span');
     name.textContent = d.label;
@@ -380,7 +491,7 @@ export class Editor {
     const show = (v) => { out.textContent = +Number(v).toFixed(1) + (d.unit || ''); };
     let first = true;
     r.oninput = () => {
-      if (first) { this.remember(); first = false; }
+      if (first && undo) { this.remember(); first = false; }
       show(r.value);
       set(Number(r.value));
     };
@@ -390,36 +501,71 @@ export class Editor {
     return row;
   }
 
+  brushPanel() {
+    $('ed-title').textContent = 'Ice brush';
+    const kinds = [['Ice', true], ['Snow', false]].map(([text, ice]) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', id: 'brush-' + text.toLowerCase(), textContent: text });
+      b.className = 'half';
+      b.setAttribute('aria-pressed', String(this.brush.ice === ice));
+      b.onclick = () => { this.brush.ice = ice; this.panel(); };
+      return b;
+    });
+    $('ed-params').replaceChildren(this.slider('brush-width', BRUSH, this.brush.width, (v) => { this.brush.width = v; }, false), ...kinds);
+  }
+
   itemPanel() {
     const o = this.found();
     if (!o) return;
     const s = this.stage.course.samples.filter((a) => a.piece === o.piece);
     const half = s[0].w / 2 - 0.5;
-    const place = (part) => {
+    const raw = this.itemsOf(o.piece)[o.k];
+    const kind = raw[0];
+    const place = (i, v, panel = false) => {
       const now = this.found();
       const items = this.itemsOf(this.item.piece);
-      items[this.item.k] = cleanItem([o.size ? 'rock' : 'cone', now.m, now.x, now.size].map((v, i) => part[i] ?? v));
-      this.placed(false);
+      const next = [kind, now.m, now.x, ...items[this.item.k].slice(3)];
+      next[i] = v;
+      const no = this.refuse(kind, { piece: this.item.piece, m: next[1] });
+      if (no) return this.say(no);
+      items[this.item.k] = cleanItem(next);
+      this.placed(panel);
     };
-    $('ed-title').textContent = o.size ? 'Rock' : 'Cone';
+    $('ed-title').textContent = kind[0].toUpperCase() + kind.slice(1);
     const rows = [
-      this.slider('item-along', { label: 'Along the piece', min: 0, max: s.at(-1).m, step: 0.1, unit: ' m' }, o.m, (v) => place({ 1: v })),
-      this.slider('item-across', { label: 'Left or right', min: -half, max: half, step: 0.1, unit: ' m' }, o.x, (v) => place({ 2: v })),
+      this.slider('item-along', { label: 'Along the piece', min: o.piece < 0 ? CLEAR : 0, max: s.at(-1).m, step: 0.1, unit: ' m' }, o.m, (v) => place(1, v)),
+      this.slider('item-across', { label: 'Left or right', min: -half, max: half, step: 0.1, unit: ' m' }, o.x, (v) => place(2, v)),
     ];
-    if (o.size) rows.push(this.slider('item-size', { label: 'Size', min: ROCK.min, max: ROCK.max, step: 0.1, unit: ' m' }, o.size, (v) => place({ 3: v })));
+    if (kind === 'rock') rows.push(this.slider('item-size', { label: 'Size', min: ROCK.min, max: ROCK.max, step: 0.1, unit: ' m' }, o.size, (v) => place(3, v)));
+    if (kind === 'ramp') {
+      const most = { length: s.length, width: s[0].w };
+      const sizes = Object.entries(RAMP).map(([k, d], i) => (
+        this.slider('ramp-' + k, { ...d, max: Math.min(d.max, most[k] ?? d.max) }, raw[3 + i], (v) => {
+          place(3 + i, v);
+          if (k === 'turned') for (const b of ways) b.setAttribute('aria-pressed', String(Math.abs(v) === Number(b.value)));
+        })));
+      const ways = [['Jump', 0], ['Landing', 180]].map(([text, turned]) => {
+        const b = Object.assign(document.createElement('button'), { type: 'button', id: 'ramp-' + text.toLowerCase(), textContent: text, className: 'half' });
+        b.value = turned;
+        b.setAttribute('aria-pressed', String(Math.abs(raw[6]) === turned));
+        b.onclick = () => { this.remember(); place(6, turned, true); };
+        return b;
+      });
+      rows.unshift(...ways, sizes.pop(), ...sizes); // rotation first
+    }
     $('ed-params').replaceChildren(...rows);
   }
 
   // The picked item as it stands in the course.
   found() {
-    const { cones, rocks } = this.stage.course;
-    return this.item && [...cones, ...rocks].find((o) => o.piece === this.item.piece && o.k === this.item.k);
+    const { cones, rocks, ramps } = this.stage.course;
+    return this.item && [...cones, ...rocks, ...ramps].find((o) => o.piece === this.item.piece && o.k === this.item.k);
   }
 
   mark(i) {
     if (this.glow) { this.stage.scene.remove(this.glow); dispose(this.glow); this.glow = null; }
-    if (i === null || !this.track.pieces[i]) return;
+    if (i === null || this.tool === 'ice') return;
     const o = this.found();
+    if (!o && !this.track.pieces[i]) return;
     this.glow = o ? itemRing(o) : pieceHighlight(this.stage.course, i);
     this.stage.scene.add(this.glow);
   }
@@ -449,18 +595,33 @@ export class Editor {
       if (this.pointers.size === 1) moved = 0;
       pinch = 0;
       this.drag = null;
+      // A second finger turns a stroke that has only just begun into a zoom.
+      if (this.stroke) this.endStroke(performance.now() - this.stroke.began > 400);
+      if (this.tool === 'ice' && this.pointers.size === 1 && e.button === 0 && !e.shiftKey) {
+        const spot = this.spotAt(e);
+        this.ring(spot);
+        if (spot) this.startStroke(e, spot);
+        return;
+      }
       const item = this.pointers.size === 1 && e.button === 0 && !e.shiftKey && this.itemAt(e);
       if (item) {
         this.drag = { pointer: e.pointerId, to: null, moved: false };
         this.selectItem(item);
+        // Ramps are big, so they move by the spot they were picked up at.
+        const o = this.found();
+        const spot = o?.l && this.spotAt(e, false);
+        if (o?.l) this.drag.ramp = spot && spot.piece === o.piece ? [o.m - spot.m, o.x - spot.x] : [0, 0];
       }
     });
     el.addEventListener('pointermove', (e) => {
       const p = this.pointers.get(e.pointerId);
-      if (!this.active || !p) return;
+      if (!this.active) return;
+      if (this.tool === 'ice' && (this.stroke ? this.stroke.pointer === e.pointerId : !p && e.pointerType !== 'touch')) this.hover = { clientX: e.clientX, clientY: e.clientY };
+      if (!p) return;
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
       moved += Math.abs(dx) + Math.abs(dy);
+      if (this.stroke) return;
       if (this.drag) {
         if (moved > 5) this.drag.to = { clientX: e.clientX, clientY: e.clientY };
         return;
@@ -480,11 +641,18 @@ export class Editor {
     });
     const up = (e) => {
       if (!this.pointers.delete(e.pointerId) || !this.active) return;
+      if (this.stroke) {
+        this.brushAlong();
+        this.endStroke();
+        if (e.pointerType === 'touch') this.ring(null);
+        return;
+      }
       if (this.drag) { this.follow(); this.drag = null; return; }
       if (e.type === 'pointerup' && moved < 6 && e.button === 0) this.pick(e);
     };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', () => { this.hover = null; if (!this.stroke) this.ring(null); });
     el.addEventListener('wheel', (e) => {
       if (!this.active) return;
       e.preventDefault();
@@ -506,11 +674,22 @@ export class Editor {
   // Moves a dragged item to the pointer, once a frame at most.
   follow() {
     const { drag } = this;
-    const spot = drag?.to && this.spotAt(drag.to);
+    const spot = drag?.to && this.spotAt(drag.to, !drag.ramp);
     if (drag) drag.to = null;
     if (!spot) return;
+    if (drag.ramp) { spot.m = Math.max(0, spot.m + drag.ramp[0]); spot.x += drag.ramp[1]; }
     if (!drag.moved) { this.remember(); drag.moved = true; }
     this.moveItem(spot);
+  }
+
+  // Brings the brush to the pointer, once a frame at most.
+  brushAlong() {
+    const at = this.hover;
+    this.hover = null;
+    if (!at) return;
+    const spot = this.spotAt(at);
+    this.ring(spot);
+    if (this.stroke) this.paintTo(spot);
   }
 
   ray(e) {
@@ -520,10 +699,11 @@ export class Editor {
   }
 
   pick(e) {
+    if (this.tool === 'ice') return; // painting happens while the pointer is down
     if (this.tool) {
       const spot = this.spotAt(e);
       if (spot) this.addItem(this.tool, spot);
-      else this.say('Click on the track, between the start and the finish.');
+      else this.say('Click on the track.');
       return;
     }
     const [hit] = this.ray(e).intersectObjects(this.stage.courseGroup.userData.picks, false);
@@ -538,7 +718,7 @@ export class Editor {
     if (mod && e.key.toLowerCase() === 'y') { this.redo(); return true; }
     if (mod && e.key.toLowerCase() === 'd') { this.copyPiece(); return true; }
     if (mod) return false;
-    if (e.key === 'Delete' || e.key === 'Backspace') { this.remove(); return true; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { if (this.tool !== 'ice') this.remove(); return true; }
     if (e.key === 'Escape') { if (this.item) this.select(this.sel, false); else this.setTool(null); return true; }
     const nudge = this.item && { ArrowLeft: [0, -0.25], ArrowRight: [0, 0.25], ArrowUp: [0.5, 0], ArrowDown: [-0.5, 0] }[e.key];
     if (nudge) {
@@ -546,7 +726,8 @@ export class Editor {
       const end = this.stage.course.samples.findLast((s) => s.piece === o.piece);
       const half = end.w / 2 - 0.5;
       if (!e.repeat) this.remember();
-      this.moveItem({ piece: o.piece, m: Math.min(end.m, Math.max(0, o.m + nudge[0])), x: Math.min(half, Math.max(-half, o.x + nudge[1])) });
+      const low = o.piece < 0 ? CLEAR : 0;
+      this.moveItem({ piece: o.piece, m: Math.min(end.m, Math.max(low, o.m + nudge[0])), x: Math.min(half, Math.max(-half, o.x + nudge[1])) });
       return true;
     }
     if (e.key === 'ArrowLeft' && this.sel > 0) { this.select(this.sel - 1); return true; }
@@ -558,6 +739,7 @@ export class Editor {
   update(dt) {
     const { orbit: o, goal } = this;
     if (this.drag?.to) this.follow();
+    if (this.hover) this.brushAlong();
     const k = 1 - Math.exp(-7 * dt);
     o.target.lerp(goal.target, k);
     o.dist += (goal.dist - o.dist) * k;
