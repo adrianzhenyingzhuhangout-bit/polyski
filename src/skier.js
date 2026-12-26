@@ -1,6 +1,7 @@
 // The skier you see: joints posed from the simulation, or handed over to a ragdoll.
 import * as T from '../vendor/three.module.min.js';
 import { Course, WALL_H } from './course.js';
+import { markSkier } from './blur.js';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const JOINTS = ['pelvis', 'chest', 'head', 'shL', 'shR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'knL', 'knR', 'foL', 'foR', 'tipL', 'tipR', 'talL', 'talR'];
@@ -21,7 +22,10 @@ function ik(a, c, l, pole, out) {
 export class Skier {
   constructor({ jacket = 0xe5332a, pants = 0x1b2f4b, helmet = 0xffc21a, skis = 0x1d6fd1, ghost = false } = {}) {
     this.group = new T.Group();
-    const mat = (color) => new T.MeshLambertMaterial({ color, flatShading: true, transparent: ghost, opacity: ghost ? 0.38 : 1, depthWrite: !ghost });
+    const mat = (color) => {
+      const m = new T.MeshLambertMaterial({ color, flatShading: true, transparent: ghost, opacity: ghost ? 0.38 : 1, depthWrite: !ghost });
+      return ghost ? m : markSkier(m);
+    };
     const M = { jacket: mat(jacket), sleeve: mat(new T.Color(jacket).multiplyScalar(0.86)), pants: mat(pants), helmet: mat(helmet), skis: mat(skis), dark: mat(0x1a2233), lens: mat(0x7fd4ff), white: mat(0xf4f8ff), pole: mat(0x8d99ad) };
     const add = (geo, m) => {
       const o = new T.Mesh(geo, m);
@@ -50,7 +54,16 @@ export class Skier {
     this.target = newJoints();
     this.poleDir = V(0, -0.5, 0.86);
     this.s = { crouch: 0.35, leanF: 0, leanS: 0, slip: 0, roll: 0, air: 0, push: 0, phase: 0, speed: 0 };
-    this.lookYaw = 0;
+    this.unseen = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    this.body = [this.torso, this.bib, this.hips, this.helmet, this.lens].map((o) => [o, o.material]);
+    for (const s of ['L', 'R']) this.body.push([this.parts[s].upper, this.parts[s].upper.material]);
+  }
+
+  // Through the skier's eyes the head and chest would block the view. They still cast shadows.
+  setFirst(on) {
+    if (this.s.first === on) return;
+    this.s.first = on;
+    for (const [o, m] of this.body) o.material = on ? this.unseen : m;
   }
 
   // Ease the pose toward what the simulation is doing.
@@ -113,6 +126,7 @@ export class Skier {
         .addScaledVector(right, k * (lerp(0.14, -0.1, tuck) + spread))
         .addScaledVector(face, lerp(0.36, 0.42, tuck) + swing * 0.12 - push * 0.1)
         .add(V(0, lerp(-0.26, -0.02, tuck) + air * 0.2 - k * leanS * 0.2 + push * beat * 0.16, 0));
+      if (s.first) hand.addScaledVector(face, 0.16).add(V(k * 0.1, 0.12, 0));
       const d = V().subVectors(hand, sh);
       if (d.length() > ARM * 1.9) hand.copy(sh).addScaledVector(d.normalize(), ARM * 1.9);
       ik(sh, hand, ARM, V(k * 0.7, -0.8, 0.5), j['el' + side]);

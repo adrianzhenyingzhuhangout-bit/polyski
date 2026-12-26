@@ -62,7 +62,8 @@ h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 #hud-top { position: absolute; left: 20px; top: 16px; display: flex; gap: 14px; align-items: baseline; font-size: 20px; font-weight: 700; }
 #hud-split { font-variant-numeric: tabular-nums; padding: 2px 12px; background: var(--ink); }
 #hud-split.ahead { background: #14804a; } #hud-split.behind { background: #b8261e; }
-#hud-menu { position: absolute; right: 16px; top: 12px; background: rgb(255 255 255 / .9); color: var(--ink); }
+#hud-buttons { position: absolute; right: 16px; top: 12px; display: flex; gap: 6px; }
+#hud-buttons button { background: rgb(255 255 255 / .9); color: var(--ink); }
 #hud-time { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 8px 26px; clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); font-size: 46px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
 #hud-speed { position: absolute; right: 16px; bottom: 16px; padding: 8px 16px 12px; text-align: right; font-size: 18px; font-weight: 700; }
 #hud-speed b { font-size: 46px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -92,7 +93,7 @@ h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100% - 32px)); padding: 26px 36px;
   background: #fff; clip-path: polygon(24px 0, 100% 0, calc(100% - 24px) 100%, 0 100%); text-align: center;
 }
-body.ended #hud-menu, body.ended #touch { display: none; }
+body.ended #hud-buttons, body.ended #touch { display: none; }
 #card.low { top: auto; bottom: 90px; transform: translateX(-50%); }
 #card h2 { font-size: 34px; }
 #card-big { font-size: 56px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }

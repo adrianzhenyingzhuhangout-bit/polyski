@@ -4,6 +4,7 @@ import * as T from '../vendor/three.module.min.js';
 import { SkierSim, DT } from './physics.js';
 import { Skier, Ragdoll, newJoints, JOINTS } from './skier.js';
 import { Trails, Spray } from './effects.js';
+import { Cones } from './cones.js';
 import { Bot } from './bot.js';
 import { dispose } from './course-mesh.js';
 
@@ -22,7 +23,9 @@ export class Race {
     this.skier = new Skier();
     this.trails = new Trails(stage.look);
     this.spray = new Spray(stage.look);
-    this.group.add(this.skier.group, this.trails.mesh, this.spray.mesh);
+    this.cones = new Cones(stage.course, stage.look, stage.mountain.height);
+    this.cones.fallen = (i) => this.sim.down.add(i);
+    this.group.add(this.skier.group, this.trails.mesh, this.spray.mesh, this.cones.mesh);
     if (ghost) {
       this.ghost = new Skier({ jacket: 0x9fd8ff, pants: 0x6fb4ea, helmet: 0xd8f1ff, skis: 0x9fd8ff, ghost: true });
       this.group.add(this.ghost.group);
@@ -35,6 +38,8 @@ export class Race {
     this.camUp = new T.Vector3(0, 1, 0);
     this.focus = new T.Vector3();
     this.from = newJoints();
+    this.zoom = 0;
+    this.first = false;
     this.restart();
   }
 
@@ -57,6 +62,8 @@ export class Race {
     this.practice = at > 4;
     this.bot = this.isBot ? new Bot(sim, { pace: 0.92 }) : null;
     this.waiting = !this.isBot;
+    this.held = false; // waiting at a checkpoint, with the clock running
+    this.cones.reset();
     this.saved = null;
     this.stopDir = null;
     this.frames = [];
@@ -70,14 +77,18 @@ export class Race {
     this.snapCamera();
   }
 
-  // Back to the last checkpoint at the speed you passed it. The clock keeps running.
+  // Back to the last checkpoint. The skier waits there for a key, then sets off at the speed
+  // they passed it. The clock keeps running, so waiting costs time.
   toCheckpoint() {
     const { sim, saved } = this;
     if (!saved || sim.finished || (sim.mode === 'wiped' && !this.soft)) return false;
     const { time, nextGate, splits } = sim;
     sim.reset({ p: saved.p, f: saved.f, n: saved.n });
-    sim.v.copy(saved.v);
     Object.assign(sim, { time, nextGate, splits, finished: false });
+    sim.down.clear();
+    this.cones.reset();
+    this.waiting = this.held = true;
+    this.acc = 0;
     this.ragdoll = null;
     this.trails.lift();
     this.prevQ.copy(sim.q);
@@ -89,15 +100,17 @@ export class Race {
     const { sim } = this;
     if (this.waiting) {
       if (keys.up || keys.left || keys.right || keys.down) {
-        this.waiting = false;
+        if (this.held) this.sim.v.copy(this.saved.v);
+        this.waiting = this.held = false;
         this.onEvent({ type: 'go' });
       }
     }
-    if (!this.waiting) {
+    if (!this.waiting || this.held) {
       this.acc = Math.min(this.acc + dt, 0.1);
       while (this.acc >= DT) {
         this.acc -= DT;
-        this.tick(keys);
+        if (this.held) this.wait();
+        else this.tick(keys);
       }
     }
     const a = this.acc / DT;
@@ -122,11 +135,18 @@ export class Race {
     this.moveCamera(dt);
   }
 
+  wait() {
+    this.sim.time += DT;
+    this.steps++;
+    if (!this.practice && this.steps % GHOST_EVERY === 0) this.record();
+  }
+
   tick(keys) {
     const { sim } = this;
     this.prevQ.copy(sim.q);
     sim.step(this.bot ? this.bot.think() : sim.finished ? this.hockeyStop() : keys);
     this.steps++;
+    this.cones.step(sim.mode === 'wiped' ? null : sim);
     if (this.ragdoll) {
       this.ragdoll.step(DT, sim.mode === 'tumble' ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
       if (this.ragdoll.impact > 6) {
@@ -163,6 +183,9 @@ export class Race {
       this.shake = e.type === 'wipe' ? 1 : 0.6;
       this.spray.burst(sim.p, v.multiplyScalar(0.35), e.type === 'wipe' ? 90 : 45, 5 + speed * 0.12);
       this.over = 0;
+    } else if (e.type === 'cone') {
+      this.cones.knock(e.index, e.v, e.away);
+      this.shake = Math.max(this.shake, 0.22);
     } else if (e.type === 'rise') {
       this.ragdoll?.copyTo(this.from);
       this.ragdoll = null;
@@ -171,7 +194,7 @@ export class Race {
       this.spray.burst(sim.p, sim.v.clone().multiplyScalar(0.4), Math.round(8 + e.impact * 1.6), 4);
       this.trails.lift();
     } else if (e.type === 'takeoff') this.trails.lift();
-    else if (e.type === 'wall') this.shake = Math.max(this.shake, Math.min(0.4, e.impact / 20));
+    else if (e.type === 'wall' || e.type === 'rock') this.shake = Math.max(this.shake, Math.min(0.4, e.impact / 20));
     else if (e.type === 'checkpoint') {
       const n = sim.lastN.clone();
       const f = sim.fwd(new T.Vector3());
@@ -189,8 +212,8 @@ export class Race {
     const n = sim.lastN;
     const side = new T.Vector3().crossVectors(sim.fwd(new T.Vector3()), n);
     const spots = [-0.16, 0.16].map((x) => this.p.clone().addScaledVector(side, x));
-    if (!this.waiting) spots.forEach((s, k) => this.trails.add(s, k, travel, n, sim.slip));
-    const bite = Math.abs(Math.sin(sim.slip)) * Math.min(1, sim.speed / 14);
+    if (!this.waiting) spots.forEach((s, k) => this.trails.add(s, k, travel, n, sim.slip, sim.hit.ice));
+    const bite = Math.abs(Math.sin(sim.slip)) * Math.min(1, sim.speed / 14) * (sim.hit.ice ? 0.15 : 1);
     const due = (this.spray.due += dt * (bite > 0.1 ? bite * 330 : sim.speed * 0.5));
     const out = side.multiplyScalar(Math.sign(sim.v.dot(side)) || 1);
     for (let i = 0; i < Math.min(12, Math.floor(due)); i++) {
@@ -244,6 +267,8 @@ export class Race {
   }
 
   moveCamera(dt, snap = false) {
+    this.dt = dt;
+    if (!this.first) this.wasFirst = false;
     const { sim } = this;
     const { camera } = this.stage;
     const k = (rate) => (snap ? 1 : 1 - Math.exp(-rate * dt));
@@ -257,10 +282,16 @@ export class Race {
     const rag = this.ragdoll && sim.mode === 'wiped';
     this.focus.lerp(rag ? this.ragdoll.centre : this.p, rag ? k(14) : 1);
     const v = Math.min(1, sim.speed / 46);
-    const dist = (rag ? 7.5 : 5.4 + v * 0.8);
+    const first = this.first && sim.mode === 'ski' && !this.isBot;
+    this.skier.setFirst(first);
+    if (first) return this.eyes(k, v);
+    // Leaning forward brings the camera in close behind the skier.
+    this.zoom += ((rag ? 0 : Math.max(0, sim.leanF)) - this.zoom) * k(3.5);
+    const near = 1 - this.zoom * 0.36;
+    const dist = rag ? 7.5 : (5.4 + v * 0.8) * near;
     const right = new T.Vector3().crossVectors(this.camDir, this.camUp).normalize();
     const up = new T.Vector3().crossVectors(right, this.camDir).normalize().lerp(this.camUp, 0.6).normalize();
-    camera.position.copy(this.focus).addScaledVector(this.camDir, -dist).addScaledVector(up, rag ? 3 : 2.35);
+    camera.position.copy(this.focus).addScaledVector(this.camDir, -dist).addScaledVector(up, rag ? 3 : 2.35 * (near + 0.12 * this.zoom));
     const floor = this.stage.mountain.height(camera.position.x, camera.position.z) + 1;
     if (camera.position.y < floor) camera.position.y = floor;
     this.shake = Math.max(0, this.shake - dt * 1.8);
@@ -270,14 +301,38 @@ export class Race {
     }
     camera.up.copy(this.camUp);
     camera.lookAt(new T.Vector3().copy(this.focus).addScaledVector(this.camDir, rag ? 0 : 5).addScaledVector(up, rag ? 0.4 : 1.0));
-    const fov = 62 + v * v * 30;
+    this.lens(62 + v * v * 30, k);
+    this.stage.focus.copy(this.focus);
+  }
+
+  lens(fov, k) {
+    const { camera } = this.stage;
     this.fov += (fov - this.fov) * k(4);
     camera.fov = this.fov;
     // Narrow windows still need to see the sides of the run.
     if (camera.aspect < 1) camera.fov = Math.min(95, this.fov * (1 + (1 - camera.aspect) * 0.35));
     camera.updateProjectionMatrix();
+  }
+
+  // First person: from the goggles, tilting as the skier leans.
+  eyes(k, v) {
+    const { sim, skier } = this;
+    const { camera } = this.stage;
+    const dir = this.camDir.clone().multiplyScalar(0.7).addScaledVector(sim.fwd(new T.Vector3()), sim.grounded ? 0.3 : 0.7).normalize();
+    this.look = (this.look || new T.Vector3()).lerp(dir, this.wasFirst ? k(14) : 1).normalize();
+    this.wasFirst = true;
+    const up = this.camUp.clone().applyAxisAngle(this.look, skier.s.roll * 0.45);
+    camera.position.copy(skier.joints.head).addScaledVector(this.look, -0.12).addScaledVector(up, 0.12);
+    if (this.shake > 0 && !this.calm) camera.position.addScaledVector(up, (Math.random() - 0.5) * this.shake * 0.12);
+    this.shake = Math.max(0, this.shake - this.dt * 1.8);
+    camera.up.copy(up);
+    camera.lookAt(new T.Vector3().copy(camera.position).add(this.look).addScaledVector(up, -0.2));
+    this.lens(80 + v * v * 22, k);
     this.stage.focus.copy(this.focus);
   }
+
+  // How the camera is travelling, for the speed blur.
+  get motion() { return this.waiting || this.sim.mode === 'wiped' ? ZERO : this.sim.v; }
 }
 
 const isSki = (rag, s) => ['tipL', 'tipR', 'talL', 'talR'].some((n) => rag.pt[n] === s.a || rag.pt[n] === s.b)

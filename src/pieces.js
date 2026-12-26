@@ -48,12 +48,22 @@ export const PIECES = {
     walls: false,
   },
   slalom: {
-    label: 'Slalom',
+    label: 'Cones',
     params: {
-      count: { label: 'Pylons', min: 1, max: 8, step: 1, def: 4 },
-      spacing: { label: 'Spacing', min: 14, max: 50, step: 2, def: 34, unit: ' m' },
+      count: { label: 'Cone rows', min: 1, max: 12, step: 1, def: 6 },
+      spacing: { label: 'Row spacing', min: 10, max: 50, step: 1, def: 20, unit: ' m' },
       steep: { ...P.steep, def: 16 },
       width: { ...P.width, def: 14 },
+    },
+    walls: true,
+  },
+  rocks: {
+    label: 'Rocks',
+    params: {
+      count: { label: 'Rows of rocks', min: 1, max: 10, step: 1, def: 4 },
+      spacing: { label: 'Row spacing', min: 16, max: 50, step: 1, def: 30, unit: ' m' },
+      steep: { ...P.steep, def: 14 },
+      width: { ...P.width, def: 16 },
     },
     walls: true,
   },
@@ -145,7 +155,7 @@ export function decodeTrack(code) {
 }
 
 // Raise this when handling or piece shapes change enough that old times and ghosts are not comparable.
-const RULES = 2;
+const RULES = 3;
 
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {

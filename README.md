@@ -19,13 +19,14 @@ Then go to http://localhost:8080.
 | Left, right | Tap to carve. After 0.5 s of holding, the skis swing sideways and brake, harder the longer you hold | Roll and turn a little |
 | Up | Push off below about 40 km/h, tuck above it | Tip forward |
 | Down | Lean back, which slows you | Tip back |
-| Enter | Back to the last checkpoint, clock still running | |
-| R | Restart | |
+| R | Back to the last checkpoint, clock still running. You wait there until you press an arrow. Press R again before moving to start over | |
+| T | Restart | |
+| C | First or third person | |
 | Esc | Pause | |
 
 Every arrow leans the skier, on the snow and off it.
 
-Hard landings, walls and pylons knock you down, which costs speed and a second or two. The worst ones, such as a bad landing from a great height, end the run.
+Hard landings, walls and rocks knock you down, which costs speed and a second or two. The worst ones, such as a bad landing from a great height, end the run. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
 
 ## Editor
 
@@ -40,6 +41,8 @@ A run is a chain of pieces. New pieces snap onto the end of the selected one, an
 | `src/pieces.js` | Piece types, their limits, and share codes |
 | `src/tracks.js` | Built-in runs and medal times |
 | `src/skier.js` | Skier model, poses and ragdoll |
+| `src/cones.js` | Cones that tumble when hit |
+| `src/blur.js` | Speed blur above 70 km/h |
 | `src/race.js` | One attempt: camera, effects, ghost, checkpoints |
 | `src/editor.js` | Track editor |
 | `src/bot.js` | Skis runs with the same four keys. Used on the menu and by the tests |

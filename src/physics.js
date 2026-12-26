@@ -24,7 +24,7 @@ export const TUNE = {
   counterTurn: 2.2, // multiplier when steering out of a slide
   settleTurn: 2.4, // skis swing back in line when nothing is held
   grip: 25, // m/s^2 sideways at normal load
-  iceGrip: 0.38,
+  iceGrip: 0.1, // skis barely bite: you go where you were already going
   // Going forward
   pushSpeed: 11, // the up arrow pushes below this speed, and tucks above it
   push: 9,
@@ -32,6 +32,8 @@ export const TUNE = {
   tuckDrag: 0.0022,
   backDrag: 0.006,
   friction: 0.28,
+  climb: 1.3, // extra speed lost going uphill, as a share of gravity
+  coneCost: 0.035, // share of speed lost for each cone knocked over
   // Air: weak on purpose
   airPitch: 1.1, // rad/s^2
   airRoll: 0.8,
@@ -101,6 +103,7 @@ export class SkierSim {
     this.nextGate = gate;
     this.finished = false;
     this.splits = [];
+    this.down = new Set(); // cones already knocked over
   }
 
   get speed() { return this.v.length(); }
@@ -205,8 +208,14 @@ export class SkierSim {
       this.pushing = 1 - clamp(along / TUNE.pushSpeed, 0, 1) ** 2;
       this.v.addScaledVector(f, TUNE.push * this.pushing * dt);
     }
-    const fr = Math.min(TUNE.friction * (this.hit.ice ? 0.4 : 1) * dt, speed);
+    const fr = Math.min(TUNE.friction * (this.hit.ice ? 0.15 : 1) * dt, speed);
     if (speed > 0.01) this.v.addScaledVector(vt, -fr / speed);
+
+    // Climbing costs more than gravity alone, so rises really bite.
+    if (this.v.y > 0 && speed > 0.5 && !this.hit.guide) {
+      const rise = this.v.y / speed;
+      this.v.addScaledVector(vt, -Math.min(TUNE.gravity * TUNE.climb * rise * dt, speed) / speed);
+    }
 
     // The run-out past the finish line is short, so help the skier stop in it.
     if (this.finished && speed > 1) this.v.addScaledVector(vt, -Math.min(8 * dt, speed) / speed);
@@ -332,7 +341,7 @@ export class SkierSim {
     if (this.grounded && !contact) this.lastN.copy(on ? hit.n : this.lastN);
 
     this.trackTurn(dt);
-    this.pylons();
+    this.obstacles();
     if (!on || hit.h < -0.5) this.faces();
 
     if (this.ground && this.mode !== 'wiped') {
@@ -391,23 +400,35 @@ export class SkierSim {
     if (out > 11) this.crash(out * 1.15, 'wall');
   }
 
-  pylons() {
-    for (const o of this.course.pylons) {
+  obstacles() {
+    for (const o of this.course.rocks) {
       const d = A.copy(this.p).sub(o.p);
       const h = d.dot(o.n);
       if (h < -0.5 || h > o.h) continue;
       d.addScaledVector(o.n, -h);
       const dist = d.length();
-      const min = o.r + 0.35;
+      const min = o.r + 0.3;
       if (dist >= min) continue;
       d.divideScalar(dist || 1);
       const into = -this.v.dot(d);
       this.p.addScaledVector(d, min - dist);
       if (into <= 0) continue;
       this.v.addScaledVector(d, into * 1.3);
-      this.events.push({ type: 'wall', impact: into });
-      if (into > 5) this.crash(into * 0.95, 'pylon');
+      this.events.push({ type: 'rock', impact: into });
+      if (into > 6) this.crash(into * 0.85, 'rock');
     }
+    if (!this.down) return;
+    this.course.cones.forEach((o, i) => {
+      if (this.down.has(i)) return;
+      const d = A.copy(this.p).sub(o.p);
+      if (d.lengthSq() > 4) return;
+      const h = d.dot(o.n);
+      if (h < -0.5 || h > 0.95 || d.addScaledVector(o.n, -h).length() > 0.62) return;
+      this.down.add(i);
+      this.events.push({ type: 'cone', index: i, v: this.v.clone(), away: d.dot(o.right) < 0 ? 1 : -1 });
+      this.v.multiplyScalar(1 - TUNE.coneCost);
+      if (this.mode === 'ski') this.wobble = Math.min(0.5, this.wobble + 0.18);
+    });
   }
 
   // Flying into the front of a landing.

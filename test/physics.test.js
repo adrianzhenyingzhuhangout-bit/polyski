@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { buildCourse } from '../src/course.js';
 import { makePiece } from '../src/pieces.js';
 import { SkierSim, DT } from '../src/physics.js';
+import { Cones } from '../src/cones.js';
+import { LOOKS } from '../src/scenery.js';
 import { Vector3 } from '../vendor/three.module.min.js';
 
 const DEG = 180 / Math.PI;
@@ -149,4 +151,65 @@ test('slopes are fast, and steeper is faster', () => {
   const [gentle, medium, steep] = [after(10), after(20), after(30)];
   assert.ok(medium > 95, `20 degrees for 4 s gave ${medium.toFixed(0)} km/h`);
   assert.ok(steep > medium + 25 && medium > gentle + 25, `${gentle} ${medium} ${steep}`);
+});
+
+test('climbing costs much more speed than the height alone', () => {
+  const up = buildCourse({ pieces: Array.from({ length: 4 }, () => makePiece('straight', { len: 120, steep: -10, width: 20 })) });
+  const sim = skier(up, 30);
+  const { y } = sim.p;
+  run(sim, 2);
+  const heightOnly = Math.sqrt(900 - 2 * 20 * (sim.p.y - y));
+  assert.ok(sim.speed < heightOnly - 6, `${sim.speed} against ${heightOnly}`);
+});
+
+test('ice barely lets you turn or brake', () => {
+  const lane = (ice) => buildCourse({ pieces: Array.from({ length: 4 }, () => makePiece('straight', { len: 120, steep: 0, width: 20, ice })) });
+  const snow = run(skier(lane(false), 25), 0.8, { right: true });
+  const ice = run(skier(lane(true), 25), 0.8, { right: true });
+  assert.ok(ice.v.x < snow.v.x * 0.25, `${ice.v.x} ${snow.v.x}`);
+  assert.ok(ice.speed > snow.speed);
+});
+
+const obstacle = (type, key, speed) => {
+  const course = buildCourse({ pieces: [makePiece('straight', { steep: 0 }), makePiece(type, { steep: 0 }), makePiece('straight', { steep: 0 })] });
+  const o = course[key][0];
+  const sim = new SkierSim(course);
+  sim.startRun();
+  sim.reset({ p: o.p.clone().addScaledVector(o.t, -6), f: o.t.clone(), n: o.n.clone() }, speed);
+  const seen = [];
+  for (let t = 0; t < 1; t += DT) { sim.step({}); seen.push(...sim.events.map((e) => e.type)); sim.events.length = 0; }
+  return { sim, seen };
+};
+
+test('cones fall over and slow you a little; rocks knock you down, or worse at speed', () => {
+  const cone = obstacle('slalom', 'cones', 25);
+  assert.equal(cone.seen.filter((e) => e === 'cone').length, 1);
+  assert.equal(cone.sim.mode, 'ski');
+  assert.ok(cone.sim.speed > 20);
+  const rock = obstacle('rocks', 'rocks', 18);
+  assert.ok(rock.seen.includes('crash') && !rock.seen.includes('wipe'));
+  assert.ok(obstacle('rocks', 'rocks', 45).seen.includes('wipe'));
+});
+
+test('there is always a way through the rocks and cones', () => {
+  for (const type of ['rocks', 'slalom']) {
+    for (const width of [8, 12, 16, 20]) {
+      const c = buildCourse({ pieces: [makePiece('straight'), makePiece(type, { count: 10, width })] });
+      for (const lane of c.lanes) {
+        assert.ok(Math.abs(lane.x) < width / 2 - 1);
+        for (const o of [...c.rocks, ...c.cones]) if (o.i === lane.i) assert.ok(Math.abs(o.x - lane.x) > (o.r ?? 0.3) + 0.7, `${type} ${width}`);
+      }
+    }
+  }
+});
+
+test('knocked cones fly, take neighbours with them, and come to rest', () => {
+  const course = buildCourse({ pieces: [makePiece('straight', { steep: 15 }), makePiece('slalom', { steep: 15 }), makePiece('straight', { len: 120, steep: 15, width: 14 })] });
+  const cones = new Cones(course, LOOKS.day, () => -1e4);
+  cones.knock(0, course.cones[0].t.clone().multiplyScalar(30), 1);
+  let steps = 0;
+  while (cones.list.some((c) => c.q) && steps < 120 * 12) { cones.step(null); steps++; }
+  assert.ok(steps < 120 * 12, 'still moving after 12 s');
+  const far = cones.list[0].p[0].distanceTo(cones.list[0].home);
+  assert.ok(far > 5 && far < 60, `moved ${far}`);
 });

@@ -62,7 +62,7 @@ addEventListener('resize', frameView);
 function setRace(options) {
   race?.remove();
   race = options ? new Race(stage, options) : null;
-  if (race) race.calm = calm.matches;
+  if (race) { race.calm = calm.matches; race.first = settings.first; }
 }
 
 // ---- Menu ----
@@ -156,6 +156,7 @@ function leaveRace() {
 
 function resetHud() {
   $('hint').hidden = false;
+  $('hint').lastElementChild.textContent = 'Press any arrow to go';
   $('hint').querySelector('dl').hidden = hintDone;
   $('hint').querySelector('.keys').hidden = hintDone;
   $('hud-split').hidden = true;
@@ -174,12 +175,16 @@ function restart() {
   paused = false;
   setEnded(false);
   if (race.beaten) startRace(track, race.startPiece);
-  else { race.restart(); resetHud(); }
+  else { race.restart(); clearKeys(); resetHud(); }
 }
 
+// R: the last checkpoint. From the top if there is none, or if you are already standing at it.
 function backToCheckpoint() {
-  if (ended && !race.soft) return restart();
-  if (race.sim.finished || !race.toCheckpoint()) return restart();
+  if ((ended && !race.soft) || race.held || race.sim.finished || !race.toCheckpoint()) return restart();
+  clearKeys();
+  $('hint').hidden = false;
+  $('hint').querySelector('dl').hidden = $('hint').querySelector('.keys').hidden = true;
+  $('hint').lastElementChild.textContent = 'Press any arrow to go, or R again to start over';
   $('card').hidden = true;
   paused = false;
   setEnded(false);
@@ -230,15 +235,15 @@ function finish(e) {
 const CAUSES = {
   landing: 'That landing was too hard to ski away from.',
   wall: 'Hit the wall at full speed.',
-  pylon: 'Hit a pylon at full speed.',
+  rock: 'Hit a rock at full speed.',
   edge: 'Came up short and hit the landing.',
   off: 'Fell from the run.',
 };
 
 function wiped() {
   const soft = race.soft && race.saved;
-  const buttons = [['Restart (R)', restart, true]];
-  if (soft) buttons.unshift(['Last checkpoint (Enter)', backToCheckpoint, true]);
+  const buttons = [['Restart (T)', restart, true]];
+  if (soft) buttons.unshift(['Last checkpoint (R)', backToCheckpoint, true]);
   if (soft) buttons[1][2] = false;
   buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
   card({
@@ -254,7 +259,7 @@ function pause(on) {
   paused = on;
   clearKeys();
   if (on) {
-    card({ title: 'Paused', text: '', buttons: [['Resume', () => pause(false), true], ['Restart', restart], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
+    card({ title: 'Paused', text: '', buttons: [['Resume', () => pause(false), true], ...(race.saved ? [['Last checkpoint', backToCheckpoint]] : []), ['Restart', restart], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
   } else $('card').hidden = true;
 }
 
@@ -281,15 +286,17 @@ addEventListener('keydown', (e) => {
   const k = KEYS[e.key] || KEYS[e.key.toLowerCase()];
   if (screen === 'race') {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (k) { if (!paused) keys[k] = true; e.preventDefault(); return; }
+    if (k) { if (!paused && !e.repeat) keys[k] = true; e.preventDefault(); return; }
     if (e.repeat) return;
-    if (e.key === 'r' || e.key === 'R') restart();
+    const letter = e.key.toLowerCase();
+    if (letter === 't') restart();
+    else if (letter === 'r') backToCheckpoint();
+    else if (letter === 'c') changeView();
     else if (e.key === 'Enter') {
       if (e.target.closest?.('#card')) return; // let the focused button work
       e.preventDefault();
       if (paused) pause(false);
       else if (ended) race.soft ? backToCheckpoint() : restart();
-      else backToCheckpoint();
     } else if (e.key === 'Escape') { if (ended) leaveRace(); else pause(!paused); } else return;
     e.preventDefault();
   } else if (screen === 'editor' && !typing) {
@@ -316,6 +323,12 @@ for (const b of $('touch').children) {
   for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, set(false));
   b.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+
+function changeView() {
+  settings.first = race.first = !race.first;
+  saveSettings();
+}
+$('hud-view').onclick = (e) => { e.currentTarget.blur(); changeView(); };
 
 $('play').onclick = play;
 $('hud-menu').onclick = (e) => { e.currentTarget.blur(); if (!ended) pause(!paused); };
@@ -363,7 +376,7 @@ $('share-copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('share-code').value); b.textContent = 'Copied'; } catch { $('share-code').select(); b.textContent = 'Press Ctrl+C to copy'; }
   setTimeout(() => { b.textContent = 'Copy code'; }, 1800);
 };
-for (const [id, key] of [['set-sound', 'sound'], ['set-ghost', 'ghost'], ['set-high', 'high']]) {
+for (const [id, key] of [['set-sound', 'sound'], ['set-ghost', 'ghost'], ['set-high', 'high'], ['set-blur', 'blur']]) {
   $(id).checked = settings[key];
   $(id).onchange = () => {
     settings[key] = $(id).checked;
@@ -408,7 +421,7 @@ function frame(now) {
     }
     sound.update(screen === 'race' && !paused ? race.sim : null);
   }
-  stage.render();
+  stage.render(settings.blur && race && screen !== 'editor' ? race.motion : null);
 }
 
 sound.on = settings.sound;
@@ -418,4 +431,4 @@ $('loading').remove();
 requestAnimationFrame(frame);
 
 // For automated checks
-window.polyski = { stage, keys, get race() { return race; }, editor };
+window.polyski = { stage, sound, keys, get race() { return race; }, editor };

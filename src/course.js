@@ -24,7 +24,9 @@ const smooth2 = (a, half) => smooth(smooth(a, Math.ceil(half / 2)), Math.floor(h
 function layout(track) {
   const runs = [{ raw: [], gap: 0, drop: 0 }];
   const gates = [];
-  const pylons = [];
+  const cones = [];
+  const rocks = [];
+  const lanes = []; // the clear way through each row of cones or rocks
   let turnsOver = 0; // full pitch rotations made by loops so far
   const add = (n, piece, p, fn) => {
     const run = runs[runs.length - 1];
@@ -63,7 +65,32 @@ function layout(track) {
       const n0 = here();
       add((p.count + 0.5) * p.spacing, id, p, () => ({ pitch }));
       for (let i = 0; i < p.count; i++) {
-        pylons.push({ at: [n0[0], n0[1] + Math.round((i + 0.75) * p.spacing)], x: (i % 2 ? 1 : -1) * p.width * 0.17 });
+        // Each row is a tight fence of cones, a metre apart, reaching just past the middle.
+        const at = [n0[0], n0[1] + Math.round((i + 0.75) * p.spacing)];
+        const side = i % 2 ? 1 : -1;
+        const fence = Math.min(5, Math.floor(p.width / 2 - 1));
+        for (let c = 0; c < fence; c++) cones.push({ at, x: side * (0.1 + c) });
+        lanes.push({ at, x: -side * 1.25 });
+      }
+    } else if (p.type === 'rocks') {
+      const n0 = here();
+      add((p.count + 0.5) * p.spacing, id, p, () => ({ pitch }));
+      const edge = p.width / 2 - 1.6;
+      let lane = 0;
+      for (let i = 0; i < p.count; i++) {
+        // Scattered, but the same every time, and never closing off the way through.
+        const rand = (k) => { const v = Math.sin((id + 1) * 127.1 + i * 311.7 + k * 74.7) * 43758.5; return v - Math.floor(v); };
+        const at = [n0[0], n0[1] + Math.round((i + 0.75) * p.spacing)];
+        lane = Math.max(-edge + 1, Math.min(edge - 1, lane + (rand(0) - 0.5) * p.spacing * 0.17));
+        lanes.push({ at, x: lane });
+        for (let k = 0; k < 3; k++) {
+          const size = 0.7 + rand(k + 1) * 0.7;
+          const side = k === 0 ? (rand(9) < 0.5 ? -1 : 1) : k === 1 ? -1 : 1;
+          const x = lane + side * (1.5 + size + rand(k + 4) * 3.4);
+          const near = rocks.at(-1);
+          if (Math.abs(x) > edge + 0.6 || (near && near.at[1] === at[1] && Math.abs(near.x - x) < size + near.size)) continue;
+          rocks.push({ at, x, size, turn: rand(k + 7) * 6 });
+        }
       }
     } else if (p.type === 'loop') {
       // Straight lead in and out, so banking from neighbouring turns does not twist the loop.
@@ -81,11 +108,11 @@ function layout(track) {
   add(12, track.pieces.length, end, () => ({ pitch: slope(8) }));
   gates.push({ type: 'finish', at: here() });
   add(60, track.pieces.length, end, (i) => ({ pitch: slope(i < 20 ? 4 : -6) }));
-  return { runs, gates, pylons };
+  return { runs, gates, cones, rocks, lanes };
 }
 
 export function buildCourse(track) {
-  const { runs: plan, gates, pylons } = layout(track);
+  const { runs: plan, gates, ...things } = layout(track);
   const samples = [];
   const runs = [];
   const pos = new Vector3(0, 0, 0);
@@ -128,11 +155,11 @@ export function buildCourse(track) {
     runs.push({ first, last: samples.length - 1 });
   });
 
-  return new Course(track, samples, runs, gates, pylons);
+  return new Course(track, samples, runs, gates, things);
 }
 
 export class Course {
-  constructor(track, samples, runs, gates, pylons) {
+  constructor(track, samples, runs, gates, { cones, rocks, lanes }) {
     this.track = track;
     this.samples = samples;
     this.runs = runs;
@@ -140,10 +167,13 @@ export class Course {
     this.gates = gates.map((g) => ({ type: g.type, i: index(g.at), s: samples[index(g.at)] }));
     this.checkpoints = this.gates.filter((g) => g.type === 'checkpoint');
     this.finish = this.gates.at(-1);
-    this.pylons = pylons.map((o) => {
+    const place = (o) => {
       const s = samples[index(o.at)];
-      return { p: s.p.clone().addScaledVector(s.r, o.x), n: s.n, r: 0.6, h: 2.6, x: o.x, i: s.s };
-    });
+      return { ...o, i: s.s, p: s.p.clone().addScaledVector(s.r, o.x), n: s.n, t: s.t, right: s.r };
+    };
+    this.cones = cones.map(place);
+    this.rocks = rocks.map(place).map((o) => ({ ...o, r: o.size * 0.95, h: o.size * 1.15 }));
+    this.lanes = lanes.map(place);
     this.grid = new Map();
     const v = new Vector3();
     for (let i = 0; i < samples.length - 1; i++) {

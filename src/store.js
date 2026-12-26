@@ -17,7 +17,7 @@ function write(name, value) {
   try { localStorage.setItem(KEY + name, JSON.stringify(value)); return true; } catch { return false; }
 }
 
-export const settings = { sound: true, ghost: true, high: true, ...read('settings', {}) };
+export const settings = { sound: true, ghost: true, high: true, blur: true, first: false, ...read('settings', {}) };
 export const saveSettings = () => write('settings', settings);
 
 export const customTracks = () => [].concat(read('tracks', [])).map(cleanTrack).filter(Boolean);

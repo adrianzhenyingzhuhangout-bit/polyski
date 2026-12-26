@@ -8,7 +8,8 @@ export function pieceIcon(p) {
     case 'turn': return svg(`<path${flip} d="M9 27V20a10 10 0 0 1 10-10h7"/>`);
     case 'jump': return svg('<path d="M3 21c5 0 7-2 10-7"/><path d="M20 22l9 4"/><path stroke-dasharray="1 5" d="M14 11c4-3 7 2 8 8"/>');
     case 'bumps': return svg('<path d="M3 20c3-9 6-9 8.700 0s5.700 9 8.700 0 5.500-8 8.600 0"/>');
-    case 'slalom': return svg('<path d="M16 28c-10-5 9-9 0-13s2-8 2-11"/><circle cx="8" cy="14" r="1.500"/><circle cx="24" cy="20" r="1.500"/>');
+    case 'slalom': return svg('<path d="M6 27h20M10 27l6-21 6 21M12.500 18h7"/>');
+    case 'rocks': return svg('<path d="M3 26l4-11 7-3 6 6 1 8zM17 15l4-5 6 4 2 12h-8"/>');
     case 'loop': return svg('<path d="M3 26h16a9.500 9.500 0 1 0-6 0h16"/>');
     case 'checkpoint': return svg('<path d="M6 28V7h20v21M6 13h20"/>');
     default: return '';

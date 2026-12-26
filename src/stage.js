@@ -2,6 +2,7 @@
 import * as T from '../vendor/three.module.min.js';
 import { buildCourse } from './course.js';
 import { courseMesh, dispose } from './course-mesh.js';
+import { SpeedBlur } from './blur.js';
 import { Backdrop, LOOKS, Mountain } from './scenery.js';
 
 export class Stage {
@@ -12,6 +13,7 @@ export class Stage {
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(65, 1, 0.1, 2600);
     this.high = true;
+    this.blur = new SpeedBlur();
     this.focus = new T.Vector3();
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -76,8 +78,10 @@ export class Stage {
     this[key] = null;
   }
 
-  render() {
+  // Give a velocity to draw with speed blur.
+  render(velocity = null) {
     this.backdrop.follow(this.camera, this.focus);
-    this.renderer.render(this.scene, this.camera);
+    if (velocity) this.blur.render(this.renderer, this.scene, this.camera, velocity, this.high ? 4 : 0);
+    else this.renderer.render(this.scene, this.camera);
   }
 }

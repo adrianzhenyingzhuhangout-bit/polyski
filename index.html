@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PolySki</title>
-<meta name="claude:search" content="PolySki is a low poly 3D downhill skiing time trial game with a track editor, similar in style to PolyTrack. Ski five built-in runs with the arrow keys, carving, sliding, jumping and looping against the clock and your own ghost. Build your own runs from snap-together pieces and share them as codes.">
+<meta name="claude:search" content="PolySki is a low poly 3D downhill skiing time trial game with a track editor, similar in style to PolyTrack. Ski five built-in runs with the arrow keys, carving, sliding, jumping, dodging rocks and knocking over cones against the clock and your own ghost. Build your own runs from snap-together pieces and share them as codes.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@500;700;800&display=swap">
@@ -30,12 +30,13 @@
     <label class="check"><input type="checkbox" id="set-sound"> Sound</label>
     <label class="check"><input type="checkbox" id="set-ghost"> Ghost</label>
     <label class="check"><input type="checkbox" id="set-high"> High detail</label>
+    <label class="check"><input type="checkbox" id="set-blur"> Speed blur</label>
   </div>
 </main>
 
 <div id="hud">
   <div id="hud-top"><span id="hud-gates"></span><span id="hud-split" hidden></span></div>
-  <button id="hud-menu" type="button">Pause</button>
+  <div id="hud-buttons"><button id="hud-view" type="button">View</button><button id="hud-menu" type="button">Pause</button></div>
   <div id="hud-time">0:00.000</div>
   <div id="hud-speed"><b>0</b> km/h
     <div id="slide" role="img" aria-label="How hard you are sliding"><i id="slide-l"></i><i id="slide-r"></i></div>
@@ -46,7 +47,8 @@
       <dt>Left, right</dt><dd>Tap to carve. Hold to slide and brake.</dd>
       <dt>Up</dt><dd>Push off, then tuck for speed. In the air, tip forward to match the landing.</dd>
       <dt>Down</dt><dd>Lean back. In the air, lift your tips.</dd>
-      <dt>Enter, R</dt><dd>Back to checkpoint, restart.</dd>
+      <dt>R, T</dt><dd>R goes back to the last checkpoint. T starts over.</dd>
+      <dt>C</dt><dd>First person, or back again.</dd>
     </dl>
     <p>Press any arrow to go</p>
   </div>

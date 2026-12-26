@@ -45,7 +45,7 @@ export class Bot {
       const here = Math.sqrt(grip / k);
       limit = Math.min(limit, Math.sqrt(here * here + 2 * 6 * Math.max(0, j - i - 4)));
     }
-    if (this.sim.course.pylons.some((o) => o.i > i && o.i - i < 45)) limit = Math.min(limit, 21);
+    if (this.sim.course.lanes.some((o) => o.i > i && o.i - i < 45)) limit = Math.min(limit, 30);
     return limit * this.pace;
   }
 
@@ -59,12 +59,9 @@ export class Bot {
 
     const ahead = samples[Math.min(samples.length - 1, i + Math.round(7 + v * 0.55))];
     A.copy(ahead.p);
-    for (const o of sim.course.pylons) {
-      if (o.i > i - 1 && o.i - i < 6 + v * 1.0) {
-        A.copy(o.p).addScaledVector(samples[o.i].r, -Math.sign(o.x) * 3.1);
-        break;
-      }
-    }
+    // Aim for the gap in the next row of cones or rocks.
+    const row = sim.course.lanes.find((o) => o.i > i && o.i - i < 8 + v * 0.75);
+    if (row) A.copy(row.p);
 
     if (!sim.grounded) {
       const land = samples[Math.min(samples.length - 1, i + Math.round(6 + v * 0.4))];

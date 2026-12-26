@@ -317,10 +317,9 @@ export class Editor {
   pick(e) {
     const ray = new T.Raycaster();
     ray.setFromCamera(new T.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), this.stage.camera);
-    const { ribbon } = this.stage.courseGroup.userData;
-    const [hit] = ray.intersectObject(ribbon);
+    const [hit] = ray.intersectObjects(this.stage.courseGroup.userData.picks, false);
     if (!hit) return;
-    const { piece } = this.stage.course.samples[ribbon.userData.faceSample[hit.faceIndex]];
+    const { piece } = this.stage.course.samples[hit.object.userData.faceSample[hit.faceIndex]];
     if (this.track.pieces[piece]) this.select(piece, false);
   }
 
