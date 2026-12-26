@@ -5,7 +5,9 @@ import { Editor } from './editor.js';
 import { Sound } from './sound.js';
 import { TRACKS } from './tracks.js';
 import { runOutline } from './icons.js';
-import { cleanTrack, decodeTrack, makePiece, newId, trackKey } from './pieces.js';
+import { Online } from './online.js';
+import { pinBoxes } from './admin.js';
+import { cleanTrack, decodeTrack, encodeTrack, makePiece, newId, trackKey } from './pieces.js';
 import { bestFor, customTracks, deleteCustom, saveBest, saveCustom, saveSettings, settings } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,8 +24,12 @@ let ended = false; // the run is over and a card is up
 let testing = false; // racing from the editor
 let hintDone = false;
 let splitTimer = 0;
+let tab = 'official';
+let admin = false;
+let note = '';
 
-const editor = new Editor(stage, { onTest: testRun, onExit: () => { selected = editor.track; showMenu(); } });
+const editor = new Editor(stage, { onTest: testRun, onExit: () => { selected = editor.track; tab = 'custom'; note = ''; $('menu').dataset.view = 'levels'; showMenu(); } });
+const online = new Online(() => { if (screen === 'menu') list(); });
 
 const clock = (t) => {
   const ms = Math.round(t * 1000);
@@ -72,10 +78,68 @@ function showMenu() {
   preview();
 }
 
+const TABS = ['official', 'community', 'custom'];
+const tabOf = (t) => t.tab || (TRACKS.includes(t) ? 'official' : 'custom');
+const levelsIn = (name) => ({
+  official: () => [...TRACKS, ...online.official],
+  community: () => [...online.review, ...online.community],
+  custom: customTracks,
+})[name]();
+const sameLevel = (a, b) => a === b || (trackKey(a) === trackKey(b) && a.theme === b.theme);
+
+function openLevels(name = tab) {
+  $('menu').dataset.view = 'levels';
+  tab = name;
+  say('');
+  list();
+  frameView();
+}
+
+function goHome() {
+  $('menu').dataset.view = 'home';
+  list();
+  frameView();
+}
+
+function pickTab(name) {
+  if (name === tab) return;
+  tab = name;
+  say('');
+  const [first] = levelsIn(name);
+  if (first && tabOf(selected) !== name) { selected = first; preview(); }
+  list();
+}
+
+function pick(t) {
+  if (selected.id === t.id) return;
+  selected = t;
+  say('');
+  list();
+  preview();
+}
+
+function say(text) { note = text; $('levels-note').textContent = text || emptyNote(); }
+
+function emptyNote() {
+  if (tab === 'custom') return customTracks().length ? '' : 'Nothing here yet. Build a level, or load a code.';
+  if (tab === 'official' || levelsIn(tab).length) return '';
+  return {
+    loading: 'Loading community levels.',
+    ready: 'No community levels yet. Submit one of yours from the Custom tab.',
+    lost: "Community levels can't be reached right now.",
+    off: 'Community levels appear when you are signed in on the claude.ai page.',
+  }[online.state];
+}
+
+// Redraws the menu. The picked level may have been changed or removed since, here or by an admin.
 function list() {
-  const all = [...TRACKS, ...customTracks()];
-  selected = all.find((t) => t.id === selected.id) || TRACKS[0];
-  $('runs').replaceChildren(...all.map((t) => {
+  const levels = levelsIn(tab);
+  const before = selected;
+  const everywhere = TABS.flatMap(levelsIn);
+  selected = everywhere.find((t) => t.id === selected.id) || levels[0] || TRACKS[0];
+  for (const name of TABS) $('tab-' + name).setAttribute('aria-selected', String(name === tab));
+  const focused = $('runs').contains(document.activeElement);
+  const rows = levels.map((t) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'option');
@@ -86,20 +150,91 @@ function list() {
     name.textContent = t.name;
     const time = document.createElement('small');
     const best = bestFor(trackKey(t));
-    if (best) {
-      time.append(clock(best.time));
-    }
+    time.textContent = t.review ? 'To review' : best ? clock(best.time) : '';
     b.append(dot, name, time);
-    b.onclick = () => { if (selected.id === t.id) return; selected = t; list(); preview(); };
+    b.onclick = () => pick(t);
     b.ondblclick = play;
     return b;
-  }));
-  $('runs').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
-  const own = selected.grade === 'custom';
-  $('edit').textContent = own ? 'Edit' : 'Edit a copy';
-  $('delete').hidden = !own;
+  });
+  $('runs').replaceChildren(...rows);
+  const on = $('runs').querySelector('[aria-selected=true]');
+  on?.scrollIntoView({ block: 'nearest' });
+  if (focused) on?.focus();
+
+  const here = tabOf(selected);
+  $('menu').classList.toggle('none', $('menu').dataset.view === 'levels' && here !== tab);
+  $('picked').textContent = selected.name;
+  $('edit').textContent = here === 'custom' ? 'Edit' : 'Edit a copy';
+  $('submit').hidden = $('delete').hidden = here !== 'custom';
   $('delete').textContent = 'Delete';
+  $('custom-actions').hidden = tab !== 'custom';
+  $('levels-note').textContent = note || (tab === 'custom' && here === tab && STATUS[online.statusOf(selected)]) || emptyNote();
+  adminActions();
+  if (screen === 'menu' && race && !sameLevel(before, selected)) preview();
 }
+
+const STATUS = {
+  waiting: 'Submitted. Waiting for an admin to look at it.',
+  approved: 'Approved. It is in the Community tab.',
+  declined: 'An admin decided not to add this one. You can change it and submit again.',
+};
+
+// ---- Admin ----
+
+const GRADES = { green: 'Easy', blue: 'Medium', red: 'Hard', black: 'Expert' };
+
+function adminActions() {
+  const box = $('admin-actions');
+  $('admin-bar').hidden = !admin;
+  const t = selected;
+  const custom = tabOf(t) === 'custom';
+  box.hidden = !admin || !online.db || TRACKS.includes(t) || tabOf(t) !== tab;
+  if (box.hidden) { box.replaceChildren(); box.dataset.for = ''; return; }
+  // Leave an open menu or a half-confirmed button alone while nothing about the level has changed.
+  const live = custom ? online.shared(t) : null;
+  const now = [t.id, t.tab, t.grade, live?.tab].join();
+  if (box.dataset.for === now) return;
+  box.dataset.for = now;
+  const grade = document.createElement('select');
+  grade.id = 'admin-grade';
+  grade.setAttribute('aria-label', 'Difficulty');
+  for (const [v, text] of Object.entries(GRADES)) grade.append(new Option(text, v));
+  grade.value = GRADES[live?.grade] ? live.grade : GRADES[t.grade] ? t.grade : 'blue';
+  const act = (label, done, fn) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+    b.onclick = async () => {
+      if (label === 'Remove' && b.textContent === label) { b.textContent = 'Really remove?'; return; }
+      b.disabled = true;
+      try { await fn(grade.value); box.dataset.for = ''; say(done); list(); } catch { b.disabled = false; say('That did not save. Only the owner and Editors of this page can change shared levels.'); }
+    };
+    return b;
+  };
+  let buttons;
+  if (t.review) {
+    buttons = [act('Approve', 'Added to community.', (g) => online.approve(t, g)), act('Decline', 'Declined.', () => online.judge(t, 'declined'))];
+  } else if (custom) {
+    buttons = [['official', 'Make official', 'Update official'], ['community', 'Add to community', 'Update community']]
+      .map(([name, add, update]) => act(live?.tab === name ? update : add, `Saved to the ${name} levels.`, (g) => online.publish(t, name, g)));
+  } else {
+    const to = t.tab === 'official' ? 'community' : 'official';
+    buttons = [act(`Move to ${to}`, `Moved to the ${to} levels.`, () => online.change(t, { tab: to })), act('Remove', 'Removed.', () => online.remove(t))];
+    grade.onchange = () => online.change(t, { grade: grade.value }).catch(() => say('That did not save.'));
+  }
+  box.replaceChildren(grade, ...buttons);
+}
+
+async function unlock() {
+  const ok = await online.unlock();
+  admin = ok !== false;
+  if (screen === 'editor') { editor.say(admin ? 'Admin is on. Press Done to manage levels.' : NOT_YOURS); return; }
+  if (screen !== 'menu') return;
+  openLevels();
+  if (ok === null) say('Admin is on, but shared levels are only available on the claude.ai page.');
+  if (ok === false) say(NOT_YOURS);
+}
+const NOT_YOURS = 'This account cannot manage levels. The owner of the page can make you an Editor.';
+
+const boxKey = pinBoxes({ onOpen: () => { clearKeys(); pause(true); }, onUnlock: unlock });
 
 function preview() {
   setRace(null);
@@ -215,9 +350,10 @@ function finish(e) {
   else if (best && old) lines.push(`New best, ${gap(e.time - old.time)}`);
   else if (best) lines.push('First time on the board');
   else lines.push(`${gap(e.time - old.time)} to your best`);
-  const i = TRACKS.findIndex((t) => t.id === track.id);
   const buttons = [['Ski again', restart, true]];
-  if (!testing && i >= 0 && TRACKS[i + 1]) buttons.push(['Next run', () => { selected = TRACKS[i + 1]; play(); }]);
+  const others = testing || track.review ? [] : levelsIn(tabOf(track)).filter((t) => !t.review);
+  const next = others[others.findIndex((t) => t.id === track.id) + 1];
+  if (next && next.id !== track.id && others.some((t) => t.id === track.id)) buttons.push(['Next level', () => { selected = next; tab = tabOf(next); play(); }]);
   buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
   card({ title: 'Finished', big: clock(e.time), text: lines.join('\n'), buttons });
   setEnded(true);
@@ -272,7 +408,8 @@ function card({ title, big = '', text = '', buttons, low = false }) {
 addEventListener('keydown', (e) => {
   sound.wake();
   if (document.querySelector('dialog[open]')) return;
-  const typing = e.target.matches?.('input:not([type=checkbox]), textarea, select');
+  const typing = e.target.matches?.('input:not([type=checkbox], [type=range]), textarea, select');
+  if (!typing && boxKey(e)) return;
   const k = KEYS[e.key] || KEYS[e.key.toLowerCase()];
   if (screen === 'race') {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -292,12 +429,17 @@ addEventListener('keydown', (e) => {
   } else if (screen === 'editor' && !typing) {
     if (editor.key(e)) e.preventDefault();
   } else if (screen === 'menu' && !typing) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const all = [...TRACKS, ...customTracks()];
-      const i = all.findIndex((t) => t.id === selected.id) + (e.key === 'ArrowDown' ? 1 : -1);
-      if (all[i]) { selected = all[i]; list(); preview(); }
+    const levels = $('menu').dataset.view === 'levels';
+    if (levels && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      const all = levelsIn(tab);
+      const to = all[all.findIndex((t) => t.id === selected.id) + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (to) pick(to);
       e.preventDefault();
-    } else if (e.key === 'Enter' && !e.target.closest?.('button, input')) play();
+    } else if (levels && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      pickTab(TABS[TABS.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : -1)] || tab);
+      e.preventDefault();
+    } else if (levels && e.key === 'Escape') goHome();
+    else if (e.key === 'Enter' && !e.target.closest?.('button, input') && !$('menu').classList.contains('none')) play();
   }
 });
 addEventListener('keyup', (e) => {
@@ -321,6 +463,35 @@ function changeView() {
 $('hud-view').onclick = (e) => { e.currentTarget.blur(); changeView(); };
 
 $('play').onclick = play;
+$('open-levels').onclick = () => openLevels(tabOf(selected));
+$('levels-back').onclick = goHome;
+for (const name of TABS) $('tab-' + name).onclick = () => pickTab(name);
+$('admin-off').onclick = () => { admin = false; online.lock(); say(''); list(); };
+
+$('submit').onclick = () => {
+  $('send-text').textContent = `An admin looks at every level before it is added. Ready to send "${selected.name}"?`;
+  $('send-code').hidden = true;
+  $('send-go').hidden = $('send-go').disabled = false;
+  $('send-close').textContent = 'Cancel';
+  $('send').showModal();
+};
+$('send-close').onclick = () => $('send').close();
+$('send-go').onclick = async () => {
+  if (!selected.pieces.length) { $('send-text').textContent = 'Add some pieces to this level first.'; return; }
+  $('send-go').disabled = true;
+  try {
+    await online.submit(selected);
+    $('send').close();
+    say('');
+    list();
+  } catch (e) {
+    const full = e.message === 'full';
+    $('send-text').textContent = full ? 'You already have 7 levels waiting. Try again once some have been looked at.' : "It can't be sent from here. Copy this code and give it to the person who runs the game, who can add it.";
+    if (!full) { $('send-code').value = encodeTrack(selected); $('send-code').hidden = false; $('send-code').select(); }
+    $('send-go').hidden = true;
+    $('send-close').textContent = 'Close';
+  }
+};
 $('hud-menu').onclick = (e) => { e.currentTarget.blur(); if (!ended) pause(!paused); };
 $('edit').onclick = () => {
   let t = selected;
@@ -331,13 +502,13 @@ $('edit').onclick = () => {
   openEditor(t);
 };
 $('new-run').onclick = () => openEditor(cleanTrack({
-  id: newId(), name: 'My run', theme: 'day', grade: 'custom',
+  id: newId(), name: 'My level', theme: 'day', grade: 'custom',
   pieces: [makePiece('straight', { len: 50, steep: 22 }), makePiece('turn', { dir: -1, angle: 60 }), makePiece('jump'), makePiece('straight', { len: 40, steep: 22 })],
 }));
 $('delete').onclick = () => {
   if ($('delete').textContent === 'Delete') { $('delete').textContent = 'Really delete?'; return; }
   deleteCustom(selected.id);
-  selected = TRACKS[0];
+  selected = customTracks()[0] || TRACKS[0];
   list();
   preview();
 };
@@ -356,6 +527,8 @@ $('load-form').onsubmit = (e) => {
   if (!t) { $('load-text').textContent = 'That code did not work. Check that all of it was copied.'; return; }
   saveCustom(t);
   $('load').close();
+  tab = 'custom';
+  say('');
   selected = t;
   list();
   preview();
@@ -418,7 +591,8 @@ sound.on = settings.sound;
 stage.setQuality(settings.high);
 showMenu();
 $('loading').remove();
+online.start();
 requestAnimationFrame(frame);
 
 // For automated checks
-window.polyski = { stage, sound, keys, get race() { return race; }, editor };
+window.polyski = { online, stage, sound, keys, get race() { return race; }, editor };

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PolySki</title>
-<meta name="claude:search" content="PolySki is a low poly 3D downhill skiing time trial game with a track editor, similar in style to PolyTrack. Ski five built-in runs with the arrow keys, carving, sliding, jumping, dodging rocks and knocking over cones against the clock and your own ghost. Build your own runs from snap-together pieces and share them as codes.">
+<meta name="claude:search" content="PolySki is a low poly 3D downhill skiing time trial game with a track editor, similar in style to PolyTrack. Ski official and community levels with the arrow keys, carving, sliding, jumping, dodging rocks and knocking over cones against the clock and your own ghost. Build your own levels from snap-together pieces, share them as codes, or submit them to the community tab.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@500;700;800&display=swap">
@@ -12,26 +12,39 @@
 <body data-screen="menu">
 <canvas id="view" aria-label="3D view of the ski run"></canvas>
 
-<main id="menu">
-  <h1>PolySki</h1>
+<main id="menu" data-view="home">
+  <h1 class="home">PolySki</h1>
   <p id="loading">Building the mountain&hellip;</p>
-  <div id="runs" role="listbox" aria-label="Runs"></div>
+  <header class="levels"><button id="levels-back" type="button">Back</button><h2>Levels</h2></header>
+  <div id="admin-bar" class="levels" hidden><b>Admin</b><button id="admin-off" type="button">Leave admin</button></div>
+  <div id="tabs" class="levels" role="tablist" aria-label="Kinds of level">
+    <button type="button" role="tab" id="tab-official" aria-controls="runs">Official</button>
+    <button type="button" role="tab" id="tab-community" aria-controls="runs">Community</button>
+    <button type="button" role="tab" id="tab-custom" aria-controls="runs">Custom</button>
+  </div>
+  <div id="runs" class="levels" role="listbox" aria-label="Levels"></div>
+  <p id="levels-note" class="levels" role="status"></p>
+  <h2 id="picked" class="home"></h2>
   <div id="run-info"></div>
   <div class="row" id="run-actions">
-    <button id="play" class="main" type="button">Ski this run</button>
-    <button id="edit" type="button">Edit</button>
-    <button id="delete" type="button" hidden>Delete</button>
+    <button id="play" class="main" type="button">Play</button>
+    <button id="open-levels" class="home" type="button">Levels</button>
+    <button id="edit" class="levels" type="button">Edit</button>
+    <button id="submit" class="levels" type="button">Submit</button>
+    <button id="delete" class="levels" type="button" hidden>Delete</button>
   </div>
-  <div class="row small">
-    <button id="new-run" type="button">New run</button>
+  <div id="admin-actions" class="row small levels" hidden></div>
+  <div id="custom-actions" class="row small levels">
+    <button id="new-run" type="button">New level</button>
     <button id="import" type="button">Load a code</button>
   </div>
-  <div class="row toggles">
+  <div class="row toggles home">
     <label class="check"><input type="checkbox" id="set-sound"> Sound</label>
     <label class="check"><input type="checkbox" id="set-ghost"> Ghost</label>
     <label class="check"><input type="checkbox" id="set-high"> High detail</label>
     <label class="check"><input type="checkbox" id="set-blur"> Speed blur</label>
   </div>
+  <claude-share class="home"></claude-share>
 </main>
 
 <div id="hud">
@@ -68,7 +81,7 @@
 <div id="editor">
   <header>
     <button id="ed-exit" type="button">Done</button>
-    <input id="ed-name" maxlength="28" aria-label="Run name" autocomplete="off">
+    <input id="ed-name" maxlength="28" aria-label="Level name" autocomplete="off">
     <select id="ed-theme" aria-label="Time of day"></select>
     <button id="ed-undo" type="button">Undo</button>
     <button id="ed-redo" type="button">Redo</button>
@@ -89,23 +102,38 @@
   </section>
   <footer>
     <div id="ed-stats"></div>
-    <div id="ed-strip" aria-label="Pieces in this run"></div>
+    <div id="ed-strip" aria-label="Pieces in this level"></div>
     <div id="ed-add" aria-label="Add a piece"></div>
   </footer>
 </div>
 
 <dialog id="share">
-  <h2>Share this run</h2>
-  <p>Anyone can paste this code under Load a code on the menu.</p>
+  <h2>Share this level</h2>
+  <p>Anyone can paste this code under Levels, Custom, Load a code.</p>
   <textarea id="share-code" readonly rows="5" aria-label="Run code"></textarea>
   <div class="row"><button id="share-copy" class="main" type="button">Copy code</button><button id="share-close" type="button">Close</button></div>
 </dialog>
 <dialog id="load">
   <form id="load-form">
-    <h2>Load a run</h2>
+    <h2>Load a level</h2>
     <p id="load-text">Paste a code that starts with POLYSKI1.</p>
     <textarea id="load-code" rows="5" aria-label="Run code" autocomplete="off"></textarea>
-    <div class="row"><button class="main" type="submit">Add to my runs</button><button id="load-close" type="button">Cancel</button></div>
+    <div class="row"><button class="main" type="submit">Add to my levels</button><button id="load-close" type="button">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="send">
+  <h2>Submit to community</h2>
+  <p id="send-text"></p>
+  <textarea id="send-code" readonly rows="4" aria-label="Level code" hidden></textarea>
+  <div class="row"><button id="send-go" class="main" type="button">Submit</button><button id="send-close" type="button">Cancel</button></div>
+</dialog>
+<dialog id="box"><input id="box-text" type="text" aria-label="Text" autocomplete="off" autocapitalize="off" spellcheck="false"></dialog>
+<dialog id="pin">
+  <form id="pin-form">
+    <h2><label for="pin-text">Enter 4 digit admin PIN</label></h2>
+    <input id="pin-text" type="text" inputmode="numeric" maxlength="4" autocomplete="off">
+    <p id="pin-note" role="status"></p>
+    <div class="row"><button class="main" type="submit">Unlock</button><button id="pin-close" type="button">Cancel</button></div>
   </form>
 </dialog>
 <script type="module" src="src/main.js"></script>

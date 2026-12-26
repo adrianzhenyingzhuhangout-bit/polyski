@@ -1,6 +1,6 @@
 # PolySki
 
-A low poly downhill ski time trial, in the spirit of PolyTrack. Five built-in runs, a ghost of your best time, and a track editor with share codes.
+A low poly downhill ski time trial, in the spirit of PolyTrack. Official, community and custom levels, a ghost of your best time, and a track editor with share codes.
 
 ## Play
 
@@ -30,7 +30,7 @@ Hard landings, walls and rocks knock you down, which costs speed and a second or
 
 ## Editor
 
-A run is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it. "Test from here" starts at the selected piece with some speed. Runs save in the browser as you work. Share gives a code to send to others.
+A level is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it. "Test from here" starts at the selected piece with some speed. Levels save in the browser as you work. Share gives a code to send to others.
 
 ## Code
 
@@ -39,6 +39,8 @@ A run is a chain of pieces. New pieces snap onto the end of the selected one, an
 | `src/physics.js` | The skier simulation. All handling numbers are in `TUNE` at the top |
 | `src/course.js` | Turns pieces into a 3D ribbon and answers "what is under me" |
 | `src/pieces.js` | Piece types, their limits, and share codes |
+| `src/online.js` | Shared levels, submissions and approvals |
+| `src/admin.js` | Admin sign-in |
 | `src/tracks.js` | Built-in runs |
 | `src/skier.js` | Skier model, poses and ragdoll |
 | `src/cones.js` | Cones that tumble when hit |

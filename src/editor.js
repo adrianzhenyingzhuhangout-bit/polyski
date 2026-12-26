@@ -28,7 +28,7 @@ export class Editor {
       return b;
     }));
     $('ed-theme').append(...THEMES.map((t) => new Option(t[0].toUpperCase() + t.slice(1), t)));
-    $('ed-name').oninput = () => { this.track.name = $('ed-name').value.trim() || 'Untitled run'; this.save(); };
+    $('ed-name').oninput = () => { this.track.name = $('ed-name').value.trim() || 'Untitled level'; this.save(); };
     $('ed-theme').onchange = () => { this.remember(); this.track.theme = $('ed-theme').value; this.changed(true); };
     $('ed-undo').onclick = () => this.undo();
     $('ed-redo').onclick = () => this.redo();
@@ -82,7 +82,7 @@ export class Editor {
 
   add(type) {
     const { pieces } = this.track;
-    if (pieces.length >= MAX_PIECES) return this.say(`A run can have up to ${MAX_PIECES} pieces.`);
+    if (pieces.length >= MAX_PIECES) return this.say(`A level can have up to ${MAX_PIECES} pieces.`);
     this.remember();
     const near = pieces[this.sel];
     const over = {};
@@ -153,7 +153,7 @@ export class Editor {
     this.warned = this.bad.size > 0;
   }
 
-  save() { if (!saveCustom(this.track)) this.say('This browser is not saving data. Use Share to keep a copy of this run.', true); }
+  save() { if (!saveCustom(this.track)) this.say('This browser is not saving data. Use Share to keep a copy of this level.', true); }
 
   say(text, stay = false) {
     $('ed-note').textContent = text;

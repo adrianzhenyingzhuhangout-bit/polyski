@@ -116,7 +116,7 @@ export function cleanTrack(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.pieces)) return null;
   return {
     id: typeof raw.id === 'string' ? raw.id.slice(0, 40) : newId(),
-    name: (typeof raw.name === 'string' ? raw.name.trim().slice(0, 28) : '') || 'Untitled run',
+    name: (typeof raw.name === 'string' ? raw.name.trim().slice(0, 28) : '') || 'Untitled level',
     theme: THEMES.includes(raw.theme) ? raw.theme : 'day',
     grade: ['green', 'blue', 'red', 'black'].includes(raw.grade) ? raw.grade : 'custom',
     pieces: raw.pieces.slice(0, MAX_PIECES).map(cleanPiece).filter(Boolean),
@@ -159,8 +159,11 @@ const RULES = 3;
 
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {
-  const s = RULES + JSON.stringify(track.pieces);
+  return track.id + '-' + hash(RULES + JSON.stringify(track.pieces));
+}
+
+export function hash(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return track.id + '-' + (h >>> 0).toString(36);
+  return (h >>> 0).toString(36);
 }
