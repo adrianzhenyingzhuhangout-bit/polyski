@@ -188,6 +188,7 @@ function cleanPiece(raw) {
   }
   out.walls = typeof raw.walls === 'boolean' ? raw.walls : def.walls;
   out.ice = raw.ice === true;
+  if (raw.type === 'turn' && raw.signs === false) out.signs = false; // turns have signs unless told not to
   return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'ramp'] : ['cone', 'rock', 'tree']);
 }
 
@@ -304,6 +305,7 @@ export function encodeTrack(track) {
     const base = makePiece(p.type);
     const o = { type: p.type };
     for (const k in base) if (p[k] !== base[k]) o[k] = p[k];
+    if (p.signs === false) o.signs = false;
     if (p.items) o.items = p.items;
     if (p.paint) o.paint = p.paint;
     if (p.moguls) o.moguls = p.moguls;
@@ -335,8 +337,8 @@ const RULES = 7;
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {
   if (track.key) return track.id + '-' + track.key;
-  // In one set order, whichever was put on the piece first.
-  const tidy = ({ items, paint, moguls, ...rest }) => ({ ...rest, items, paint, moguls });
+  // In one set order, whichever was put on the piece first. Signs change nothing about the skiing.
+  const tidy = ({ items, paint, moguls, signs, ...rest }) => ({ ...rest, items, paint, moguls });
   const { start, finish } = ends(track);
   const extra = JSON.stringify({ start: start && tidy(start), finish: finish && tidy(finish) });
   return track.id + '-' + shapeKey(track.pieces.map(tidy), extra === '{}' ? '' : extra);

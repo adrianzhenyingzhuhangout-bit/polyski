@@ -532,6 +532,21 @@ export class Editor {
       row.append(c, text);
       rows.push(row);
     }
+    if (p.type === 'turn') {
+      const turns = this.track.pieces.filter((o) => o.type === 'turn');
+      for (const [id, text, these] of [['signs', 'Turn signs', [p]], ['all-signs', 'On all turns', turns]]) {
+        const row = document.createElement('label');
+        row.className = 'check';
+        const c = Object.assign(document.createElement('input'), { type: 'checkbox', id: 'param-' + id, checked: these.every((o) => o.signs !== false) });
+        c.onchange = () => {
+          this.remember();
+          for (const o of these) if (c.checked) delete o.signs; else o.signs = false;
+          this.changed(true);
+        };
+        row.append(c, text);
+        rows.push(row);
+      }
+    }
     $('ed-params').replaceChildren(...rows);
     $('ed-left').disabled = this.sel <= 0;
     $('ed-right').disabled = this.sel >= this.track.pieces.length - 1;

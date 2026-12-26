@@ -96,3 +96,30 @@ test('the ghost fades from gone inside the player to solid 20 m away', () => {
   assert.ok(seen.some(([d, o]) => d < 0.5 && o === 0) && seen.some(([d, o]) => d > 20 && o === 1), JSON.stringify(seen.filter((_, i) => i % 60 === 0)));
   assert.ok(seen.every(([d, o]) => d < 0.6 || d > 20 || (o > 0 && o < 1)));
 });
+
+test('first person leans with the skier, turns with the body in the air, and stays through a fall', () => {
+  const stage = stageFor(buildCourse(cleanTrack({ pieces: [{ type: 'straight', len: 120, width: 20, walls: true }, { type: 'straight', len: 120, width: 20, walls: true }] })));
+  const race = new Race(stage);
+  race.first = true;
+  const side = () => new T.Vector3(1, 0, 0).applyQuaternion(stage.camera.quaternion).y; // below 0: tipped to the right
+  const go = (n, keys) => { for (let i = 0; i < n; i++) race.update(DT * 2, keys); };
+  go(90, { up: true });
+  assert.ok(Math.abs(side()) < 0.05);
+  go(20, { right: true });
+  assert.ok(side() < -0.1, `${side()}`);
+  go(40, {});
+  race.sim.p.y += 40;
+  race.sim.grounded = false;
+  race.sim.air = 1;
+  go(70, { right: true });
+  assert.ok(side() < -0.5, `${side()}`);
+  for (const fall of ['crash', 'wipe']) {
+    race.restart();
+    go(60, { up: true });
+    race.sim[fall](25, 'landing');
+    for (let i = 0; i < 150; i++) {
+      go(1, {});
+      assert.ok(race.skier.s.first && stage.camera.position.distanceTo(race.skier.joints.head) < 0.6);
+    }
+  }
+});

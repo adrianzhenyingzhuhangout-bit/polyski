@@ -21,7 +21,7 @@ Then go to http://localhost:8080.
 | Down | Lean back and dig both poles into the snow ahead, which slows you to a stop. Weaker on ice | Tip back |
 | R | Back to the last checkpoint at a standstill, clock still running. You wait there until you press an arrow. Press R again before moving to start over | |
 | T | Restart | |
-| C | First or third person | |
+| C | First or third person. In first person the view leans, rolls and falls with the skier | |
 | Esc | Pause | |
 
 Every arrow leans the skier, on the snow and off it.
@@ -41,6 +41,8 @@ Levels carry the signs of a ski hill: green circle, blue square, single black di
 ## Editor
 
 A level is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it. "Test from here" starts at the selected piece with some speed. Levels save in the browser as you work. Share gives a code to send to others.
+
+Turns come with signs: a board at the start with the way round, the speed good skis can hold through it and its slope, and arrows along the outside. They stand clear of the run. "Turn signs" switches them off for one turn, and "On all turns" for the whole level.
 
 The buttons above the strip put things on the track:
 
@@ -66,6 +68,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/skier.js` | Skier model, poses and ragdoll |
 | `src/looks.js` | What the skier can wear |
 | `src/wardrobe.js` | The Skier screen's view |
+| `src/signs.js` | Signs beside turns |
 | `src/cones.js` | Cones that tumble when hit |
 | `src/blur.js` | Speed blur above 70 km/h |
 | `src/race.js` | One attempt: camera, effects, ghost, checkpoints |

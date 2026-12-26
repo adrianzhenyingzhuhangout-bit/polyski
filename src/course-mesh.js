@@ -3,6 +3,7 @@ import * as T from '../vendor/three.module.min.js';
 import { WALL_H, SLAB, rampTop } from './course.js';
 import { PAINT, SNOW } from './pieces.js';
 import { merge, paint, treeGeometry } from './scenery.js';
+import { signs } from './signs.js';
 
 const DEPTH = 0.65; // how deep the snow lies on the board
 
@@ -143,6 +144,8 @@ export function courseMesh(course, look, height) {
     const g = treeGeometry(look).rotateY(o.turn).scale(o.size, o.size * (0.92 + (i % 4) * 0.06), o.size).translate(o.p.x, o.p.y - 0.25, o.p.z);
     solid.push(g);
   });
+  const boards = signs(course, look, solid);
+  if (boards) group.add(boards);
   const flags = [];
   const arch = (s, main, trim, check) => {
     const m = new T.Matrix4().makeBasis(s.r, s.n, s.t.clone().negate()).setPosition(s.p);

@@ -2,6 +2,7 @@
 // and records the run so a best time can be raced as a ghost.
 import * as T from '../vendor/three.module.min.js';
 import { SkierSim, DT } from './physics.js';
+import { Course } from './course.js';
 import { Skier, Ragdoll, newJoints, JOINTS } from './skier.js';
 import { Trails, Spray, Powder } from './effects.js';
 import { Cones } from './cones.js';
@@ -13,6 +14,12 @@ const UP = new T.Vector3(0, 1, 0);
 const GHOST_EVERY = 8;
 
 const GHOST_SOLID = 20; // metres
+
+const EQ = new T.Quaternion(), ER = new T.Quaternion(), ER_AXIS = new T.Vector3(), EM = new T.Matrix4();
+function facing(look, up, out) {
+  const right = new T.Vector3().crossVectors(look, up).normalize();
+  return out.setFromRotationMatrix(EM.makeBasis(right, new T.Vector3().crossVectors(right, look), look.clone().negate()));
+}
 
 export class Race {
   constructor(stage, { bot = false, startPiece = null, ghost = null, tape = null, look = null, onEvent = () => {} } = {}) {
@@ -337,9 +344,9 @@ export class Race {
     const rag = this.ragdoll && sim.mode === 'wiped';
     this.focus.lerp(rag ? this.ragdoll.centre : this.p, rag ? k(14) : 1);
     const v = Math.min(1, sim.speed / 46);
-    const first = this.first && sim.mode === 'ski' && !this.isBot;
+    const first = this.first && !this.isBot; // falls included
     this.skier.setFirst(first);
-    if (first) return this.eyes(k, v);
+    if (first) return this.eyes(dt, k, v);
     // Leaning forward brings the camera in close behind the skier.
     this.zoom += ((rag ? 0 : Math.max(0, sim.leanF)) - this.zoom) * k(3.5);
     const near = 1 - this.zoom * 0.36;
@@ -364,19 +371,50 @@ export class Race {
     camera.updateProjectionMatrix();
   }
 
-  // First person: from the goggles, tilting as the skier leans.
-  eyes(k, v) {
+  // First person: from the goggles. The view leans with the skier, turns with the body in the air, and
+  // goes along for the ride in a fall.
+  eyes(dt, k, v) {
     const { sim, skier } = this;
     const { camera } = this.stage;
-    const dir = this.camDir.clone().multiplyScalar(0.7).addScaledVector(sim.fwd(new T.Vector3()), sim.grounded ? 0.3 : 0.7).normalize();
-    this.look = (this.look || new T.Vector3()).lerp(dir, this.wasFirst ? k(sim.wobble > 0.05 ? 5 : 14) : 1).normalize();
+    const { joints, s } = skier;
+    const down = sim.mode !== 'ski';
+    const look = new T.Vector3(), up = new T.Vector3();
+    if (down) {
+      // Out of the front of the body as it lies.
+      up.subVectors(joints.head, joints.pelvis).normalize();
+      look.crossVectors(up, joints.shR.clone().sub(joints.shL)).normalize();
+      if (look.lengthSq() < 0.5) look.copy(this.camDir);
+      // Face down there is nothing but snow to see, so look up along the way it is sliding.
+      const buried = Math.max(0, -look.y - 0.35);
+      look.addScaledVector(this.camDir, buried * 1.6);
+      look.y = Math.max(look.y, -0.45);
+      look.normalize();
+    } else {
+      look.copy(this.camDir).multiplyScalar(0.7).addScaledVector(sim.fwd(new T.Vector3()), 0.3).normalize();
+      up.copy(this.camUp);
+    }
+    const want = facing(look, up, EQ);
+    if (!down) {
+      want.slerp(this.q, s.air); // in the air the view is fixed to the body
+      // Side to side as the body leans, and down or up with leaning forward or back.
+      want.multiply(ER.setFromAxisAngle(ER_AXIS.set(0, 0, 1), -(s.roll * 0.85 + s.leanS * s.air * 0.12)));
+      want.multiply(ER.setFromAxisAngle(ER_AXIS.set(1, 0, 0), -0.2 - s.leanF * 0.13));
+    }
+    // Falls are smoothed so they stay watchable, and getting up eases back in.
+    this.steady = down ? 7 : Math.min(18, (this.steady ?? 18) + dt * 12);
+    this.eye = (this.eye || new T.Quaternion()).slerp(want, this.wasFirst ? k(Math.min(this.steady, sim.wobble > 0.05 && sim.grounded ? 6 : 18)) : 1).normalize();
     this.wasFirst = true;
-    const up = this.camUp.clone().applyAxisAngle(this.look, skier.s.roll * 0.45);
-    camera.position.copy(skier.joints.head).addScaledVector(this.look, -0.12).addScaledVector(up, 0.12);
-    camera.up.copy(up);
-    camera.lookAt(new T.Vector3().copy(camera.position).add(this.look).addScaledVector(up, -0.2));
+    camera.quaternion.copy(this.eye);
+    camera.position.copy(joints.head).add(look.set(0, 0.12, down ? 0 : 0.12).applyQuaternion(this.eye));
+    if (down) this.aboveSnow(camera.position, 0.3);
     this.lens(80 + v * v * 22, k);
     this.stage.focus.copy(this.focus);
+  }
+
+  aboveSnow(p, room) {
+    const hit = (this.eyeHit ??= Course.hit());
+    if (this.stage.course.query(p, hit, 0.1, -1, 2) && hit.h < room) p.addScaledVector(hit.n, room - hit.h);
+    p.y = Math.max(p.y, this.stage.mountain.height(p.x, p.z) + room);
   }
 
   // How the camera is travelling, for the speed blur.

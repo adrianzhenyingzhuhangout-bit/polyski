@@ -6,6 +6,7 @@ import { cleanTrack, decodeTrack, encodeTrack, makePiece, PIECES, trackKey, GRAD
 import { SkierSim } from '../src/physics.js';
 import { Skier } from '../src/skier.js';
 import { cleanLook, randomLook } from '../src/looks.js';
+import { turnSigns } from '../src/signs.js';
 import { Bot } from '../src/bot.js';
 
 for (const track of TRACKS) {
@@ -184,4 +185,16 @@ test('a skier look is always complete and safe', () => {
   const look = cleanLook({ jacket: 'red; x', hat: '#ABCDEF', head: 'constructor', number: '123', scarfOn: 'yes' });
   assert.deepEqual([look.jacket, look.hat, look.head, look.number, look.scarfOn], ['#e5332a', '#abcdef', 'helmet', '', false]);
   for (let i = 0; i < 40; i++) { const r = randomLook(); assert.deepEqual(cleanLook(r), r); new Skier({ look: r }); }
+});
+
+test('turns have signs with way, speed and slope unless switched off, which does not touch records', () => {
+  const turn = (o) => makePiece('turn', { angle: 90, radius: 40, bank: 20, steep: 14, ...o });
+  const track = cleanTrack({ pieces: [turn({ dir: -1 }), makePiece('straight'), turn({ dir: 1, ice: true }), turn({ signs: false })] });
+  assert.ok(!('signs' in track.pieces[0]) && track.pieces[3].signs === false);
+  const [a, b, ...rest] = turnSigns(buildCourse(track));
+  assert.equal(rest.length, 0);
+  assert.deepEqual([a.dir, a.angle, a.steep, b.dir], [-1, 90, 14, 1]);
+  assert.ok(a.kmh % 5 === 0 && a.kmh > 80 && a.kmh < 140 && b.kmh < a.kmh - 20, `${a.kmh} ${b.kmh}`);
+  assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
+  assert.equal(trackKey(track), trackKey({ ...track, pieces: track.pieces.map(({ signs, ...p }) => p) }));
 });

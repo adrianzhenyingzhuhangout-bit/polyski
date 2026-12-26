@@ -65,6 +65,15 @@ export function skiQuat(f, n, out) {
   return out.setFromRotationMatrix(new Matrix4().makeBasis(r, n, b));
 }
 
+// The most speed a bend can be carved at from here on, going by how tight, banked and icy it is.
+export function cornerSpeed(samples, i) {
+  const a = samples[i], b = samples[i + 8];
+  if (!b || a.run !== b.run || a.guide || b.guide) return Infinity;
+  const turn = Math.abs(Math.atan2(a.t.x * b.t.z - a.t.z * b.t.x, a.t.x * b.t.x + a.t.z * b.t.z)) / 8;
+  if (turn < 0.004) return Infinity;
+  return Math.sqrt((TUNE.grip * (a.ice ? TUNE.iceGrip : 1) * 0.78 + Math.abs(a.r.y) * 16) / turn);
+}
+
 export class SkierSim {
   constructor(course, ground = null) {
     this.course = course;

@@ -1,7 +1,7 @@
 // Plays through the same four arrow keys as a person. Used for the menu backdrop,
 // and by the tests to prove every built-in run can be finished.
 import { Vector3 } from '../vendor/three.module.min.js';
-import { TUNE } from './physics.js';
+import { TUNE, cornerSpeed } from './physics.js';
 
 const ROWS = 27; // m/s through cones and rocks
 const ICY = 23; // and when they stand on ice
@@ -37,15 +37,7 @@ export class Bot {
     const v = this.sim.speed;
     let limit = 60;
     for (let j = i; j < Math.min(samples.length - 9, i + 14 + v * 1.7); j += 3) {
-      const a = samples[j];
-      const b = samples[j + 8];
-      if (a.run !== b.run || a.guide || b.guide) continue;
-      A.copy(a.t).setY(0).normalize();
-      B.copy(b.t).setY(0).normalize();
-      const k = A.angleTo(B) / 8;
-      if (k < 0.004) continue;
-      const grip = TUNE.grip * (a.ice ? TUNE.iceGrip : 1) * 0.78 + Math.abs(a.r.y) * 16;
-      const here = Math.sqrt(grip / k);
+      const here = cornerSpeed(samples, j);
       limit = Math.min(limit, Math.sqrt(here * here + 2 * 6 * Math.max(0, j - i - 4)));
     }
     const row = this.sim.course.lanes.find((o) => o.i > i);
