@@ -330,7 +330,7 @@ export function decodeTrack(code) {
 
 // Raise this when handling or piece shapes change enough that old times and ghosts are not comparable,
 // or when a recorded run would no longer play back the same way.
-const RULES = 6;
+const RULES = 7;
 
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {

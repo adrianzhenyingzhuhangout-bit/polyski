@@ -16,9 +16,9 @@ Then go to http://localhost:8080.
 
 | Key | On snow | In the air |
 | --- | --- | --- |
-| Left, right | Tap to carve. After 0.5 s of holding, the skis swing sideways and brake, harder the longer you hold | Roll. Hold for a side flip |
-| Up | Walk below 15 km/h, with extra push, even uphill. Push off below about 40 km/h, tuck above it | Tip forward. Hold for a front flip |
-| Down | Lean back and dig both poles into the snow ahead, which slows you to a stop. Weaker on ice | Tip back. Hold for a back flip |
+| Left, right | Tap to carve. After 0.5 s of holding, the skis swing sideways and brake, harder the longer you hold | Roll |
+| Up | Walk below 15 km/h, with extra push, even uphill. Push off below about 40 km/h, tuck above it | Tip forward |
+| Down | Lean back and dig both poles into the snow ahead, which slows you to a stop. Weaker on ice | Tip back |
 | R | Back to the last checkpoint at a standstill, clock still running. You wait there until you press an arrow. Press R again before moving to start over | |
 | T | Restart | |
 | C | First or third person | |
@@ -26,7 +26,7 @@ Then go to http://localhost:8080.
 
 Every arrow leans the skier, on the snow and off it.
 
-Air control builds up over the first third of a second, so small hops stay calm. Let go of the arrows and the spin dies down.
+In the air the arrows are for lining up the landing: holding one for a second turns you about 60 degrees. Let go and the spin dies down. A full flip takes a very long fall.
 
 On landing it is the height you fall that hurts, not how fast you are going forward. Hard landings, walls, rocks and trees knock you down, which costs speed and a second or two. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running and the body keeps sliding: it still hits whatever is in its way, and passes checkpoints and the finish if it gets that far. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
 

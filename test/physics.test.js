@@ -80,7 +80,7 @@ test('every arrow leans the skier, on the ground and in the air', () => {
   }
 });
 
-test('air control can flip or roll you, stops when let go, and does nothing in a tiny hop', () => {
+test('air control tips and rolls you well over in a long jump, slows when let go, and does nothing in a tiny hop', () => {
   const turned = (time, keys, after = 0) => {
     const sim = skier(flat(), 20);
     sim.p.y += 60;
@@ -88,11 +88,13 @@ test('air control can flip or roll you, stops when let go, and does nothing in a
     for (let t = 0; t < time + after; t += DT) { sim.step(t < time ? keys : {}); if (!sim.grounded) angle += sim.w.length() * DT * DEG; }
     return { angle, spin: sim.w.length() };
   };
-  assert.ok(turned(1.6, { up: true }).angle > 270 && turned(1.6, { down: true }).angle > 270);
-  assert.ok(turned(1.6, { right: true }).angle > 270);
+  for (const key of ['up', 'down', 'right']) {
+    const { angle } = turned(1.5, { [key]: true });
+    assert.ok(angle > 75 && angle < 145, `${key} ${angle}`);
+  }
   assert.ok(turned(1.6, {}).angle < 40);
   assert.ok(turned(0.25, { right: true }).angle < 25, `${turned(0.25, { right: true }).angle}`);
-  assert.ok(turned(1, { right: true }, 1).spin < turned(1, { right: true }).spin * 0.2);
+  assert.ok(turned(1, { right: true }, 1).spin < turned(1, { right: true }).spin * 0.35);
 });
 
 const drop = (height, tilt = 0) => {

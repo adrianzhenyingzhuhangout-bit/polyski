@@ -40,14 +40,14 @@ export const TUNE = {
   friction: 0.28,
   climb: 1.3, // extra speed lost going uphill, as a share of gravity
   coneCost: 0.1, // share of speed lost for each cone knocked over
-  // Air: strong enough to flip on a big jump
-  airPitch: 11, // rad/s^2
-  airRoll: 13,
-  airYaw: 1.4,
-  airReady: 0.3, // seconds off the ground before all of that is there, so small hops do not tip you over
-  airDamp: 1.7,
-  rampRoll: 2.6, // a tilted lip throws you into a roll this many times as fast as it turned you
-  airStill: 2.6, // with nothing held
+  // Air: enough to line up a landing, and to flip only on the biggest jumps
+  airPitch: 4.4, // rad/s^2
+  airRoll: 4.9,
+  airYaw: 0.87,
+  airReady: 0.1, // seconds off the ground before all of that is there, so small hops do not tip you over
+  airDamp: 1.9,
+  rampRoll: 1.5, // a tilted lip throws you into a roll this many times as fast as it turned you
+  airStill: 2.2, // with nothing held
   airFollow: 1.5, // body slowly follows the flight path
   // Crashes
   speedHurt: 0.12, // share of forward speed into the snow that counts when landing. What hurts is the drop
