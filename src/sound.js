@@ -1,4 +1,7 @@
 // All sound is made here from noise and simple tones, so there is nothing to download.
+const WIND = 0.4;
+const LEVEL = 26;
+
 export class Sound {
   constructor() { this.on = true; this.ctx = null; }
 
@@ -24,7 +27,7 @@ export class Sound {
         const g = ctx.createGain();
         g.gain.value = 0;
         src.connect(f).connect(g).connect(this.out);
-        src.start();
+        src.start(0, Math.random() * 2);
         return { f, g };
       };
       this.wind = layer('bandpass', 400, 0.7);
@@ -44,13 +47,17 @@ export class Sound {
     const live = sim && sim.mode !== 'wiped';
     const v = live ? Math.min(1, sim.speed / 46) : 0;
     const set = (p, x) => p.setTargetAtTime(x, t, 0.06);
-    // The snow goes quiet the moment the skis leave it. The wind never does, and is a touch louder up there.
+    // The snow goes quiet the moment the skis leave it.
     const down = live && sim.grounded ? 1 : 0;
     const fade = (p, x) => p.setTargetAtTime(x, t, down ? 0.05 : 0.02);
-    const gust = 1 + 0.16 * Math.sin(t * 1.7) + 0.1 * Math.sin(t * 4.3 + 1);
-    set(this.wind.g.gain, (0.05 * Math.min(1, v * 5) + v * v * 0.75) * gust * (down ? 1 : 1.35));
-    set(this.wind.f.frequency, (260 + v * 700) * (0.9 + gust * 0.1));
-    fade(this.glide.g.gain, down * Math.min(0.16, v * 0.3));
+    const snow = Math.min(0.6, v * 0.3 + v * v * 0.5);
+    fade(this.glide.g.gain, down * snow);
+    // The wind is 40% as loud as skis on snow at the same speed, and carries on just the same in the air.
+    // LEVEL makes up for the two filters letting through different amounts of noise.
+    const gust = 1 + 0.12 * Math.sin(t * 1.7) + 0.08 * Math.sin(t * 4.3 + 1);
+    const pitch = 260 + v * 700;
+    set(this.wind.f.frequency, pitch);
+    set(this.wind.g.gain, (WIND * LEVEL * snow * gust) / Math.sqrt(pitch));
     const bite = Math.min(1, Math.abs(Math.sin(sim?.slip || 0)) * 1.5) * Math.min(1, v * 2.2);
     fade(this.edge.g.gain, down * (bite * 0.42 + (sim?.mode === 'tumble' ? 0.25 : 0)));
     set(this.edge.f.frequency, sim?.hit.ice ? 4300 : 1700 + bite * 900);
