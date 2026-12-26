@@ -217,11 +217,22 @@ export class SkierSim {
       this.v.addScaledVector(vt, -Math.min(TUNE.gravity * TUNE.climb * rise * dt, speed) / speed);
     }
 
-    // The run-out past the finish line is short, so help the skier stop in it.
-    if (this.finished && speed > 1) this.v.addScaledVector(vt, -Math.min(8 * dt, speed) / speed);
+    if (this.finished) this.pullUp(f, n, speed, dt);
 
     skiQuat(f, n, Q);
     this.q.copy(Q);
+  }
+
+  // Past the line: ski straight, drift to the middle, and stop before the run-out ends.
+  pullUp(f, n, speed, dt) {
+    if (speed < 0.8) { this.v.set(0, 0, 0); return; }
+    const { t, r, x } = this.hit;
+    const to = E.copy(t).addScaledVector(r, -clamp(x * 0.03, -0.15, 0.15)).normalize();
+    const turn = (v, len) => D.crossVectors(v, to).dot(n) / len;
+    this.v.applyAxisAngle(n, clamp(turn(this.v, speed) * 4, -2, 2) * dt);
+    f.applyAxisAngle(n, clamp(turn(f, 1) * 4, -2, 2) * dt);
+    const room = Math.max(4, this.course.samples.length - 14 - this.sample);
+    this.v.multiplyScalar(Math.max(0, 1 - (Math.max(5, (speed * speed) / (2 * room)) * dt) / speed));
   }
 
   fly(dt) {
@@ -264,6 +275,7 @@ export class SkierSim {
 
   // Hitting something. Bigger impacts move up from a stumble, to a fall, to the end of the run.
   crash(impact, cause) {
+    if (this.finished) return; // the run is already won
     if (this.mode === 'tumble' || this.mode === 'wiped') {
       if (impact > TUNE.wipeImpact) this.wipe(cause, impact);
       return;
@@ -277,6 +289,7 @@ export class SkierSim {
   }
 
   wipe(cause, impact) {
+    if (this.finished && cause !== 'off') return;
     this.mode = 'wiped';
     this.events.push({ type: 'wipe', cause, impact, v: this.v.clone() });
   }

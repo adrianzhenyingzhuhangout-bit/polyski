@@ -1,5 +1,5 @@
-// Built-in runs, graded like real pistes. Medal times are measured with the bot
-// in test/tracks.test.js, which also proves each run can be finished.
+// Built-in runs, graded like real pistes. test/tracks.test.js has the bot ski each one
+// to prove it can be finished.
 import { makePiece as m } from './pieces.js';
 
 const L = -1;
@@ -12,7 +12,7 @@ const wide = { width: 16, walls: true };
 
 export const TRACKS = [
   {
-    id: 'first-snow', par: 26.03, name: 'First Snow', theme: 'day', grade: 'green',
+    id: 'first-snow', name: 'First Snow', theme: 'day', grade: 'green',
     pieces: [
       straight(50, 18, wide), turn(R, 45, 70, 15, 16, wide), turn(L, 80, 64, 14, 20, wide), straight(40, 18, wide),
       check(16, wide), turn(R, 90, 60, 14, 22, wide), m('slalom', { count: 4, spacing: 24, steep: 15, ...wide }), m('bumps', { count: 2, height: 0.6, steep: 14, ...wide }),
@@ -21,7 +21,7 @@ export const TRACKS = [
     ],
   },
   {
-    id: 'switchback', par: 33.71, name: 'Switchback', theme: 'day', grade: 'blue',
+    id: 'switchback', name: 'Switchback', theme: 'day', grade: 'blue',
     pieces: [
       straight(56, 24), turn(L, 60, 50, 16, 24), turn(R, 150, 40, 13, 32), straight(50, 24),
       turn(L, 165, 38, 12, 34), check(18), m('rocks', { count: 3, spacing: 34, steep: 18, width: 16 }), straight(30, 24), jump(2, 20, 7, 26), straight(40, 24),
@@ -30,7 +30,7 @@ export const TRACKS = [
     ],
   },
   {
-    id: 'big-air', par: 36.24, name: 'Big Air', theme: 'sunset', grade: 'red',
+    id: 'big-air', name: 'Big Air', theme: 'sunset', grade: 'red',
     pieces: [
       straight(60, 26), jump(6, 26, 10, 28, { width: 16 }), straight(40, 26), turn(R, 70, 58, 15, 28), straight(40, 26),
       jump(8, 36, 15, 32, { width: 18 }), straight(50, 32, { width: 16 }), straight(30, 16), check(14, { width: 14 }), turn(L, 110, 52, 14, 32), straight(44, 28),
@@ -40,7 +40,7 @@ export const TRACKS = [
     ],
   },
   {
-    id: 'blue-ice', par: 40.05, name: 'Blue Ice', theme: 'night', grade: 'red',
+    id: 'blue-ice', name: 'Blue Ice', theme: 'night', grade: 'red',
     pieces: [
       straight(44, 22), m('slalom', { count: 7, spacing: 20, steep: 15, width: 16 }), turn(L, 90, 56, 13, 32),
       straight(50, 18, { ice: true, walls: true }), turn(R, 60, 76, 11, 42, { ice: true, width: 16 }), check(14),
@@ -50,7 +50,7 @@ export const TRACKS = [
     ],
   },
   {
-    id: 'over-the-top', par: 42.92, name: 'Over the Top', theme: 'day', grade: 'black',
+    id: 'over-the-top', name: 'Over the Top', theme: 'day', grade: 'black',
     pieces: [
       straight(70, 30), m('loop', { dir: R, radius: 9, steep: 14 }), turn(L, 80, 54, 16, 32, { width: 10 }), m('rocks', { count: 3, spacing: 32, steep: 20, width: 14 }), straight(40, 28, { width: 12 }),
       jump(4, 32, 14, 32), straight(50, 32), check(16, { width: 10 }), turn(R, 190, 40, 12, 40, { width: 10 }), straight(80, 34, { width: 10 }),

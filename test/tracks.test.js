@@ -22,9 +22,32 @@ for (const track of TRACKS) {
     assert.ok(sim.finished, `stopped at sample ${bot.at} of ${course.samples.length}`);
     assert.deepEqual(falls, []);
     t.diagnostic(`${track.id}: ${sim.time.toFixed(2)} s`);
-    assert.ok(Math.abs(sim.time - track.par) < 0.05, `par should be ${sim.time.toFixed(2)}`);
   });
 }
+
+test('after the finish line the skier goes straight and stops, whatever the speed or angle', () => {
+  const course = buildCourse(TRACKS[0]);
+  const line = course.finish.s;
+  for (const speed of [6, 25, 40, 52]) {
+    for (const angle of [-0.25, 0, 0.25]) {
+      const sim = new SkierSim(course);
+      const f = line.t.clone().applyAxisAngle(line.n, angle);
+      sim.startRun(course.gates.length - 1);
+      sim.reset({ p: line.p.clone().addScaledVector(line.t, -3).addScaledVector(line.r, angle * 12), f, n: line.n.clone() }, speed);
+      const what = `${speed} m/s at ${angle}`;
+      let turned = 0;
+      for (let i = 0; i < 120 * 14; i++) {
+        sim.step({});
+        if (sim.finished) turned = Math.max(turned, Math.abs(sim.slip));
+        for (const e of sim.events) assert.ok(!/crash|wipe/.test(e.type), `${what}: ${e.type}`);
+        sim.events.length = 0;
+      }
+      assert.ok(sim.finished && sim.speed < 0.1, `${what}: still at ${sim.speed}`);
+      assert.ok(turned < 0.35, `${what}: swung ${turned}`);
+      assert.ok(sim.sample < course.samples.length - 4, `${what}: ran out of room`);
+    }
+  }
+});
 
 test('share codes survive a round trip', () => {
   for (const track of TRACKS) {

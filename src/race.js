@@ -65,7 +65,6 @@ export class Race {
     this.held = false; // waiting at a checkpoint, with the clock running
     this.cones.reset();
     this.saved = null;
-    this.stopDir = null;
     this.frames = [];
     this.steps = 0;
     this.acc = 0;
@@ -143,7 +142,7 @@ export class Race {
   tick(keys) {
     const { sim } = this;
     this.prevQ.copy(sim.q);
-    sim.step(this.bot ? this.bot.think() : sim.finished ? this.hockeyStop() : keys);
+    sim.step(sim.finished ? COAST : this.bot ? this.bot.think() : keys);
     this.steps++;
     this.cones.step(sim.mode === 'wiped' ? null : sim);
     if (this.ragdoll) {
@@ -157,13 +156,6 @@ export class Race {
     if (!this.practice && !sim.finished && sim.mode !== 'wiped' && this.steps % GHOST_EVERY === 0) this.record();
     for (const e of sim.events) this.handle(e);
     sim.events.length = 0;
-  }
-
-  // Past the line the skier swings the skis round and stops.
-  hockeyStop() {
-    const { sim } = this;
-    this.stopDir ??= sim.hit.x < 0 ? 'right' : 'left';
-    return sim.speed > 1.2 ? { [this.stopDir]: true } : COAST;
   }
 
   ragTether() { return (this.tether ??= new T.Vector3()); }

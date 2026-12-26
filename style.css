@@ -100,8 +100,6 @@ body.ended #hud-buttons, body.ended #touch { display: none; }
 #card-big:empty, #card-text:empty { display: none; }
 #card-text { margin: 4px 0 14px; color: var(--soft); white-space: pre-line; }
 #card .row { justify-content: center; margin-top: 12px; }
-.medal { display: inline-block; width: 16px; height: 16px; margin-right: 7px; border-radius: 50%; vertical-align: -2px; background: var(--m); }
-.gold { --m: #f2b200; } .silver { --m: #a9b7c6; } .bronze { --m: #c07a3e; }
 
 /* Editor */
 #editor header { position: fixed; inset: 0 0 auto; display: flex; gap: 6px; padding: 8px 12px; background: rgb(255 255 255 / .97); overflow-x: auto; }

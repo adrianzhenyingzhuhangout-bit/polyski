@@ -30,8 +30,6 @@ const clock = (t) => {
   return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
 };
 const gap = (d) => (d < 0 ? '-' : '+') + Math.abs(d).toFixed(3);
-const MEDALS = [['gold', 1], ['silver', 1.08], ['bronze', 1.25]];
-const medal = (track, time) => (track.par ? MEDALS.find(([, k]) => time <= track.par * k)?.[0] : null);
 const clearKeys = () => { for (const k in keys) keys[k] = false; };
 
 function setEnded(on) {
@@ -89,8 +87,6 @@ function list() {
     const time = document.createElement('small');
     const best = bestFor(trackKey(t));
     if (best) {
-      const m = medal(t, best.time);
-      if (m) time.append(Object.assign(document.createElement('i'), { className: 'medal ' + m, title: m }));
       time.append(clock(best.time));
     }
     b.append(dot, name, time);
@@ -114,7 +110,6 @@ function preview() {
   const line = (k, v) => { const b = document.createElement('b'); b.textContent = v; info.append(k + ' ', b, document.createElement('br')); };
   line('Length', `${course.finish.i - 8} m`);
   line('Drop', `${Math.round(course.samples[8].p.y - course.finish.s.p.y)} m`);
-  if (selected.par) line('Gold time', clock(selected.par));
   $('run-info').innerHTML = runOutline(course);
   $('run-info').append(info);
 }
@@ -220,14 +215,11 @@ function finish(e) {
   else if (best && old) lines.push(`New best, ${gap(e.time - old.time)}`);
   else if (best) lines.push('First time on the board');
   else lines.push(`${gap(e.time - old.time)} to your best`);
-  const m = race.practice ? null : medal(track, e.time);
-  const next = !m ? 'bronze' : { bronze: 'silver', silver: 'gold' }[m];
-  if (track.par && next && !race.practice) lines.push(`${next[0].toUpperCase() + next.slice(1)} at ${clock(track.par * MEDALS.find(([n]) => n === next)[1])}`);
   const i = TRACKS.findIndex((t) => t.id === track.id);
   const buttons = [['Ski again', restart, true]];
   if (!testing && i >= 0 && TRACKS[i + 1]) buttons.push(['Next run', () => { selected = TRACKS[i + 1]; play(); }]);
   buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
-  card({ title: m ? `${m[0].toUpperCase() + m.slice(1)} medal` : 'Finished', medal: m, big: clock(e.time), text: lines.join('\n'), buttons });
+  card({ title: 'Finished', big: clock(e.time), text: lines.join('\n'), buttons });
   setEnded(true);
 }
 
@@ -262,9 +254,8 @@ function pause(on) {
   } else $('card').hidden = true;
 }
 
-function card({ title, big = '', text = '', buttons, low = false, medal: m = null }) {
+function card({ title, big = '', text = '', buttons, low = false }) {
   $('card-title').textContent = title;
-  if (m) $('card-title').prepend(Object.assign(document.createElement('i'), { className: 'medal ' + m }));
   $('card-big').textContent = big;
   $('card-text').textContent = text;
   $('card-actions').replaceChildren(...buttons.map(([label, fn, main]) => {

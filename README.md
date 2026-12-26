@@ -1,6 +1,6 @@
 # PolySki
 
-A low poly downhill ski time trial, in the spirit of PolyTrack. Five built-in runs, medals, a ghost of your best time, and a track editor with share codes.
+A low poly downhill ski time trial, in the spirit of PolyTrack. Five built-in runs, a ghost of your best time, and a track editor with share codes.
 
 ## Play
 
@@ -39,7 +39,7 @@ A run is a chain of pieces. New pieces snap onto the end of the selected one, an
 | `src/physics.js` | The skier simulation. All handling numbers are in `TUNE` at the top |
 | `src/course.js` | Turns pieces into a 3D ribbon and answers "what is under me" |
 | `src/pieces.js` | Piece types, their limits, and share codes |
-| `src/tracks.js` | Built-in runs and medal times |
+| `src/tracks.js` | Built-in runs |
 | `src/skier.js` | Skier model, poses and ragdoll |
 | `src/cones.js` | Cones that tumble when hit |
 | `src/blur.js` | Speed blur above 70 km/h |
@@ -51,6 +51,6 @@ A run is a chain of pieces. New pieces snap onto the end of the selected one, an
 npm test
 ```
 
-The tests check the handling, and have the bot finish every built-in run without falling. Changing the handling or a run changes the medal times: the failing test prints the new number for `par` in `src/tracks.js`.
+The tests check the handling, and have the bot finish every built-in run without falling.
 
 three.js 0.187.0 is included in `vendor/` (MIT).

@@ -1,5 +1,5 @@
 // Plays through the same four arrow keys as a person. Used for the menu backdrop,
-// for medal times, and by the tests to prove every built-in run can be finished.
+// and by the tests to prove every built-in run can be finished.
 import { Vector3 } from '../vendor/three.module.min.js';
 import { TUNE } from './physics.js';
 

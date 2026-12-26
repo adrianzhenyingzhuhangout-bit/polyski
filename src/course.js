@@ -107,7 +107,7 @@ function layout(track) {
   const end = { width: 14, walls: true };
   add(12, track.pieces.length, end, () => ({ pitch: slope(8) }));
   gates.push({ type: 'finish', at: here() });
-  add(60, track.pieces.length, end, (i) => ({ pitch: slope(i < 20 ? 4 : -6) }));
+  add(100, track.pieces.length, end, (i) => ({ pitch: slope(i < 25 ? 4 : 0) })); // room to stop
   return { runs, gates, cones, rocks, lanes };
 }
 
