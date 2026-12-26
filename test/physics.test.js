@@ -232,3 +232,20 @@ test('walks below 5 km/h with extra push, on the level and uphill, and stands st
   run(climb, 0.4, { up: true });
   assert.ok(climb.v.y > 0, 'gets up a ramp from a standstill');
 });
+
+test('leaning forward gains far more speed than standing, and leaning back loses it', () => {
+  const [up, stand, back] = [{ up: true }, {}, { down: true }].map((k) => run(skier(hill(), 20), 10, k).speed * 3.6);
+  assert.ok(up > stand + 45 && back < stand - 25, `${up} ${stand} ${back}`);
+});
+
+test('soft snow holds the skis down over a small crest, and a clean landing does not bounce', () => {
+  const course = flat();
+  const sim = skier(course, 10);
+  sim.p.y += 2.5;
+  sim.grounded = false;
+  sim.air = 0.3;
+  run(sim, 0.8);
+  const y = [];
+  for (let i = 0; i < 60; i++) { sim.step({}); y.push(sim.hit.h); }
+  assert.ok(sim.grounded && Math.max(...y) < 0.02, `${Math.max(...y)}`);
+});

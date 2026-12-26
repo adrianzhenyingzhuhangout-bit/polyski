@@ -44,11 +44,12 @@ export class Sound {
     const live = sim && sim.mode !== 'wiped';
     const v = live ? Math.min(1, sim.speed / 46) : 0;
     const set = (p, x) => p.setTargetAtTime(x, t, 0.06);
-    // Silent in the air: the rush of snow stops the moment the skis leave it.
+    // The snow goes quiet the moment the skis leave it. The wind never does, and is a touch louder up there.
     const down = live && sim.grounded ? 1 : 0;
     const fade = (p, x) => p.setTargetAtTime(x, t, down ? 0.05 : 0.02);
-    fade(this.wind.g.gain, down * v * v * 0.55);
-    set(this.wind.f.frequency, 300 + v * 900);
+    const gust = 1 + 0.16 * Math.sin(t * 1.7) + 0.1 * Math.sin(t * 4.3 + 1);
+    set(this.wind.g.gain, (0.05 * Math.min(1, v * 5) + v * v * 0.75) * gust * (down ? 1 : 1.35));
+    set(this.wind.f.frequency, (260 + v * 700) * (0.9 + gust * 0.1));
     fade(this.glide.g.gain, down * Math.min(0.16, v * 0.3));
     const bite = Math.min(1, Math.abs(Math.sin(sim?.slip || 0)) * 1.5) * Math.min(1, v * 2.2);
     fade(this.edge.g.gain, down * (bite * 0.42 + (sim?.mode === 'tumble' ? 0.25 : 0)));

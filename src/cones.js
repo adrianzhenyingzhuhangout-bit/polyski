@@ -122,21 +122,21 @@ export class Cones {
   touch(p, q, r) {
     const h = this.hit;
     const v = V.subVectors(p, q);
-    const push = (n, depth, drag) => {
+    const push = (n, depth, drag, soft = false) => {
       p.addScaledVector(n, depth);
       const into = v.dot(n);
       v.addScaledVector(n, -into).multiplyScalar(1 - drag);
       if (drag > 0.02 && v.length() < 0.008) v.set(0, 0, 0); // grips once it is nearly stopped
-      v.addScaledVector(n, Math.max(0, -into) * 0.3);
+      v.addScaledVector(n, Math.max(0, -into) * (soft ? 0.08 : 0.3));
       q.copy(p).sub(v);
     };
     if (this.course.query(p, h, 0.2, -1, 2)) {
-      if (h.h < r) push(h.n, r - h.h, h.ice ? 0.008 : 0.11);
+      if (h.h < r) push(h.n, r - h.h, h.ice ? 0.008 : 0.14, !h.ice);
       const edge = h.w / 2 - 0.3;
       if (h.wall && h.h < WALL_H && Math.abs(h.x) > edge) push(N.copy(h.r).multiplyScalar(-Math.sign(h.x)), Math.abs(h.x) - edge, 0.05);
     }
     const y = this.ground(p.x, p.z) + r;
-    if (p.y < y) push(UP, y - p.y, 0.09);
+    if (p.y < y) push(UP, y - p.y, 0.12, true);
   }
 
   place(i) {

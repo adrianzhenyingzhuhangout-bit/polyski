@@ -19,6 +19,44 @@ function ik(a, c, l, pole, out) {
   out.copy(a).addScaledVector(d, len / 2).addScaledVector(p, Math.sqrt(Math.max(0, l * l - (len * len) / 4)));
 }
 
+// Shortest distance between two line segments.
+function apart(a, b, c, d) {
+  const u = V().subVectors(b, a), v = V().subVectors(d, c), w = V().subVectors(a, c);
+  const uu = u.lengthSq(), vv = v.lengthSq(), uv = u.dot(v), uw = u.dot(w), vw = v.dot(w);
+  const den = uu * vv - uv * uv;
+  let s = den > 1e-9 ? clamp((uv * vw - vv * uw) / den, 0, 1) : 0;
+  const t = clamp((uv * s + vw) / (vv || 1e-9), 0, 1);
+  s = clamp((uv * t - uw) / (uu || 1e-9), 0, 1);
+  return a.clone().addScaledVector(u, s).distanceTo(c.clone().addScaledVector(v, t));
+}
+
+// Swings a pole outwards by just enough to miss the torso and both legs.
+const POLE = 1.0;
+const GRIP = 0.12;
+function clearPole(j, side, k, back, right) {
+  const hand = j['ha' + side];
+  const body = [[j.pelvis, j.chest, 0.27], [j.chest, j.head, 0.25], ...['L', 'R'].flatMap((s) => [[j['hip' + s], j['kn' + s], 0.145], [j['kn' + s], j['fo' + s], 0.115]])];
+  const room = (dir) => {
+    const a = hand.clone().addScaledVector(dir, -GRIP), b = hand.clone().addScaledVector(dir, POLE);
+    return Math.min(...body.map(([c, d, r]) => apart(a, b, c, d) - r));
+  };
+  const out = V(k, 0, 0).addScaledVector(right, k).normalize();
+  const swung = (t) => back.clone().multiplyScalar(Math.cos(t)).addScaledVector(out, Math.sin(t)).normalize();
+  // A hand held against the body has to come away from it first.
+  const near = () => body.map(([c, d, r]) => apart(hand, hand, c, d) - r);
+  for (let i = 0; i < 8 && Math.min(...near()) < 0.01; i++) hand.addScaledVector(out, 0.05).z -= 0.03;
+  let best = 0, most = -Infinity;
+  for (let t = 0; t <= 1.75; t += 0.07) {
+    const r = room(swung(t));
+    if (r > most) { most = r; best = t; }
+    if (r < 0) continue;
+    let lo = Math.max(0, t - 0.07), hi = t;
+    for (let i = 0; i < 5; i++) { const m = (lo + hi) / 2; if (room(swung(m)) < 0) lo = m; else hi = m; }
+    return swung(hi);
+  }
+  return swung(best);
+}
+
 export class Skier {
   constructor({ jacket = 0xe5332a, pants = 0x1b2f4b, helmet = 0xffc21a, skis = 0x1d6fd1, ghost = false } = {}) {
     this.group = new T.Group();
@@ -52,8 +90,8 @@ export class Skier {
     }
     this.joints = newJoints();
     this.target = newJoints();
-    this.poleDir = V(0, -0.5, 0.86);
-    this.s = { crouch: 0.35, leanF: 0, leanS: 0, slip: 0, roll: 0, air: 0, push: 0, phase: 0, speed: 0, walk: 0, step: 0, stride: 0 };
+    this.poleDir = { L: V(0, -0.5, 0.86), R: V(0, -0.5, 0.86) };
+    this.s = { crouch: 0.35, leanF: 0, leanS: 0, slip: 0, roll: 0, air: 0, push: 0, phase: 0, speed: 0, walk: 0, step: 0, stride: 0, sink: 0 };
     this.unseen = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     this.body = [this.torso, this.bib, this.hips, this.helmet, this.lens].map((o) => [o, o.material]);
     for (const s of ['L', 'R']) this.body.push([this.parts[s].upper, this.parts[s].upper.material]);
@@ -83,6 +121,10 @@ export class Skier {
     const room = h.wall && !air && h.x * sim.leanS > 0 ? clamp((h.w / 2 - Math.abs(h.x) - 0.6) / 1.2, 0.15, 1) : 1;
     ease('roll', room * (air ? sim.leanS * 0.3 : sim.leanS * lerp(0.2, 0.62, clamp(sim.speed / 24, 0, 1)) + Math.sin(clamp(sim.slip, -1.4, 1.4)) * 0.32), 10);
     ease('push', sim.pushing, 8);
+    // Skis float higher with speed. Landings go in deep, and come back up slowly without a bounce.
+    const deep = air || sim.hit.ice || sim.mode !== 'ski' ? 0
+      : 0.025 + 0.055 * (1 - clamp(sim.speed / 8, 0, 1)) + 0.05 * Math.abs(Math.sin(sim.slip)) + sim.compress * 0.24;
+    ease('sink', deep, deep > s.sink ? 26 : air ? 14 : 4);
     // Walking speed is gone in a moment on a slope, so always finish the strides that were begun.
     s.stride = sim.walking ? 0.5 : air || sim.mode !== 'ski' ? 0 : Math.max(0, s.stride - dt);
     ease('walk', s.stride > 0 ? 1 : 0, s.stride > 0 ? 22 : 7);
@@ -137,15 +179,16 @@ export class Skier {
       const hand = j['ha' + side].copy(sh)
         .addScaledVector(right, k * (lerp(0.14, -0.1, tuck) + spread))
         .addScaledVector(face, lerp(0.36, 0.42, tuck) + swing * 0.12 - push * 0.1)
-        .add(V(0, lerp(-0.26, -0.02, tuck) + air * 0.2 - k * leanS * 0.2 + push * beat * 0.16, 0))
+        .add(V(0, lerp(-0.26, -0.02, tuck) + air * 0.2 - k * leanS * lerp(0.2, 0.05, tuck) + push * beat * 0.16, 0))
         .addScaledVector(face, -Math.cos(step) * k * 0.24 * walk); // arms swing against the legs
       if (s.first) hand.addScaledVector(face, 0.16).add(V(k * 0.1, 0.12, 0));
       const d = V().subVectors(hand, sh);
       if (d.length() > ARM * 1.9) hand.copy(sh).addScaledVector(d.normalize(), ARM * 1.9);
       ik(sh, hand, ARM, V(k * 0.7, -0.8, 0.5), j['el' + side]);
     }
+    const back = V(0, lerp(-0.45, -0.12, Math.max(0, leanF)) - push * 0.4 * (1 - beat), 1).normalize();
+    for (const [side, k] of [['L', -1], ['R', 1]]) this.poleDir[side].copy(clearPole(j, side, k, back, right)).applyQuaternion(q);
     for (const n of JOINTS) this.joints[n].copy(j[n]).applyQuaternion(q).add(p);
-    this.poleDir.set(0, lerp(-0.45, -0.12, Math.max(0, leanF)) - push * 0.4 * (1 - beat), 1).normalize().applyQuaternion(q);
     this.face = face.applyQuaternion(q);
     this.skiUp = V(Math.sin(phi * 0.75), Math.cos(phi * 0.75), 0).applyQuaternion(q);
     this.draw(false);
@@ -198,8 +241,8 @@ export class Skier {
         const shin = V().subVectors(j['kn' + s], j['fo' + s]).normalize();
         basis(p.boot, right, shin);
       } else p.boot.quaternion.copy(p.ski.quaternion);
-      const pd = limp ? V().subVectors(j['ha' + s], j['el' + s]).normalize() : this.poleDir;
-      place(p.pole, j['ha' + s].clone().addScaledVector(pd, limp ? 0.6 : 1.0), j['ha' + s].clone().addScaledVector(pd, -0.12));
+      const pd = limp ? V().subVectors(j['ha' + s], j['el' + s]).normalize() : this.poleDir[s];
+      place(p.pole, j['ha' + s].clone().addScaledVector(pd, limp ? 0.6 : POLE), j['ha' + s].clone().addScaledVector(pd, -GRIP));
     }
   }
 }
@@ -288,17 +331,18 @@ export class Ragdoll {
   touch(o) {
     const h = this.hit;
     const v = V().subVectors(o.p, o.q);
-    const land = (normal, depth, drag) => {
+    const land = (normal, depth, drag, soft = false) => {
       const into = -v.dot(normal);
       this.impact = Math.max(this.impact, into * 120);
       o.p.addScaledVector(normal, depth);
       v.subVectors(o.p, o.q);
       const vn = v.dot(normal);
       const slide = v.clone().addScaledVector(normal, -vn);
-      o.q.copy(o.p).addScaledVector(slide, -(1 - drag)).addScaledVector(normal, -Math.min(vn, 0.012));
+      o.q.copy(o.p).addScaledVector(slide, -(1 - drag)).addScaledVector(normal, -Math.min(vn, soft ? 0.002 : 0.012));
     };
     if (this.course.query(o.p, h, 0.1, -1, 2)) {
-      if (h.h < o.r) land(h.n, o.r - h.h, 0.022);
+      const r = h.ice ? o.r : o.r * 0.55; // the body presses into the snow
+      if (h.h < r) land(h.n, r - h.h, h.ice ? 0.012 : 0.035, !h.ice);
       const edge = h.w / 2 - 0.35;
       if (h.wall && h.h < WALL_H && Math.abs(h.x) > edge) {
         const side = Math.sign(h.x);
@@ -306,7 +350,7 @@ export class Ragdoll {
       }
     }
     const y = this.ground(o.p.x, o.p.z) + o.r;
-    if (o.p.y < y) land(UP, y - o.p.y, 0.05);
+    if (o.p.y < y) land(UP, y - o.p.y, 0.07, true);
   }
 
   copyTo(joints) { for (const n of JOINTS) joints[n].copy(this.pt[n].p); }

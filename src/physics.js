@@ -31,11 +31,14 @@ export const TUNE = {
   walkSpeed: 5 / 3.6, // below this the skier walks
   walkPush: 13, // on top of the push, so a standing start or a stall on a climb is quick to leave
   drag: 0.0037,
-  tuckDrag: 0.0022,
-  backDrag: 0.006,
+  tuckDrag: 0.0013, // leaning right forward
+  backDrag: 0.0085,
+  roughCost: 0.6, // share lost in the worst landing that can still be skied away from
+  softCost: 0.05, // and in a clean but heavy one, sinking into the snow
+  cling: 14, // m/s^2: soft snow holds the skis down over small crests
   friction: 0.28,
   climb: 1.3, // extra speed lost going uphill, as a share of gravity
-  coneCost: 0.035, // share of speed lost for each cone knocked over
+  coneCost: 0.1, // share of speed lost for each cone knocked over
   // Air: weak on purpose
   airPitch: 1.1, // rad/s^2
   airRoll: 0.8,
@@ -148,7 +151,7 @@ export class SkierSim {
     const lean = (input.up ? 1 : 0) - (input.down ? 1 : 0);
     this.leanF += (lean - this.leanF) * Math.min(1, 7 * dt);
     this.leanS += (dir - this.leanS) * Math.min(1, 8 * dt);
-    this.compress = Math.max(0, this.compress - this.compress * 5 * dt);
+    this.compress = Math.max(0, this.compress - this.compress * 3.2 * dt);
     this.wobble = Math.max(0, this.wobble - dt * 1.1);
   }
 
@@ -316,7 +319,8 @@ export class SkierSim {
     if (force > TUNE.wipeImpact) return this.wipe('landing', force);
     if (force > TUNE.crashImpact || tilt > TUNE.crashTilt || across > 65 * RAD) return this.crash(Math.max(force, 7), 'landing');
     const rough = clamp(smoothstep(9 * RAD, TUNE.crashTilt, tilt) + smoothstep(13, TUNE.crashImpact, impact) * 0.6, 0, 1);
-    this.v.multiplyScalar(1 - 0.3 * rough);
+    const soft = this.hit.ice ? 0 : TUNE.softCost * clamp(impact / TUNE.crashImpact, 0, 1);
+    this.v.multiplyScalar(1 - TUNE.roughCost * rough - soft);
     this.wobble = rough * 1.1;
     this.compress = clamp(impact / 13, 0.15, 1);
     this.events.push({ type: 'land', impact, rough, air: this.air });
@@ -329,8 +333,10 @@ export class SkierSim {
     let contact = false;
     if (on) {
       this.sample = hit.i;
-      const vn = this.v.dot(hit.n);
-      if (hit.h <= 0.02 && vn < 2) {
+      let vn = this.v.dot(hit.n);
+      const held = hit.h > 0 && hit.h < 0.1 && this.air === 0 && this.mode === 'ski' && !hit.ice && !hit.guide && vn < TUNE.cling * dt;
+      if (held && vn > 0) { this.v.addScaledVector(hit.n, -vn); vn = 0; }
+      if (held || (hit.h <= 0.02 && vn < 2)) {
         // Clipping the edge of a landing from below
         if (hit.h < -0.55 && this.air > 0.2) {
           const speed = this.speed;

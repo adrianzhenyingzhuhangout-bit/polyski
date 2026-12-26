@@ -35,7 +35,7 @@ export const TRACKS = [
       straight(60, 26), jump(6, 26, 10, 28, { width: 16 }), straight(40, 26), turn(R, 70, 58, 15, 28), straight(40, 26),
       jump(8, 36, 15, 32, { width: 18 }), straight(50, 32, { width: 16 }), straight(30, 16), check(14, { width: 14 }), turn(L, 110, 52, 14, 32), straight(44, 28),
       m('bumps', { count: 3, height: 0.8, steep: 20, width: 14 }), jump(-10, 30, 17, 36, { width: 18 }), straight(50, 32),
-      turn(L, 60, 60, 14, 26), check(18), m('slalom', { count: 5, spacing: 22, steep: 18, width: 16 }), straight(50, 28, { width: 14 }), jump(8, 46, 20, 34, { width: 20 }),
+      turn(L, 60, 60, 14, 26), check(18), m('slalom', { count: 5, spacing: 22, steep: 18, width: 16 }), straight(85, 28, { width: 14 }), jump(8, 46, 20, 34, { width: 20 }),
       straight(70, 34, { width: 18 }), straight(50, 18, { width: 16 }), turn(R, 40, 70, 12, 18),
     ],
   },

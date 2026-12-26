@@ -1,6 +1,6 @@
 # PolySki
 
-A low poly downhill ski time trial, in the spirit of PolyTrack. Official, community and custom levels, a ghost of your best time, replays of it ("Watch best run" on the Levels screen), and a track editor with share codes.
+A low poly downhill ski time trial, in the spirit of PolyTrack. Official, community and custom levels, a ghost of your best time, replays of it ("Watch best run" on the Levels screen, and behind the menu), and a track editor with share codes.
 
 ## Play
 
@@ -48,6 +48,7 @@ A level is a chain of pieces. New pieces snap onto the end of the selected one, 
 | `src/cones.js` | Cones that tumble when hit |
 | `src/blur.js` | Speed blur above 70 km/h |
 | `src/race.js` | One attempt: camera, effects, ghost, checkpoints |
+| `src/effects.js` | Trails that merge where they overlap, lumps of snow, and powder |
 | `src/replay.js` | Records the keys held on each step, to play a best run back exactly |
 | `src/editor.js` | Track editor |
 | `src/bot.js` | Skis runs with the same four keys. Used on the menu and by the tests |

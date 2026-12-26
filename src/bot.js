@@ -3,6 +3,8 @@
 import { Vector3 } from '../vendor/three.module.min.js';
 import { TUNE } from './physics.js';
 
+const ROWS = 27; // m/s through cones and rocks
+
 const A = new Vector3();
 const B = new Vector3();
 const C = new Vector3();
@@ -45,7 +47,8 @@ export class Bot {
       const here = Math.sqrt(grip / k);
       limit = Math.min(limit, Math.sqrt(here * here + 2 * 6 * Math.max(0, j - i - 4)));
     }
-    if (this.sim.course.lanes.some((o) => o.i > i && o.i - i < 45)) limit = Math.min(limit, 30);
+    const row = this.sim.course.lanes.find((o) => o.i > i);
+    if (row && row.i - i < 110) limit = Math.min(limit, Math.sqrt(ROWS * ROWS + 2 * 5 * Math.max(0, row.i - i - 12)));
     return limit * this.pace;
   }
 
@@ -89,6 +92,7 @@ export class Bot {
       else keys.left = true;
     }
     keys.up = over < -1;
+    keys.down = over > 1;
     return keys;
   }
 }

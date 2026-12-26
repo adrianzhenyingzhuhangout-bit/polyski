@@ -254,7 +254,10 @@ const boxKey = pinBoxes({ onOpen: () => { clearKeys(); pause(true); }, onUnlock:
 function preview() {
   setRace(null);
   stage.load(selected);
-  setRace({ bot: true, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; } });
+  // The skier in the background is your own best run, once there is one.
+  const tape = bestFor(trackKey(selected))?.tape;
+  setRace({ bot: !tape, tape: tape ? new Tape(tape) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; } });
+  race.first = false;
   const { course } = stage;
   const info = document.createElement('p');
   const line = (k, v) => { const b = document.createElement('b'); b.textContent = v; info.append(k + ' ', b, document.createElement('br')); };
@@ -616,7 +619,7 @@ function frame(now) {
       if (screen === 'race') {
         hud();
         if (race.sim.mode === 'wiped' && !race.replay && !ended && !race.sim.finished && race.over > race.cardAt) wiped();
-      } else if (race.sim.mode === 'wiped' || race.endAt !== undefined) {
+      } else if (race.endAt !== undefined || (race.replay ? race.replay.done : race.sim.mode === 'wiped')) {
         // The backdrop skier goes round again
         race.endAt = (race.endAt ?? 2) - dt;
         if (race.endAt < 0) { delete race.endAt; race.restart(); }
