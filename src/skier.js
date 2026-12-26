@@ -53,7 +53,7 @@ export class Skier {
     this.joints = newJoints();
     this.target = newJoints();
     this.poleDir = V(0, -0.5, 0.86);
-    this.s = { crouch: 0.35, leanF: 0, leanS: 0, slip: 0, roll: 0, air: 0, push: 0, phase: 0, speed: 0 };
+    this.s = { crouch: 0.35, leanF: 0, leanS: 0, slip: 0, roll: 0, air: 0, push: 0, phase: 0, speed: 0, walk: 0, step: 0, stride: 0 };
     this.unseen = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     this.body = [this.torso, this.bib, this.hips, this.helmet, this.lens].map((o) => [o, o.material]);
     for (const s of ['L', 'R']) this.body.push([this.parts[s].upper, this.parts[s].upper.material]);
@@ -83,24 +83,31 @@ export class Skier {
     const room = h.wall && !air && h.x * sim.leanS > 0 ? clamp((h.w / 2 - Math.abs(h.x) - 0.6) / 1.2, 0.15, 1) : 1;
     ease('roll', room * (air ? sim.leanS * 0.3 : sim.leanS * lerp(0.2, 0.62, clamp(sim.speed / 24, 0, 1)) + Math.sin(clamp(sim.slip, -1.4, 1.4)) * 0.32), 10);
     ease('push', sim.pushing, 8);
+    // Walking speed is gone in a moment on a slope, so always finish the strides that were begun.
+    s.stride = sim.walking ? 0.5 : air || sim.mode !== 'ski' ? 0 : Math.max(0, s.stride - dt);
+    ease('walk', s.stride > 0 ? 1 : 0, s.stride > 0 ? 22 : 7);
+    const foot = Math.floor(s.step / Math.PI);
+    s.step = s.walk > 0.15 ? s.step + dt * 12.5 : 0;
+    this.stepped = s.walk > 0.3 && Math.floor(s.step / Math.PI) !== foot;
     s.phase += dt * 7.5;
     s.shake = sim.wobble;
   }
 
   pose(p, q, s = this.s) {
     const j = this.target;
-    const { roll, leanF, leanS, slip, air, push } = s;
-    const c = s.crouch;
+    const { roll, leanF, leanS, slip, air, walk = 0, step = 0 } = s;
+    const push = s.push * (1 - walk);
+    const c = lerp(s.crouch, 0.16, walk);
     const beat = Math.sin(s.phase);
     const swing = push * beat;
     // The body sways after a hit, but not when looking through its eyes.
     const wob = (s.first ? 0 : s.shake || 0) * Math.sin(s.phase * 2.3) * 0.25;
-    const height = lerp(0.96, 0.52, c) - push * 0.05 * (1 + beat);
-    const phi = roll + wob;
+    const height = lerp(0.96, 0.52, c) - push * 0.05 * (1 + beat) + walk * 0.03 * Math.cos(step * 2);
+    const phi = roll + wob + walk * 0.07 * Math.sin(step);
     j.pelvis.set(Math.sin(phi) * height, 0.1 + Math.cos(phi) * height,
       c * 0.26 - leanF * 0.14 * (1 + air) + (leanF < 0 ? -leanF * 0.16 : 0));
 
-    const pitch = 0.42 + Math.max(0, leanF) * lerp(0.35, 0.72, clamp(s.speed / 14, 0, 1)) + Math.min(0, leanF) * 0.75 + push * 0.35 * (1 - beat) * 0.6;
+    const pitch = 0.42 * (1 - walk * 0.45) + Math.max(0, leanF) * (1 - walk * 0.6) * lerp(0.35, 0.72, clamp(s.speed / 14, 0, 1)) + Math.min(0, leanF) * 0.75 + push * 0.35 * (1 - beat) * 0.6;
     const qt = new T.Quaternion().setFromAxisAngle(V(0, 0, 1), -phi * 0.55)
       .multiply(new T.Quaternion().setFromAxisAngle(V(0, 1, 0), slip * 0.62))
       .multiply(new T.Quaternion().setFromAxisAngle(V(1, 0, 0), -pitch));
@@ -115,9 +122,13 @@ export class Skier {
       const hip = j['hip' + side].copy(j.pelvis).addScaledVector(V(1, 0, 0), 0.1 * k);
       const lead = -k * leanS * 0.1 + push * beat * k * 0.22;
       const foot = j['fo' + side].set(wide * k, 0.1 + push * Math.max(0, beat * k) * 0.08, lead);
+      // Walking: each foot swings forward while lifted, then stays planted as the body passes over it.
+      const swingUp = Math.max(0, Math.sin(step) * k) * walk;
+      foot.y += swingUp * 0.26;
+      foot.z += Math.cos(step) * k * 0.31 * walk;
       ik(hip, foot, LEG, V(k * 0.12, 0.1, -1), j['kn' + side]);
-      const splay = push * 0.25 * k;
-      const ski = V(Math.sin(splay), air * leanF * -0.12, -Math.cos(splay)).normalize();
+      const splay = (push * 0.25 + walk * 0.16) * k;
+      const ski = V(Math.sin(splay), air * leanF * -0.12 + swingUp * 0.1, -Math.cos(splay)).normalize();
       j['tip' + side].copy(foot).addScaledVector(ski, 0.95).add(V(0, -0.085, 0));
       j['tal' + side].copy(foot).addScaledVector(ski, -0.75).add(V(0, -0.085, 0));
 
@@ -126,7 +137,8 @@ export class Skier {
       const hand = j['ha' + side].copy(sh)
         .addScaledVector(right, k * (lerp(0.14, -0.1, tuck) + spread))
         .addScaledVector(face, lerp(0.36, 0.42, tuck) + swing * 0.12 - push * 0.1)
-        .add(V(0, lerp(-0.26, -0.02, tuck) + air * 0.2 - k * leanS * 0.2 + push * beat * 0.16, 0));
+        .add(V(0, lerp(-0.26, -0.02, tuck) + air * 0.2 - k * leanS * 0.2 + push * beat * 0.16, 0))
+        .addScaledVector(face, -Math.cos(step) * k * 0.24 * walk); // arms swing against the legs
       if (s.first) hand.addScaledVector(face, 0.16).add(V(k * 0.1, 0.12, 0));
       const d = V().subVectors(hand, sh);
       if (d.length() > ARM * 1.9) hand.copy(sh).addScaledVector(d.normalize(), ARM * 1.9);

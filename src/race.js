@@ -7,18 +7,20 @@ import { Trails, Spray } from './effects.js';
 import { Cones } from './cones.js';
 import { Bot } from './bot.js';
 import { dispose } from './course-mesh.js';
+import { Tape, WAIT, BACK } from './replay.js';
 
 const UP = new T.Vector3(0, 1, 0);
 const GHOST_EVERY = 8;
 
 export class Race {
-  constructor(stage, { bot = false, startPiece = null, ghost = null, onEvent = () => {} } = {}) {
+  constructor(stage, { bot = false, startPiece = null, ghost = null, tape = null, onEvent = () => {} } = {}) {
     this.stage = stage;
     this.onEvent = onEvent;
     this.ghostData = ghost;
     this.startPiece = startPiece;
     this.sim = new SkierSim(stage.course, stage.mountain.height);
     this.isBot = bot;
+    this.replay = tape; // a recorded run to play back instead of reading the keys
     this.group = new T.Group();
     this.skier = new Skier();
     this.trails = new Trails(stage.look);
@@ -61,7 +63,9 @@ export class Race {
     sim.startRun(course.gates.filter((g) => g.i < at).length);
     this.practice = at > 4;
     this.bot = this.isBot ? new Bot(sim, { pace: 0.92 }) : null;
-    this.waiting = !this.isBot;
+    this.waiting = !this.isBot && !this.replay;
+    this.tape = new Tape();
+    this.replay?.rewind();
     this.held = false; // waiting at a checkpoint, with the clock running
     this.cones.reset();
     this.saved = null;
@@ -75,14 +79,14 @@ export class Race {
     this.snapCamera();
   }
 
-  // Back to the last checkpoint. The skier waits there for a key, then sets off at the speed
-  // they passed it. The clock keeps running, so waiting costs time.
+  // Back to the last checkpoint, at a standstill, waiting for a key. The clock keeps running, so waiting costs time.
   toCheckpoint() {
     const { sim, saved } = this;
     if (!saved || sim.finished || (sim.mode === 'wiped' && !this.soft)) return false;
     const { time, nextGate, splits } = sim;
     sim.reset({ p: saved.p, f: saved.f, n: saved.n });
     Object.assign(sim, { time, nextGate, splits, finished: false });
+    if (!this.replay) this.tape.add(BACK);
     sim.down.clear();
     this.cones.reset();
     this.waiting = this.held = true;
@@ -96,18 +100,18 @@ export class Race {
 
   update(dt, keys) {
     const { sim } = this;
-    if (this.waiting) {
+    if (this.waiting && !this.replay) {
       if (keys.up || keys.left || keys.right || keys.down) {
-        if (this.held) this.sim.v.copy(this.saved.v);
         this.waiting = this.held = false;
         this.onEvent({ type: 'go' });
       }
     }
-    if (!this.waiting || this.held) {
+    if (!this.waiting || this.held || this.replay) {
       this.acc = Math.min(this.acc + dt, 0.1);
       while (this.acc >= DT) {
         this.acc -= DT;
-        if (this.held) this.wait();
+        if (this.replay) this.playTape();
+        else if (this.held) this.wait();
         else this.tick(keys);
       }
     }
@@ -116,6 +120,7 @@ export class Race {
     this.q.copy(this.prevQ).slerp(sim.q, this.waiting ? 1 : a);
 
     this.skier.animate(sim, dt);
+    if (this.skier.stepped && !this.waiting) this.onEvent({ type: 'step', ice: sim.hit.ice });
     if (sim.mode === 'wiped' || sim.mode === 'tumble') {
       this.ragdoll?.copyTo(this.skier.joints);
       this.skier.draw(true);
@@ -133,7 +138,20 @@ export class Race {
     this.moveCamera(dt);
   }
 
+  // One step of a recorded run.
+  playTape() {
+    let code = this.replay.next();
+    if (code === BACK) {
+      this.toCheckpoint();
+      code = this.replay.next();
+    }
+    if (code === WAIT) return this.wait();
+    this.waiting = this.held = false;
+    this.tick(Tape.keys(code || 0));
+  }
+
   wait() {
+    if (!this.replay) this.tape.add(WAIT);
     this.sim.time += DT;
     this.steps++;
     if (!this.practice && this.steps % GHOST_EVERY === 0) this.record();
@@ -142,6 +160,7 @@ export class Race {
   tick(keys) {
     const { sim } = this;
     this.prevQ.copy(sim.q);
+    if (!this.bot && !this.replay && !this.practice && !sim.finished) this.tape.add(Tape.code(keys));
     sim.step(sim.finished ? COAST : this.bot ? this.bot.think() : keys);
     this.steps++;
     this.cones.step(sim.mode === 'wiped' ? null : sim);
@@ -182,10 +201,10 @@ export class Race {
       this.trails.lift();
     } else if (e.type === 'takeoff') this.trails.lift();
     else if (e.type === 'checkpoint') {
-      const n = sim.lastN.clone();
-      const f = sim.fwd(new T.Vector3());
-      this.saved = { p: sim.p.clone(), v: sim.v.clone(), f, n };
-      if (!sim.grounded) this.saved.n = sim.up(new T.Vector3());
+      // Standing on the line, where they crossed it, facing down the run.
+      const { s } = this.stage.course.gates[e.index];
+      const x = T.MathUtils.clamp(sim.p.clone().sub(s.p).dot(s.r), 1 - s.w / 2, s.w / 2 - 1);
+      this.saved = { p: s.p.clone().addScaledVector(s.r, x), f: s.t.clone(), n: s.n.clone() };
     } else if (e.type === 'finish') e.frames = this.frames;
     this.onEvent(e);
   }
@@ -200,12 +219,15 @@ export class Race {
     const spots = [-0.16, 0.16].map((x) => this.p.clone().addScaledVector(side, x));
     if (!this.waiting) spots.forEach((s, k) => this.trails.add(s, k, travel, n, sim.slip, sim.hit.ice));
     const bite = Math.abs(Math.sin(sim.slip)) * Math.min(1, sim.speed / 14) * (sim.hit.ice ? 0.15 : 1);
-    const due = (this.spray.due += dt * (bite > 0.1 ? bite * 330 : sim.speed * 0.5));
+    const { ice } = sim.hit;
+    // Ice gives off a little fine dust when scraped, and nothing at all in a glide.
+    const due = (this.spray.due += dt * (ice ? (bite > 0.04 ? bite * 700 : 0) : bite > 0.1 ? bite * 330 : sim.speed * 0.5));
     const out = side.multiplyScalar(Math.sign(sim.v.dot(side)) || 1);
     for (let i = 0; i < Math.min(12, Math.floor(due)); i++) {
       const s = spots[i % 2].clone().addScaledVector(sim.fwd(new T.Vector3()), Math.random() * 1.6 - 0.8);
       const v = sim.v.clone().multiplyScalar(0.55).addScaledVector(out, bite * sim.speed * 0.3).addScaledVector(n, 0.6 + bite * 3.6);
-      this.spray.emit(s, v, 1.2 + bite * 2.4, 0.05 + bite * 0.085, 0.35 + bite * 0.35);
+      if (ice) this.spray.emit(s, v.addScaledVector(n, 0.5), 1.4, 0.03, 0.3);
+      else this.spray.emit(s, v, 1.2 + bite * 2.4, 0.05 + bite * 0.085, 0.35 + bite * 0.35);
     }
     this.spray.due -= Math.floor(due);
   }

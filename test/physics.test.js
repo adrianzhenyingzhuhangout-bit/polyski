@@ -213,3 +213,22 @@ test('knocked cones fly, take neighbours with them, and come to rest', () => {
   const far = cones.list[0].p[0].distanceTo(cones.list[0].home);
   assert.ok(far > 5 && far < 60, `moved ${far}`);
 });
+
+test('walks below 5 km/h with extra push, on the level and uphill, and stands still with nothing held', () => {
+  const sim = skier(flat(), 0);
+  sim.step({ up: true });
+  sim.step({ up: true });
+  assert.ok(sim.walking);
+  const gain = (v) => { const s = skier(flat(), v); run(s, 0.05); const from = s.speed; s.step({ up: true }); return (s.speed - from) / DT; };
+  assert.ok(gain(0.5) > gain(3) * 1.8, `${gain(0.5)} against ${gain(3)}`);
+  run(sim, 1, { up: true });
+  assert.ok(!sim.walking && sim.speed > 5 / 3.6);
+  assert.ok(!run(skier(flat(), 0), 0.5).walking);
+
+  const up = buildCourse({ pieces: Array.from({ length: 4 }, () => makePiece('jump', { lip: 20 })) });
+  const lip = up.samples.findIndex((s) => s.piece === 1 && s.t.y > 0.25);
+  const climb = skier(up, 0, lip);
+  climb.step({ up: true });
+  run(climb, 0.4, { up: true });
+  assert.ok(climb.v.y > 0, 'gets up a ramp from a standstill');
+});

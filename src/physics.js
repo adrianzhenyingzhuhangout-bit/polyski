@@ -28,6 +28,8 @@ export const TUNE = {
   // Going forward
   pushSpeed: 11, // the up arrow pushes below this speed, and tucks above it
   push: 9,
+  walkSpeed: 5 / 3.6, // below this the skier walks
+  walkPush: 13, // on top of the push, so a standing start or a stall on a climb is quick to leave
   drag: 0.0037,
   tuckDrag: 0.0022,
   backDrag: 0.006,
@@ -71,6 +73,7 @@ export class SkierSim {
     this.v.copy(spawn.f).multiplyScalar(speed);
     skiQuat(spawn.f, spawn.n, this.q);
     this.w.set(0, 0, 0);
+    this.hit = Course.hit(); // nothing carries over from the run before
     this.mode = 'ski'; // ski, tumble, rise, wiped
     this.timer = 0;
     this.grounded = true;
@@ -86,6 +89,7 @@ export class SkierSim {
     this.compress = 0;
     this.wobble = 0;
     this.pushing = 0;
+    this.walking = false;
     this.sample = 0;
     this.scrape = 0;
     this.events = [];
@@ -116,6 +120,7 @@ export class SkierSim {
     if (!this.finished) this.time += dt;
     this.prev.copy(this.p);
     const active = this.mode === 'ski';
+    this.walking = false;
     this.readInput(active ? input : NONE, dt);
 
     // Slightly lighter inside loops, so an honest run-up is enough to get round.
@@ -208,13 +213,18 @@ export class SkierSim {
       this.pushing = 1 - clamp(along / TUNE.pushSpeed, 0, 1) ** 2;
       this.v.addScaledVector(f, TUNE.push * this.pushing * dt);
     }
+    // Fades out just under the walking speed, so a steep climb settles into a steady walk.
+    const walk = 1 - smoothstep(TUNE.walkSpeed * 0.7, TUNE.walkSpeed, speed);
+    this.walking = !this.finished && speed < TUNE.walkSpeed && !!(input.up || input.left || input.right);
+    if (input.up) this.v.addScaledVector(f, TUNE.walkPush * walk * dt);
     const fr = Math.min(TUNE.friction * (this.hit.ice ? 0.15 : 1) * dt, speed);
     if (speed > 0.01) this.v.addScaledVector(vt, -fr / speed);
 
     // Climbing costs more than gravity alone, so rises really bite.
     if (this.v.y > 0 && speed > 0.5 && !this.hit.guide) {
       const rise = this.v.y / speed;
-      this.v.addScaledVector(vt, -Math.min(TUNE.gravity * TUNE.climb * rise * dt, speed) / speed);
+      const climb = TUNE.climb * (input.up ? 1 - walk : 1); // feet do not slide back
+      this.v.addScaledVector(vt, -Math.min(TUNE.gravity * climb * rise * dt, speed) / speed);
     }
 
     if (this.finished) this.pullUp(f, n, speed, dt);

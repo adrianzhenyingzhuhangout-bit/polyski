@@ -130,6 +130,9 @@ body.ended #hud-buttons, body.ended #touch { display: none; }
 #ed-params input[type=range] { grid-column: 1 / -1; width: 100%; height: 24px; margin: 0; accent-color: var(--red); }
 #editor footer { position: fixed; inset: auto 0 0; padding: 8px 12px 10px; background: rgb(255 255 255 / .97); }
 #ed-stats { position: absolute; right: 12px; bottom: 100%; padding: 3px 12px; background: var(--ink); color: #fff; font-size: 15px; }
+#ed-tools { position: absolute; left: 12px; bottom: calc(100% + 8px); display: flex; gap: 6px; }
+#ed-tools button { background: rgb(255 255 255 / .95); } #ed-tools button[aria-pressed=true] { background: var(--gold); }
+#ed-params button { grid-column: 1 / -1; font-size: 15px; }
 #ed-strip, #ed-add { position: relative; display: flex; gap: 4px; overflow-x: auto; }
 #ed-strip { padding-bottom: 8px; align-items: center; }
 #ed-strip span { flex: none; padding: 0 10px; font-weight: 700; }
@@ -161,8 +164,8 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
   #hud-speed { right: 12px; padding: 4px 12px 8px; } #hud-speed b { font-size: 30px; }
   #slide { width: 110px; margin-left: auto; }
   #hint { grid-template-columns: 1fr; top: 70px; padding: 14px 16px; } .keys { display: none; }
-  #ed-panel { width: auto; left: 12px; top: auto; bottom: 150px; max-height: 38%; }
-  #ed-stats { bottom: auto; top: -30px; }
+  #ed-panel { width: auto; left: 12px; top: auto; bottom: 212px; max-height: 34%; }
+  #ed-stats { bottom: calc(100% + 56px); }
 }
 @media (max-height: 640px) and (min-width: 621px) {
   #menu { padding-top: 14px; gap: 6px; } h1 { font-size: 36px; } #run-info { min-height: 50px; } #run-info svg { width: 48px; height: 48px; }

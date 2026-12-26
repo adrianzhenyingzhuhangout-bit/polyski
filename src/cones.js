@@ -32,7 +32,14 @@ export class Cones {
     this.reset();
   }
 
+  // The same tumbles for the same hits, so a replay matches the run it was recorded from.
+  rand() {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return this.seed / 2147483647;
+  }
+
   reset() {
+    this.seed = 20011;
     this.list = this.course.cones.map((o) => {
       const m = new T.Matrix4().makeBasis(o.right, o.n, o.t.clone().negate()).setPosition(o.p);
       return { p: SHAPE.map((v) => v.clone().applyMatrix4(m)), q: null, still: 0, home: o.p };
@@ -47,16 +54,16 @@ export class Cones {
     if (!c) return;
     const o = this.course.cones[i];
     const speed = velocity.length();
-    const v = velocity.clone().multiplyScalar(0.85 + Math.random() * 0.25)
-      .addScaledVector(o.right, side * speed * (0.1 + Math.random() * 0.22))
-      .addScaledVector(o.n, 1.5 + speed * (0.1 + Math.random() * 0.1));
+    const v = velocity.clone().multiplyScalar(0.85 + this.rand() * 0.25)
+      .addScaledVector(o.right, side * speed * (0.1 + this.rand() * 0.22))
+      .addScaledVector(o.n, 1.5 + speed * (0.1 + this.rand() * 0.1));
     c.still = 0;
     c.mark = null;
     c.hot = 0.5;
     c.q = c.p.map((p, k) => {
       const w = v.clone().multiplyScalar(k === 4 ? 0.62 : 1);
-      w.x += (Math.random() - 0.5) * speed * 0.12;
-      w.z += (Math.random() - 0.5) * speed * 0.12;
+      w.x += (this.rand() - 0.5) * speed * 0.12;
+      w.z += (this.rand() - 0.5) * speed * 0.12;
       return p.clone().addScaledVector(w, -DT);
     });
   }
@@ -92,14 +99,14 @@ export class Cones {
         this.list.forEach((o, j) => {
           if (o.q || j === i || o.home.distanceToSquared(mid) > 0.3) return;
           const v = c.p[0].clone().sub(c.q[0]).divideScalar(DT);
-          this.knock(j, v.multiplyScalar(0.6), Math.random() - 0.5);
+          this.knock(j, v.multiplyScalar(0.6), this.rand() - 0.5);
           this.fallen?.(j);
         });
       }
       // A skier can push cones that are already lying about
       if (c.hot < 0 && skier) {
         const near = M.copy(c.p[0]).add(c.p[4]).multiplyScalar(0.5);
-        if (near.distanceToSquared(skier.p) < 0.4 && skier.v.lengthSq() > 9) this.knock(i, skier.v, Math.random() - 0.5);
+        if (near.distanceToSquared(skier.p) < 0.4 && skier.v.lengthSq() > 9) this.knock(i, skier.v, this.rand() - 0.5);
       }
       this.place(i);
       // Come to rest once it has stopped getting anywhere for a third of a second

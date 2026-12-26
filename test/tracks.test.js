@@ -84,3 +84,28 @@ test('times belong to the exact shape of a run', () => {
   const b = { id: 'x', pieces: [makePiece('straight', { len: 50 })] };
   assert.notEqual(trackKey(a), trackKey(b));
 });
+
+test('cones and rocks placed by hand sit where they were put, and survive a share code', () => {
+  const track = cleanTrack({ name: 'Mine', pieces: [
+    { ...makePiece('straight', { len: 60, width: 14 }), items: [['cone', 10.5, -3], ['rock', 30, 2, 1.4], ['rock', 5000, 99, 50], ['tree', 1, 1], 'x', ['cone', NaN, 0]] },
+    { ...makePiece('rocks'), items: [] }, makePiece('rocks'),
+  ] });
+  assert.deepEqual(track.pieces[0].items, [['cone', 10.5, -3], ['rock', 30, 2, 1.4], ['rock', 700, 10, 2]]);
+  assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
+  const course = buildCourse(track);
+  assert.equal(course.cones.length, 1);
+  assert.equal(course.rocks.filter((o) => o.piece === 0).length, 1, 'one past the end of the piece is left out');
+  assert.equal(course.rocks.filter((o) => o.piece === 1).length, 0, 'an emptied row stays empty');
+  assert.ok(course.rocks.filter((o) => o.piece === 2).length > 3, 'other rows are still automatic');
+  const [cone] = course.cones;
+  const out = course.constructor.hit();
+  assert.ok(course.query(cone.p.clone().addScaledVector(cone.n, 0.05), out));
+  assert.ok(Math.abs(out.x + 3) < 0.05 && Math.abs(course.samples[out.i].m + out.u - 10.5) < 0.05);
+  const many = cleanTrack({ name: 'Many', pieces: Array.from({ length: 3 }, () => ({ ...makePiece('straight'), items: Array.from({ length: 400 }, () => ['cone', 5, 0]) })) });
+  assert.equal(many.pieces.reduce((n, q) => n + (q.items?.length || 0), 0), 300);
+});
+
+test('levels without placed things keep the same code and record key as before', () => {
+  const track = cleanTrack({ name: 'Old', pieces: [makePiece('straight'), makePiece('slalom')] });
+  assert.ok(track.pieces.every((q) => !('items' in q)));
+});

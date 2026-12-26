@@ -182,6 +182,15 @@ export function pieceHighlight(course, piece) {
   return new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xffb800, transparent: true, opacity: 0.55, side: T.DoubleSide, depthWrite: false }));
 }
 
+// A ring on the snow around a picked cone or rock.
+export function itemRing(o) {
+  const m = new T.Mesh(new T.RingGeometry(1, 1.35, 28).rotateX(-Math.PI / 2).scale(o.size || 0.5, 1, o.size || 0.5),
+    new T.MeshBasicMaterial({ color: 0xffb800, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+  m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(o.right, o.n, o.t.clone().negate()));
+  m.position.copy(o.p).addScaledVector(o.n, 0.1);
+  return m;
+}
+
 export function dispose(obj) {
   obj.traverse((o) => {
     o.geometry?.dispose();

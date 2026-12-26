@@ -1,7 +1,8 @@
 // Ski tracks pressed into the snow, and the spray thrown up by edges and falls.
 import * as T from '../vendor/three.module.min.js';
 
-// Each stretch of track is a groove with a ridge of pushed-up snow on either side.
+// On snow, each stretch of track is a groove with a ridge of pushed-up snow on either side.
+// On ice nothing gives way: the edges only leave fine, broken scratches.
 const POINTS = 5 * 2 * 3;
 export class Trails {
   constructor(look, max = 1500) {
@@ -15,7 +16,9 @@ export class Trails {
     this.snow = new T.Color(look.snow);
     this.ridge = new T.Color(look.snow).lerp(new T.Color(look.snowLow), 0.35);
     this.groove = new T.Color(look.snowLow).lerp(new T.Color(look.slab), 0.3);
-    this.scratch = new T.Color(look.snow).lerp(new T.Color(0x4fbdf0), 0.35);
+    this.ice = new T.Color(look.snow).lerp(new T.Color(0x3cb0ea), 0.75);
+    this.frost = new T.Color(look.snow);
+    this.tint = new T.Color();
     this.mesh = new T.Mesh(this.g, new T.MeshLambertMaterial({
       vertexColors: true, flatShading: true, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
     }));
@@ -39,30 +42,60 @@ export class Trails {
   // Skis across the direction of travel plough a wide band; skis in line leave two thin tracks.
   add(foot, k, travel, n, slip, ice) {
     const old = this.last[k];
-    if (old && old.c.distanceTo(foot) < 0.5) return;
+    if (old && old.ice === ice && old.c.distanceTo(foot) < (ice ? 0.35 : 0.5)) return;
     const side = new T.Vector3().crossVectors(travel, n).normalize();
     const across = Math.abs(Math.sin(slip));
-    const half = 0.065 + 0.7 * across;
-    const high = ice ? 0.012 : 0.07 + across * 0.16 + Math.random() * 0.03;
     const at = (x, h) => foot.clone().addScaledVector(side, x).addScaledVector(n, h);
-    const now = { c: foot.clone(), ring: [at(-half - 0.1 - high, 0), at(-half - 0.03, high), at(-half, 0.012), at(half, 0.012), at(half + 0.03, high), at(half + 0.1 + high, 0)] };
+    const now = ice ? this.scratches(old, across, at) : { ring: this.groovePoints(across, at) };
+    now.c = foot.clone();
+    now.ice = ice;
     this.last[k] = now;
-    if (!old || old.c.distanceTo(foot) > 4) return;
+    if (!old || old.ice !== ice || old.c.distanceTo(foot) > 4) return;
     let o = this.at * POINTS * 3;
     const start = o;
-    for (let i = 0; i < 5; i++) {
-      const c = ice ? this.scratch : i === 2 ? this.groove : i === 1 || i === 3 ? this.ridge : this.snow;
-      for (const v of [old.ring[i], old.ring[i + 1], now.ring[i + 1], old.ring[i], now.ring[i + 1], now.ring[i]]) {
+    const quad = (a, b, c, d, col) => {
+      for (const v of [a, b, c, a, c, d]) {
         this.pos[o] = v.x; this.pos[o + 1] = v.y; this.pos[o + 2] = v.z;
-        this.col[o] = c.r; this.col[o + 1] = c.g; this.col[o + 2] = c.b;
+        this.col[o] = col.r; this.col[o + 1] = col.g; this.col[o + 2] = col.b;
         o += 3;
       }
+    };
+    for (let i = 0; i < 5; i++) {
+      if (ice) {
+        const p = old.lines[i], q = now.lines[i];
+        // A line with a gap in it collapses to nothing.
+        const [c, d] = q.on ? [q.b, q.a] : [p.a, p.a];
+        quad(p.a, q.on ? p.b : p.a, c, d, this.tint.copy(this.ice).lerp(this.frost, q.white));
+      } else quad(old.ring[i], old.ring[i + 1], now.ring[i + 1], now.ring[i], i === 2 ? this.groove : i === 1 || i === 3 ? this.ridge : this.snow);
     }
-    for (const n2 of ['position', 'color']) {
-      this.g.attributes[n2].addUpdateRange(start, POINTS * 3);
-      this.g.attributes[n2].needsUpdate = true;
+    for (const name of ['position', 'color']) {
+      this.g.attributes[name].addUpdateRange(start, POINTS * 3);
+      this.g.attributes[name].needsUpdate = true;
     }
     this.at = (this.at + 1) % this.max;
+  }
+
+  groovePoints(across, at) {
+    const half = 0.065 + 0.7 * across;
+    const high = 0.07 + across * 0.16 + Math.random() * 0.03;
+    return [at(-half - 0.1 - high, 0), at(-half - 0.03, high), at(-half, 0.012), at(half, 0.012), at(half + 0.03, high), at(half + 0.1 + high, 0)];
+  }
+
+  // Gliding, only the two edges of a ski mark the ice, faintly. Sideways, the whole edge drags
+  // and leaves a spread of streaks that come and go as it chatters.
+  scratches(old, across, at) {
+    const slide = Math.min(1, across * 1.6);
+    const lines = [-0.045, 0.045, -0.62, 0.3, 0.75].map((x, i) => {
+      const was = old?.lines?.[i];
+      const edge = i < 2;
+      const drift = Math.max(-0.12, Math.min(0.12, (was?.drift ?? (Math.random() - 0.5) * 0.2) + (Math.random() - 0.5) * 0.03 * slide));
+      const mid = (edge ? x * (1 + slide * 7) : x * across) + drift * slide;
+      const thick = 0.007 + slide * (0.006 + Math.random() * 0.016);
+      const go = was?.on ? 0.86 : 0.5;
+      const on = edge ? slide < 0.25 || Math.random() < go : slide > 0.25 && Math.random() < go;
+      return { a: at(mid - thick, 0.006), b: at(mid + thick, 0.006), drift, on, white: edge ? 0.35 + slide * 0.5 : 0.3 + Math.random() * 0.6 };
+    });
+    return { lines };
   }
 }
 

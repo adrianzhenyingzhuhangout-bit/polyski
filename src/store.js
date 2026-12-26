@@ -1,5 +1,6 @@
 // Saved data in this browser: settings, your own runs, best times and ghosts.
 import { cleanTrack } from './pieces.js';
+import { Tape } from './replay.js';
 
 const KEY = 'polyski.v1.';
 const memory = {};
@@ -35,7 +36,7 @@ export function bestFor(key) {
   const b = read('best.' + key, null);
   if (!b || !Number.isFinite(b.time)) return null;
   const frames = Array.isArray(b.frames) && b.frames.every((f) => finite(f, 14)) ? b.frames : null;
-  return { time: b.time, splits: Array.isArray(b.splits) ? b.splits : [], frames };
+  return { time: b.time, splits: Array.isArray(b.splits) ? b.splits : [], frames, tape: Tape.valid(b.tape) ? b.tape : null };
 }
 export function saveBest(key, best) {
   // The time matters more than the ghost if storage is nearly full.

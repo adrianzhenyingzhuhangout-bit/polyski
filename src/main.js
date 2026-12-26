@@ -7,6 +7,7 @@ import { TRACKS } from './tracks.js';
 import { runOutline } from './icons.js';
 import { Online } from './online.js';
 import { pinBoxes } from './admin.js';
+import { Tape } from './replay.js';
 import { cleanTrack, decodeTrack, encodeTrack, makePiece, newId, trackKey } from './pieces.js';
 import { bestFor, customTracks, deleteCustom, saveBest, saveCustom, saveSettings, settings } from './store.js';
 
@@ -165,6 +166,7 @@ function list() {
   const here = tabOf(selected);
   $('menu').classList.toggle('none', $('menu').dataset.view === 'levels' && here !== tab);
   $('picked').textContent = selected.name;
+  $('replay').hidden = !bestFor(trackKey(selected))?.tape;
   $('edit').textContent = here === 'custom' ? 'Edit' : 'Edit a copy';
   $('submit').hidden = $('delete').hidden = here !== 'custom';
   $('delete').textContent = 'Delete';
@@ -277,6 +279,20 @@ function startRace(track, startPiece) {
   resetHud();
 }
 
+// Watch the best run on a level again.
+function watch(track) {
+  const best = bestFor(trackKey(track));
+  if (!best?.tape) return;
+  sound.wake();
+  setRace(null);
+  if (stage.track !== track) stage.load(track);
+  setRace({ onEvent: raceEvent, tape: new Tape(best.tape) });
+  race.best = best;
+  show('race');
+  resetHud();
+  $('hint').hidden = true;
+}
+
 function testRun(startPiece) {
   sound.wake();
   editor.close();
@@ -307,7 +323,7 @@ function resetHud() {
 
 function gates() {
   const total = stage.course.checkpoints.length;
-  $('hud-gates').textContent = race.practice ? 'Practice, not timed for records' : total ? `Checkpoint ${Math.min(race.sim.nextGate, total)} of ${total}` : '';
+  $('hud-gates').textContent = race.replay ? 'Replay of your best run' : race.practice ? 'Practice, not timed for records' : total ? `Checkpoint ${Math.min(race.sim.nextGate, total)} of ${total}` : '';
 }
 
 function restart() {
@@ -316,13 +332,14 @@ function restart() {
   $('card').hidden = true;
   paused = false;
   setEnded(false);
-  if (race.beaten) startRace(track, race.startPiece);
+  if (race.replay) { race.restart(); clearKeys(); gates(); $('hud-split').hidden = true; }
+  else if (race.beaten) startRace(track, race.startPiece);
   else { race.restart(); clearKeys(); resetHud(); }
 }
 
 // R: the last checkpoint. From the top if there is none, or if you are already standing at it.
 function backToCheckpoint() {
-  if ((ended && !race.soft) || race.held || race.sim.finished || !race.toCheckpoint()) return restart();
+  if (race.replay || (ended && !race.soft) || race.held || race.sim.finished || !race.toCheckpoint()) return restart();
   clearKeys();
   $('hint').hidden = false;
   $('hint').querySelector('dl').hidden = $('hint').querySelector('.keys').hidden = true;
@@ -338,7 +355,7 @@ function raceEvent(e) {
   if (e.type === 'go') { $('hint').hidden = true; hintDone = true; }
   if (e.type === 'checkpoint') {
     gates();
-    const old = race.practice ? null : race.best?.splits[e.index];
+    const old = race.practice || race.replay ? null : race.best?.splits[e.index];
     const el = $('hud-split');
     el.textContent = old ? gap(e.time - old) : clock(e.time);
     el.className = old ? (e.time <= old ? 'ahead' : 'behind') : '';
@@ -352,10 +369,11 @@ function raceEvent(e) {
 
 function finish(e) {
   const { track } = stage;
+  if (race.replay) return replayed(e.time);
   const old = race.best;
   const best = !race.practice && (!old || e.time < old.time);
   if (best) {
-    saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), frames: race.frames.slice() });
+    saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), frames: race.frames.slice(), tape: race.tape.data });
     race.beaten = true;
   }
   const lines = [];
@@ -364,11 +382,18 @@ function finish(e) {
   else if (best) lines.push('First time on the board');
   else lines.push(`${gap(e.time - old.time)} to your best`);
   const buttons = [['Ski again', restart, true]];
+  if (!race.practice && bestFor(trackKey(track))?.tape) buttons.push(['Watch best run', () => watch(track)]);
   const others = testing || track.review ? [] : levelsIn(tabOf(track)).filter((t) => !t.review);
   const next = others[others.findIndex((t) => t.id === track.id) + 1];
   if (next && next.id !== track.id && others.some((t) => t.id === track.id)) buttons.push(['Next level', () => { selected = next; tab = tabOf(next); play(); }]);
   buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
   card({ title: 'Finished', big: clock(e.time), text: lines.join('\n'), buttons });
+  setEnded(true);
+}
+
+function replayed(time) {
+  const { track } = stage;
+  card({ title: 'Replay', big: clock(time), low: true, buttons: [['Watch again', restart, true], ['Ski this level', () => { setRace(null); startRace(track, null); }], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
   setEnded(true);
 }
 
@@ -399,7 +424,7 @@ function pause(on) {
   paused = on;
   clearKeys();
   if (on) {
-    card({ title: 'Paused', text: '', buttons: [['Resume', () => pause(false), true], ...(race.saved ? [['Last checkpoint', backToCheckpoint]] : []), ['Restart', restart], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
+    card({ title: 'Paused', text: '', buttons: [['Resume', () => pause(false), true], ...(race.saved && !race.replay ? [['Last checkpoint', backToCheckpoint]] : []), [race.replay ? 'Watch from the start' : 'Restart', restart], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
   } else $('card').hidden = true;
 }
 
@@ -476,6 +501,7 @@ function changeView() {
 $('hud-view').onclick = (e) => { e.currentTarget.blur(); changeView(); };
 
 $('play').onclick = play;
+$('replay').onclick = () => watch(selected);
 $('open-levels').onclick = () => openLevels(tabOf(selected));
 $('levels-back').onclick = goHome;
 for (const name of TABS) $('tab-' + name).onclick = () => pickTab(name);
@@ -589,7 +615,7 @@ function frame(now) {
       race.update(dt, keys);
       if (screen === 'race') {
         hud();
-        if (race.sim.mode === 'wiped' && !ended && !race.sim.finished && race.over > race.cardAt) wiped();
+        if (race.sim.mode === 'wiped' && !race.replay && !ended && !race.sim.finished && race.over > race.cardAt) wiped();
       } else if (race.sim.mode === 'wiped' || race.endAt !== undefined) {
         // The backdrop skier goes round again
         race.endAt = (race.endAt ?? 2) - dt;

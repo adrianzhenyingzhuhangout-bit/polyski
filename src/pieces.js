@@ -48,9 +48,9 @@ export const PIECES = {
     walls: false,
   },
   slalom: {
-    label: 'Cones',
+    label: 'Cone rows',
     params: {
-      count: { label: 'Cone rows', min: 1, max: 12, step: 1, def: 6 },
+      count: { label: 'Rows', min: 1, max: 12, step: 1, def: 6 },
       spacing: { label: 'Row spacing', min: 10, max: 50, step: 1, def: 20, unit: ' m' },
       steep: { ...P.steep, def: 16 },
       width: { ...P.width, def: 14 },
@@ -58,9 +58,9 @@ export const PIECES = {
     walls: true,
   },
   rocks: {
-    label: 'Rocks',
+    label: 'Rock rows',
     params: {
-      count: { label: 'Rows of rocks', min: 1, max: 10, step: 1, def: 4 },
+      count: { label: 'Rows', min: 1, max: 10, step: 1, def: 4 },
       spacing: { label: 'Row spacing', min: 16, max: 50, step: 1, def: 30, unit: ' m' },
       steep: { ...P.steep, def: 14 },
       width: { ...P.width, def: 16 },
@@ -87,6 +87,21 @@ export const PIECES = {
 export const THEMES = ['day', 'sunset', 'night'];
 export const MAX_PIECES = 120;
 
+// Cones and rocks placed by hand. Each belongs to a piece, so it moves with it:
+// ['cone', metres along the piece, metres right of the middle] or ['rock', along, across, size].
+// Rows of cones and rocks have no list until something in them is moved; an empty list means none.
+export const MAX_ITEMS = 300;
+export const ROCK = { min: 0.5, max: 2, def: 1 };
+export const hasRows = (piece) => piece.type === 'slalom' || piece.type === 'rocks';
+
+export function cleanItem(raw) {
+  if (!Array.isArray(raw) || (raw[0] !== 'cone' && raw[0] !== 'rock')) return null;
+  const num = (v, lo, hi) => (Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v)) * 100) / 100 : null);
+  const at = num(raw[1], 0, 700), x = num(raw[2], -10, 10);
+  if (at === null || x === null) return null;
+  return raw[0] === 'cone' ? ['cone', at, x] : ['rock', at, x, num(raw[3], ROCK.min, ROCK.max) ?? ROCK.def];
+}
+
 export function makePiece(type, over = {}) {
   const def = PIECES[type];
   const p = { type };
@@ -108,18 +123,25 @@ function cleanPiece(raw) {
   }
   out.walls = typeof raw.walls === 'boolean' ? raw.walls : def.walls;
   out.ice = raw.ice === true;
+  if (Array.isArray(raw.items)) {
+    const items = raw.items.slice(0, MAX_ITEMS).map(cleanItem).filter(Boolean);
+    if (items.length || hasRows(out)) out.items = items;
+  }
   return out;
 }
 
 // Accepts anything (saved data, pasted codes) and returns a safe track, or null.
 export function cleanTrack(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.pieces)) return null;
+  const pieces = raw.pieces.slice(0, MAX_PIECES).map(cleanPiece).filter(Boolean);
+  let left = MAX_ITEMS;
+  for (const p of pieces) if (p.items) { p.items = p.items.slice(0, left); left -= p.items.length; }
   return {
     id: typeof raw.id === 'string' ? raw.id.slice(0, 40) : newId(),
     name: (typeof raw.name === 'string' ? raw.name.trim().slice(0, 28) : '') || 'Untitled level',
     theme: THEMES.includes(raw.theme) ? raw.theme : 'day',
     grade: ['green', 'blue', 'red', 'black'].includes(raw.grade) ? raw.grade : 'custom',
-    pieces: raw.pieces.slice(0, MAX_PIECES).map(cleanPiece).filter(Boolean),
+    pieces,
   };
 }
 
@@ -133,6 +155,7 @@ export function encodeTrack(track) {
     const base = makePiece(p.type);
     const o = { type: p.type };
     for (const k in base) if (p[k] !== base[k]) o[k] = p[k];
+    if (p.items) o.items = p.items;
     return o;
   });
   const bytes = new TextEncoder().encode(JSON.stringify({ name: track.name, theme: track.theme, pieces }));
@@ -154,8 +177,9 @@ export function decodeTrack(code) {
   }
 }
 
-// Raise this when handling or piece shapes change enough that old times and ghosts are not comparable.
-const RULES = 3;
+// Raise this when handling or piece shapes change enough that old times and ghosts are not comparable,
+// or when a recorded run would no longer play back the same way.
+const RULES = 4;
 
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {

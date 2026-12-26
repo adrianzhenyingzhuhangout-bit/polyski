@@ -87,7 +87,26 @@ export class Sound {
     s.stop(t + 0.6);
   }
 
+  // A boot pressing into snow, or tapping on ice.
+  crunch(ice) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.noise;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = (ice ? 3200 : 1300) + Math.random() * 400;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(ice ? 0.16 : 0.3, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (ice ? 0.06 : 0.14));
+    s.connect(f).connect(g).connect(this.out);
+    s.start(t, Math.random());
+    s.stop(t + 0.2);
+  }
+
   event(e) {
+    if (e.type === 'step') return this.crunch(e.ice);
     if (e.type === 'land' && e.air > 0.25) this.thump(Math.min(0.8, e.impact / 18));
     else if (e.type === 'crash') this.thump(0.9);
     else if (e.type === 'wipe') { this.thump(1); this.tone(110, 0.02, 0.5, 0.2, 'sawtooth'); }

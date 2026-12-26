@@ -43,8 +43,8 @@ export const TRACKS = [
     id: 'blue-ice', name: 'Blue Ice', theme: 'night', grade: 'red',
     pieces: [
       straight(44, 22), m('slalom', { count: 7, spacing: 20, steep: 15, width: 16 }), turn(L, 90, 56, 13, 32),
-      straight(50, 18, { ice: true, walls: true }), turn(R, 60, 76, 11, 42, { ice: true, width: 16 }), check(14),
-      jump(2, 20, 7, 26), straight(40, 24), turn(R, 120, 46, 13, 34), m('rocks', { count: 5, spacing: 32, steep: 14, width: 18 }),
+      straight(50, 18, { ice: true, walls: true }), turn(R, 60, 76, 11, 42, { ice: true, width: 16 }),
+      jump(2, 20, 7, 26), check(14), straight(40, 24), turn(R, 120, 46, 13, 34), m('rocks', { count: 5, spacing: 32, steep: 14, width: 18 }),
       turn(L, 75, 70, 10, 46, { ice: true, width: 16 }), check(14), m('rocks', { count: 2, spacing: 36, steep: 14, width: 18, ice: true }), straight(40, 24), turn(L, 45, 60, 14, 24),
       turn(R, 160, 40, 12, 36), straight(50, 22),
     ],
