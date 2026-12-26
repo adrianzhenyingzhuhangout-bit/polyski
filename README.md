@@ -17,7 +17,7 @@ Then go to http://localhost:8080.
 | Key | On snow | In the air (weak) |
 | --- | --- | --- |
 | Left, right | Tap to carve. After 0.5 s of holding, the skis swing sideways and brake, harder the longer you hold | Roll and turn a little |
-| Up | Push off below about 32 km/h, tuck above it | Tip forward |
+| Up | Push off below about 40 km/h, tuck above it | Tip forward |
 | Down | Lean back, which slows you | Tip back |
 | Enter | Back to the last checkpoint, clock still running | |
 | R | Restart | |

@@ -243,7 +243,7 @@ export class Ragdoll {
       d.subVectors(o.p, o.q).multiplyScalar(0.9992).clampLength(0, 0.6);
       o.q.copy(o.p);
       o.p.add(d);
-      o.p.y -= 13 * dt * dt;
+      o.p.y -= 20 * dt * dt;
     }
     for (let k = 0; k < 6; k++) {
       for (const s of this.sticks) {

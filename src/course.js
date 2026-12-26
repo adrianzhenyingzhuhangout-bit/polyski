@@ -53,7 +53,7 @@ function layout(track) {
     } else if (p.type === 'jump') {
       add(16, id, p, () => ({ pitch: slope(-p.lip), kerb: true }));
       runs.push({ raw: [], gap: p.gap, drop: p.drop });
-      add(26, id, p, (i) => ({ pitch, kerb: i < 6 }));
+      add(44, id, p, (i) => ({ pitch, kerb: i < 6 }));
     } else if (p.type === 'bumps') {
       const wave = 14;
       add(p.count * wave, id, p, (i) => ({

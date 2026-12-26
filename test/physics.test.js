@@ -60,7 +60,7 @@ function planeQuery(sim) {
 
 test('up pushes from a standstill, then tucks for a higher top speed', () => {
   const push = run(skier(flat(), 0), 2, { up: true });
-  assert.ok(push.speed > 5 && push.speed < 10, `pushed to ${push.speed}`);
+  assert.ok(push.speed > 5 && push.speed < 12, `pushed to ${push.speed}`);
   const tuck = run(skier(hill(), 25), 6, { up: true });
   const stand = run(skier(hill(), 25), 6);
   const back = run(skier(hill(), 25), 6, { down: true });
@@ -142,4 +142,11 @@ test('over a jump, leaning forward matches the landing and leaning back costs sp
   assert.ok(up.rough < none.rough, `${up.rough} ${none.rough}`);
   assert.ok(down.type === 'crash' || down.rough > none.rough + 0.2);
   assert.notEqual(down.type, 'wipe', 'one held key on a medium jump never ends the run');
+});
+
+test('slopes are fast, and steeper is faster', () => {
+  const after = (steep) => run(skier(buildCourse({ pieces: Array.from({ length: 4 }, () => makePiece('straight', { len: 120, steep, width: 20 })) }), 5), 4, {}).speed * 3.6;
+  const [gentle, medium, steep] = [after(10), after(20), after(30)];
+  assert.ok(medium > 95, `20 degrees for 4 s gave ${medium.toFixed(0)} km/h`);
+  assert.ok(steep > medium + 25 && medium > gentle + 25, `${gentle} ${medium} ${steep}`);
 });

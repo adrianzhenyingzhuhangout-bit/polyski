@@ -42,7 +42,7 @@ export class Sound {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const live = sim && sim.mode !== 'wiped';
-    const v = live ? Math.min(1, sim.speed / 38) : 0;
+    const v = live ? Math.min(1, sim.speed / 46) : 0;
     const set = (p, x) => p.setTargetAtTime(x, t, 0.06);
     set(this.wind.g.gain, v * v * 0.55);
     set(this.wind.f.frequency, 300 + v * 900);

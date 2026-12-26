@@ -13,7 +13,7 @@ const approach = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to
 
 // Every number worth tuning lives here.
 export const TUNE = {
-  gravity: 13,
+  gravity: 20, // well above real: it is what makes slopes fast and jumps short
   // Steering
   brakeDelay: 0.5, // seconds of holding a direction before the slide begins
   brakeRamp: 1.5, // seconds from the start of the slide to fully sideways
@@ -23,14 +23,14 @@ export const TUNE = {
   slideTurn: 2.4,
   counterTurn: 2.2, // multiplier when steering out of a slide
   settleTurn: 2.4, // skis swing back in line when nothing is held
-  grip: 20, // m/s^2 sideways at normal load
+  grip: 25, // m/s^2 sideways at normal load
   iceGrip: 0.38,
   // Going forward
-  pushSpeed: 9, // the up arrow pushes below this speed, and tucks above it
-  push: 6.5,
-  drag: 0.0046,
-  tuckDrag: 0.0029,
-  backDrag: 0.0066,
+  pushSpeed: 11, // the up arrow pushes below this speed, and tucks above it
+  push: 9,
+  drag: 0.0037,
+  tuckDrag: 0.0022,
+  backDrag: 0.006,
   friction: 0.28,
   // Air: weak on purpose
   airPitch: 1.1, // rad/s^2
@@ -39,8 +39,8 @@ export const TUNE = {
   airDamp: 2,
   airFollow: 1.5, // body slowly follows the flight path
   // Crashes
-  crashImpact: 17,
-  wipeImpact: 27,
+  crashImpact: 21,
+  wipeImpact: 33,
   crashTilt: 52 * RAD,
 };
 
@@ -116,7 +116,7 @@ export class SkierSim {
     this.readInput(active ? input : NONE, dt);
 
     // Slightly lighter inside loops, so an honest run-up is enough to get round.
-    this.v.y -= TUNE.gravity * (this.grounded && this.hit.guide ? 0.7 : 1) * dt;
+    this.v.y -= TUNE.gravity * (this.grounded && this.hit.guide ? 0.5 : 1) * dt;
     if (this.mode === 'tumble' || this.mode === 'rise') this.tumble(dt);
     else if (this.grounded) this.ski(input, dt);
     else this.fly(dt);
@@ -283,10 +283,10 @@ export class SkierSim {
     const force = impact * (1 + smoothstep(20 * RAD, 85 * RAD, tilt)) + (tilt > TUNE.crashTilt ? speed * 0.08 : 0);
     if (force > TUNE.wipeImpact) return this.wipe('landing', force);
     if (force > TUNE.crashImpact || tilt > TUNE.crashTilt || across > 65 * RAD) return this.crash(Math.max(force, 7), 'landing');
-    const rough = clamp(smoothstep(9 * RAD, TUNE.crashTilt, tilt) + smoothstep(10, TUNE.crashImpact, impact) * 0.6, 0, 1);
+    const rough = clamp(smoothstep(9 * RAD, TUNE.crashTilt, tilt) + smoothstep(13, TUNE.crashImpact, impact) * 0.6, 0, 1);
     this.v.multiplyScalar(1 - 0.3 * rough);
     this.wobble = rough * 1.1;
-    this.compress = clamp(impact / 9, 0.15, 1);
+    this.compress = clamp(impact / 13, 0.15, 1);
     this.events.push({ type: 'land', impact, rough, air: this.air });
   }
 

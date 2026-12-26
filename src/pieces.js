@@ -51,7 +51,7 @@ export const PIECES = {
     label: 'Slalom',
     params: {
       count: { label: 'Pylons', min: 1, max: 8, step: 1, def: 4 },
-      spacing: { label: 'Spacing', min: 14, max: 40, step: 2, def: 24, unit: ' m' },
+      spacing: { label: 'Spacing', min: 14, max: 50, step: 2, def: 34, unit: ' m' },
       steep: { ...P.steep, def: 16 },
       width: { ...P.width, def: 14 },
     },
@@ -144,9 +144,12 @@ export function decodeTrack(code) {
   }
 }
 
+// Raise this when handling or piece shapes change enough that old times and ghosts are not comparable.
+const RULES = 2;
+
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {
-  const s = JSON.stringify(track.pieces);
+  const s = RULES + JSON.stringify(track.pieces);
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return track.id + '-' + (h >>> 0).toString(36);

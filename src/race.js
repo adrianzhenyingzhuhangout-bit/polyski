@@ -256,7 +256,7 @@ export class Race {
     this.camUp.lerp(this.wantUp, k(loop ? 12 : 4)).normalize();
     const rag = this.ragdoll && sim.mode === 'wiped';
     this.focus.lerp(rag ? this.ragdoll.centre : this.p, rag ? k(14) : 1);
-    const v = Math.min(1, sim.speed / 38);
+    const v = Math.min(1, sim.speed / 46);
     const dist = (rag ? 7.5 : 5.4 + v * 0.8);
     const right = new T.Vector3().crossVectors(this.camDir, this.camUp).normalize();
     const up = new T.Vector3().crossVectors(right, this.camDir).normalize().lerp(this.camUp, 0.6).normalize();
@@ -270,7 +270,7 @@ export class Race {
     }
     camera.up.copy(this.camUp);
     camera.lookAt(new T.Vector3().copy(this.focus).addScaledVector(this.camDir, rag ? 0 : 5).addScaledVector(up, rag ? 0.4 : 1.0));
-    const fov = 62 + v * v * 24;
+    const fov = 62 + v * v * 30;
     this.fov += (fov - this.fov) * k(4);
     camera.fov = this.fov;
     // Narrow windows still need to see the sides of the run.
