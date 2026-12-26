@@ -7,6 +7,7 @@ import { TRACKS } from './tracks.js';
 import { runOutline } from './icons.js';
 import { Online } from './online.js';
 import { pinBoxes } from './admin.js';
+import { Confetti } from './confetti.js';
 import { Tape } from './replay.js';
 import { cleanTrack, decodeTrack, encodeTrack, makePiece, newId, trackKey } from './pieces.js';
 import { bestFor, customTracks, deleteCustom, saveBest, saveCustom, saveSettings, settings } from './store.js';
@@ -14,6 +15,7 @@ import { bestFor, customTracks, deleteCustom, saveBest, saveCustom, saveSettings
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('view'));
 const sound = new Sound();
+const confetti = new Confetti($('confetti'));
 const keys = { left: false, right: false, up: false, down: false };
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
 
@@ -42,6 +44,7 @@ const clearKeys = () => { for (const k in keys) keys[k] = false; };
 
 function setEnded(on) {
   ended = on;
+  if (!on) confetti.stop();
   document.body.classList.toggle('ended', on);
 }
 
@@ -358,10 +361,8 @@ function raceEvent(e) {
   if (e.type === 'go') { $('hint').hidden = true; hintDone = true; }
   if (e.type === 'checkpoint') {
     gates();
-    const old = race.practice || race.replay ? null : race.best?.splits[e.index];
     const el = $('hud-split');
-    el.textContent = old ? gap(e.time - old) : clock(e.time);
-    el.className = old ? (e.time <= old ? 'ahead' : 'behind') : '';
+    el.replaceChildren(...compare(e.index, e.time));
     el.hidden = false;
     clearTimeout(splitTimer);
     splitTimer = setTimeout(() => { el.hidden = true; }, 2600);
@@ -370,28 +371,45 @@ function raceEvent(e) {
   if (e.type === 'finish') finish(e);
 }
 
+// Time and speed at a checkpoint or the finish, set against your best run: green gained, red lost.
+function compare(i, time) {
+  const best = race.practice || race.replay ? null : race.best;
+  const speed = race.sim.speeds[i];
+  const chip = (text, gain) => Object.assign(document.createElement('span'), { textContent: text, className: gain > 0 ? 'ahead' : gain < 0 ? 'behind' : '' });
+  const old = best?.splits[i];
+  const was = best?.speeds[i];
+  const dv = Math.round(speed * 3.6) - Math.round(was * 3.6);
+  return [
+    Number.isFinite(old) ? chip(`${gap(time - old)} s`, old - time) : chip(clock(time), 0),
+    Number.isFinite(was) ? chip(`${dv < 0 ? '-' : '+'}${Math.abs(dv)} km/h`, dv) : chip(`${Math.round(speed * 3.6)} km/h`, 0),
+  ];
+}
+
 function finish(e) {
   const { track } = stage;
   if (race.replay) return replayed(e.time);
   const old = race.best;
+  const diff = compare(race.sim.splits.length - 1, e.time);
+  $('hud-split').hidden = true;
   const best = !race.practice && (!old || e.time < old.time);
   if (best) {
-    saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), frames: race.frames.slice(), tape: race.tape.data });
+    saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), speeds: race.sim.speeds.slice(), frames: race.frames.slice(), tape: race.tape.data });
     race.beaten = true;
   }
   const lines = [];
   if (race.practice) lines.push('Practice run');
-  else if (best && old) lines.push(`New best, ${gap(e.time - old.time)}`);
+  else if (best && old) lines.push('New personal best');
   else if (best) lines.push('First time on the board');
-  else lines.push(`${gap(e.time - old.time)} to your best`);
+  else lines.push(`Your best is ${clock(old.time)}`);
   const buttons = [['Ski again', restart, true]];
   if (!race.practice && bestFor(trackKey(track))?.tape) buttons.push(['Watch best run', () => watch(track)]);
   const others = testing || track.review ? [] : levelsIn(tabOf(track)).filter((t) => !t.review);
   const next = others[others.findIndex((t) => t.id === track.id) + 1];
   if (next && next.id !== track.id && others.some((t) => t.id === track.id)) buttons.push(['Next level', () => { selected = next; tab = tabOf(next); play(); }]);
   buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
-  card({ title: 'Finished', big: clock(e.time), text: lines.join('\n'), buttons });
+  card({ title: 'Finished', big: clock(e.time), text: lines.join('\n'), buttons, diff: race.practice ? [] : diff.slice(old ? 0 : 1) });
   setEnded(true);
+  if (best && old) confetti.fire();
 }
 
 function replayed(time) {
@@ -431,10 +449,11 @@ function pause(on) {
   } else $('card').hidden = true;
 }
 
-function card({ title, big = '', text = '', buttons, low = false }) {
+function card({ title, big = '', text = '', diff = [], buttons, low = false }) {
   $('card-title').textContent = title;
   $('card-big').textContent = big;
   $('card-text').textContent = text;
+  $('card-diff').replaceChildren(...diff);
   $('card-actions').replaceChildren(...buttons.map(([label, fn, main]) => {
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, onclick: fn });
     if (main) b.className = 'main';

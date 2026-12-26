@@ -36,8 +36,21 @@ export function bestFor(key) {
   const b = read('best.' + key, null);
   if (!b || !Number.isFinite(b.time)) return null;
   const frames = Array.isArray(b.frames) && b.frames.every((f) => finite(f, 14)) ? b.frames : null;
-  return { time: b.time, splits: Array.isArray(b.splits) ? b.splits : [], frames, tape: Tape.valid(b.tape) ? b.tape : null };
+  const splits = finite(b.splits, b.splits?.length) ? b.splits : [];
+  const speeds = finite(b.speeds, splits.length) ? b.speeds : speedsFrom(frames, splits);
+  return { time: b.time, splits, speeds, frames, tape: Tape.valid(b.tape) ? b.tape : null };
 }
+// Best runs saved before speeds were kept still have the ghost, which shows how fast it was moving.
+function speedsFrom(frames, splits) {
+  const gap = 8 / 120; // seconds between ghost frames
+  if (!frames || frames.length < 3) return [];
+  return splits.map((t) => {
+    const i = Math.min(frames.length - 2, Math.max(1, Math.round(t / gap) - 1));
+    const a = frames[i - 1], b = frames[i + 1];
+    return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / (2 * gap);
+  });
+}
+
 export function saveBest(key, best) {
   // The time matters more than the ghost if storage is nearly full.
   if (!write('best.' + key, best)) { write('best.' + key, { ...best, frames: null }); memory['best.' + key] = best; }

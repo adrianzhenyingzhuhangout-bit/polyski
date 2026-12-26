@@ -49,7 +49,8 @@
 </main>
 
 <div id="hud">
-  <div id="hud-top"><span id="hud-gates"></span><span id="hud-split" hidden></span></div>
+  <div id="hud-top"><span id="hud-gates"></span></div>
+  <div id="hud-split" class="diff" role="status" hidden></div>
   <div id="hud-buttons"><button id="hud-view" type="button">View</button><button id="hud-menu" type="button">Pause</button></div>
   <div id="hud-time">0:00.000</div>
   <div id="hud-speed"><b>0</b> km/h
@@ -72,9 +73,12 @@
   </div>
 </div>
 
+<canvas id="confetti" aria-hidden="true" hidden></canvas>
+
 <section id="card" hidden aria-live="polite">
   <h2 id="card-title"></h2>
   <p id="card-big"></p>
+  <div id="card-diff" class="diff"></div>
   <p id="card-text"></p>
   <div class="row" id="card-actions"></div>
 </section>

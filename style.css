@@ -77,8 +77,13 @@ h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 #hud-gates, #hud-time, #hud-speed { background: rgb(18 38 61 / .84); }
 #hud-gates { padding: 2px 14px; } #hud-gates:empty { display: none; }
 #hud-top { position: absolute; left: 20px; top: 16px; display: flex; gap: 14px; align-items: baseline; font-size: 20px; font-weight: 700; }
-#hud-split { font-variant-numeric: tabular-nums; padding: 2px 12px; background: var(--ink); }
-#hud-split.ahead { background: #14804a; } #hud-split.behind { background: #b8261e; }
+.diff { display: flex; gap: 6px; justify-content: center; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+.diff:empty { display: none; }
+.diff span { padding: 2px 16px; background: var(--ink); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); white-space: nowrap; }
+.diff .ahead { background: #14804a; } .diff .behind { background: #b8261e; }
+#hud-split { position: absolute; left: 0; right: 0; top: 76px; }
+#card-diff { margin: 6px 0; font-size: 22px; }
+#confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #hud-buttons { position: absolute; right: 16px; top: 12px; display: flex; gap: 6px; }
 #hud-buttons button { background: rgb(255 255 255 / .9); color: var(--ink); }
 #hud-time { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 8px 26px; clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); font-size: 46px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }

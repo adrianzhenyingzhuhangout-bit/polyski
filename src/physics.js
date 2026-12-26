@@ -110,6 +110,7 @@ export class SkierSim {
     this.nextGate = gate;
     this.finished = false;
     this.splits = [];
+    this.speeds = []; // at each of those moments
     this.down = new Set(); // cones already knocked over
   }
 
@@ -491,6 +492,7 @@ export class SkierSim {
     const t = this.time - DT * (b / (b - a));
     this.nextGate++;
     this.splits.push(t);
+    this.speeds.push(this.speed);
     if (gate.type === 'finish') {
       this.finished = true;
       this.time = t;
