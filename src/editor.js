@@ -18,10 +18,9 @@ const CROWDED = `A level can have up to ${MAX_BEARS} bears.`;
 const POSTED = `A level can have up to ${MAX_SIGNS} signs.`;
 const DETAIL = 'This level has as much paint as it can hold.';
 const LUMPY = 'This level has as many moguls as it can hold.';
-const TOOLS = ['cone', 'rock', 'tree', 'sign', 'bear', 'ramp', 'ice', 'soil', 'mogul'];
+const TOOLS = ['cone', 'rock', 'tree', 'sign', 'bear', 'ramp', 'texture', 'mogul'];
 const BRUSHES = {
-  ice: { title: 'Ice brush', width: { label: 'Width', min: 1, max: 20, step: 0.5, unit: ' m' }, ways: ['Ice', 'Snow'], tip: 'Press and hold on the track to paint. Drag beside the track to look around.' },
-  soil: { title: 'Soil brush', width: { label: 'Width', min: 1, max: 20, step: 0.5, unit: ' m' }, ways: ['Soil', 'Snow'], tip: 'Press and hold on the track to paint. Drag beside the track to look around.' },
+  texture: { title: 'Texture brush', width: { label: 'Width', min: 1, max: 20, step: 0.5, unit: ' m' }, ways: ['Ice', 'Soil', 'Snow'], tip: 'Press and hold on the track to paint. Drag beside the track to look around.' },
   mogul: { title: 'Mogul brush', width: { label: 'Width', min: 2, max: 8, step: 0.5, unit: ' m' }, ways: ['Raise', 'Flatten'], tip: 'Press and hold on the track. The longer you hold, the higher the snow. Drag beside the track to look around.' },
 };
 const PILE = 1.1; // metres a second under a held brush
@@ -45,7 +44,7 @@ export class Editor {
     this.laying = false; // clicking adds stops to the picked bear's path
     this.clock = 0; // for bears out walking
     this.tool = null; // one of TOOLS while placing or painting
-    this.brushes = { ice: { width: 3, on: true }, soil: { width: 3, on: true }, mogul: { width: 4, on: true } };
+    this.brushes = { texture: { width: 3, way: 0 }, mogul: { width: 4, way: 0 } }; // `way`: which of its ways is picked
     this.stroke = null; // the brush stroke being painted
     this.hit = Course.hit();
 
@@ -447,7 +446,7 @@ export class Editor {
         const k = i * cols + c;
         const was = bumps[k];
         // Round on top however long it is held, and never lower than it was.
-        const now = this.brush.on ? Math.max(was, Math.min(top * near, was + by * near)) : Math.max(0, was - by * 1.6 * near);
+        const now = this.brush.way === 0 ? Math.max(was, Math.min(top * near, was + by * near)) : Math.max(0, was - by * 1.6 * near);
         if (now === was) continue;
         bumps[k] = now;
         this.stroke.pieces.add(samples[i].piece);
@@ -478,7 +477,7 @@ export class Editor {
   dab(s, x, radius, run) {
     const { samples, paint } = this.stage.course;
     const { cols, rows, cell } = PAINT;
-    const ground = !this.brush.on ? SNOW_ON : this.tool === 'ice' ? ICE_ON : SOIL_ON;
+    const ground = [ICE_ON, SOIL_ON, SNOW_ON][this.brush.way];
     for (let row = Math.max(0, Math.floor((s - radius) / cell)); row * cell <= s + radius; row++) {
       const a = samples[row >> 1];
       if (!a || a.run !== run) continue;
@@ -506,7 +505,7 @@ export class Editor {
     this.stroke = null;
     if (!pieces.size) {
       this.past.pop();
-      if (piles && keep && this.brush.on) this.say('Moguls keep clear of the edges, gaps, the finish and the skier at the start.');
+      if (piles && keep && this.brush.way === 0) this.say('Moguls keep clear of the edges, gaps, the finish and the skier at the start.');
       return this.buttons();
     }
     for (const id of pieces) {
@@ -761,11 +760,13 @@ export class Editor {
     const kinds = ways.map((text, i) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', id: 'brush-' + text.toLowerCase(), textContent: text });
       b.className = 'half';
-      b.setAttribute('aria-pressed', String(brush.on === !i));
-      b.onclick = () => { brush.on = !i; this.panel(); };
+      b.setAttribute('aria-pressed', String(brush.way === i));
+      b.onclick = () => { brush.way = i; this.panel(); };
       return b;
     });
-    $('ed-params').replaceChildren(this.slider('brush-width', width, brush.width, (v) => { brush.width = v; }, false), ...kinds);
+    const row = Object.assign(document.createElement('div'), { className: 'ways' });
+    row.append(...kinds);
+    $('ed-params').replaceChildren(this.slider('brush-width', width, brush.width, (v) => { brush.width = v; }, false), row);
   }
 
   itemPanel() {

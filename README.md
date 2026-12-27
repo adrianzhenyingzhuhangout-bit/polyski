@@ -62,8 +62,8 @@ The buttons above the strip put things on the track:
 - Bear walks a path you set. "Add stops" lets you click the track to lengthen the path, and stops can be dragged. It goes there and back, or round, at the speed you pick, and carries on into the pieces next to its own. It keeps off gaps, loops and the finish. Touch one at any speed and it mauls you, which ends the run. A level can have 20.
 - Ramp goes on straights only, and can stand across the joint where one straight meets the next. Its rotation is free: "Jump" points it up the way you ski, "Landing" turns it to slope down. Side tilt leans it over, which throws you into a roll as you leave it. Its back and sides are solid.
 - Mogul brush heaps up snow where you press and hold: the longer you hold, the higher it gets, up to about a third of its width. Its Flatten setting takes snow away again.
-- Ice brush paints ice where you press and hold, as wide as you set it. Its Snow setting paints snow back. Drag beside the track to look around while you paint. The "All ice" box of a piece covers all of it at once.
-- Soil brush and "All soil" do the same with bare soil. Skis hold about half as well on it as on snow, and it drags: on a slope of less than about 9 degrees you come to a stop. It is a little bumpy to ski on.
+- Texture brush paints ice, soil or snow where you press and hold, as wide as you set it. Drag beside the track to look around while you paint. The "All ice" and "All soil" boxes of a piece cover all of it at once.
+- Skis hold about half as well on soil as on snow, and it drags: on a slope of less than about 9 degrees you come to a stop. It is a little bumpy to ski on.
 
 Levels made when there were still pieces with rows of cones or rocks load as straights with the same cones and rocks on them.
 

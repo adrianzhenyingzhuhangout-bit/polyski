@@ -156,7 +156,7 @@ body.ended #hud-buttons, body:has(#card:not([hidden])) #touch { display: none !i
 #ed-from { margin-top: 10px; padding-top: 8px; border-top: 2px solid var(--line); }
 #ed-from[hidden] { display: none; }
 #ed-from button { width: 100%; margin-top: 4px; }
-#ed-params .half { font-size: 15px; } #ed-params .half[aria-pressed=true] { background: var(--gold); }
+#ed-params .half { font-size: 15px; } #ed-params .ways { grid-column: 1 / -1; display: flex; gap: 8px; } #ed-params .ways button { flex: 1; min-width: 0; padding-inline: 4px; } #ed-params .half[aria-pressed=true] { background: var(--gold); }
 #ed-strip, #ed-add { position: relative; display: flex; gap: 4px; overflow-x: auto; }
 #ed-strip { padding-bottom: 8px; align-items: center; }
 #ed-strip span { flex: none; padding: 0 10px; font-weight: 700; }
