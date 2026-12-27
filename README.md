@@ -92,6 +92,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/confetti.js` | Confetti for a new personal best |
 | `src/replay.js` | Records the keys held on each step, to play a best run back exactly |
 | `src/editor.js` | Track editor |
+| `src/community.js` | Community levels that come with the game, as codes. Add one there with its difficulty, maker and length |
 | `src/keys.js` | Arrows and WASD |
 | `src/bot.js` | Skis runs with the same four keys. Used on the menu and by the tests |
 | `src/pilot.js` | Plans the menu skier's run ahead of time, trying other ways past every fall |

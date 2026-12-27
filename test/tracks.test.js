@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from '../src/tracks.js';
+import { COMMUNITY } from '../src/community.js';
+import { LENGTHS } from '../src/length.js';
 import { buildCourse } from '../src/course.js';
 import { cleanTrack, decodeTrack, encodeTrack, makePiece, PIECES, trackKey, GRADES, PAINT, packPaint, unpackPaint } from '../src/pieces.js';
 import { SkierSim } from '../src/physics.js';
@@ -230,4 +232,16 @@ test('arrows and WASD both ski, whatever the keyboard layout', () => {
   assert.equal(key('Numpad4', 'ArrowLeft'), 'left');
   assert.equal(key('', 'a'), 'left', 'on a phone');
   for (const k of [['KeyR', 'r'], ['KeyT', 't'], ['KeyC', 'c'], ['Escape', 'Escape']]) assert.equal(key(...k), undefined);
+});
+
+test('community levels that come with the game load as they were shared', () => {
+  assert.ok(COMMUNITY.length >= 4);
+  const all = [...TRACKS, ...COMMUNITY];
+  assert.equal(new Set(all.map((t) => t.id)).size, all.length);
+  for (const t of COMMUNITY) {
+    assert.ok(t.name && t.by && t.tab === 'community' && Object.hasOwn(GRADES, t.grade) && LENGTHS.some(([, l]) => l === t.length), t.id);
+    assert.equal(buildCourse(t).overlaps().size, 0, t.name);
+    assert.deepEqual(decodeTrack(encodeTrack(t)).pieces, t.pieces);
+    assert.equal(trackKey(t), trackKey(Object.assign(decodeTrack(encodeTrack(t)), { id: t.id })), 'keeps its best times');
+  }
 });

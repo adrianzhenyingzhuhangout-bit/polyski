@@ -4,6 +4,7 @@ import { Race, slice } from './race.js';
 import { Editor } from './editor.js';
 import { Sound } from './sound.js';
 import { TRACKS } from './tracks.js';
+import { COMMUNITY } from './community.js';
 import { Timer, lengthOf } from './length.js';
 import { gradeIcon, runOutline } from './icons.js';
 import { Wardrobe } from './wardrobe.js';
@@ -95,7 +96,7 @@ const TABS = ['official', 'community', 'custom'];
 const tabOf = (t) => t.tab || (TRACKS.includes(t) ? 'official' : 'custom');
 const levelsIn = (name) => ({
   official: () => [...TRACKS, ...online.official],
-  community: () => [...online.review, ...online.community],
+  community: () => [...online.review, ...COMMUNITY, ...online.community],
   custom: customTracks,
 })[name]();
 const sameLevel = (a, b) => a === b || (trackKey(a) === trackKey(b) && a.theme === b.theme);
@@ -200,13 +201,7 @@ function say(text) { note = text; $('levels-note').textContent = text || emptyNo
 
 function emptyNote() {
   if (tab === 'custom') return customTracks().length ? '' : 'Nothing here yet. Build a level, or load a code.';
-  if (tab === 'official' || levelsIn(tab).length) return '';
-  return {
-    loading: 'Loading community levels.',
-    ready: 'No community levels yet. Submit one of yours from the Custom tab.',
-    lost: "Community levels can't be reached right now.",
-    off: 'Community levels are not available here.',
-  }[online.state];
+  return tab === 'community' && online.state === 'lost' ? "The other community levels can't be reached right now." : '';
 }
 
 // Redraws the menu. The picked level may have been changed or removed since, here or by an admin.
@@ -214,7 +209,9 @@ function list() {
   const levels = levelsIn(tab);
   const before = selected;
   const everywhere = TABS.flatMap(levelsIn);
-  selected = everywhere.find((t) => t.id === selected.id) || levels[0] || TRACKS[0];
+  const find = (id) => everywhere.find((t) => t.id === id);
+  const { review } = selected; // once approved, it goes on under another name
+  selected = find(selected.id) || (review && find(online.sharedId(review.lid, review.uid))) || levels[0] || TRACKS[0];
   for (const name of TABS) $('tab-' + name).setAttribute('aria-selected', String(name === tab));
   const focused = $('runs').contains(document.activeElement);
   bylines = [];
@@ -266,13 +263,15 @@ let bylines = [];
 function showLengths() {
   for (const [el, t] of bylines) {
     const time = timer.of(t);
-    el.textContent = [time ? lengthOf(time) : '', t.by ? `by ${t.by}` : ''].filter(Boolean).join(', ');
+    el.textContent = [t.length || (time ? lengthOf(time) : ''), t.by ? `by ${t.by}` : ''].filter(Boolean).join(', ');
   }
   const time = timer.of(selected);
   const line = $('run-length');
   if (!line) return;
-  line.hidden = time === null;
-  line.lastElementChild.textContent = time ? `${lengthOf(time)}, about ${roughly(time)}` : 'Timing it';
+  const label = selected.length || (time ? lengthOf(time) : '');
+  line.hidden = time === null && !label;
+  // Only goes with a time that agrees with it
+  line.lastElementChild.textContent = !label ? 'Timing it' : time && lengthOf(time) === label ? `${label}, about ${roughly(time)}` : label;
 }
 
 const STATUS = {
@@ -291,7 +290,7 @@ function adminActions() {
   $('admin-off').textContent = asking ? 'Cancel' : 'Leave admin';
   const t = selected;
   const custom = tabOf(t) === 'custom';
-  box.hidden = !admin || !online.db || TRACKS.includes(t) || tabOf(t) !== tab;
+  box.hidden = !admin || !online.db || TRACKS.includes(t) || COMMUNITY.includes(t) || tabOf(t) !== tab;
   if (box.hidden) { box.replaceChildren(); box.dataset.for = ''; return; }
   // Leave an open menu or a half-confirmed button alone while nothing about the level has changed.
   const live = custom ? online.shared(t) : null;

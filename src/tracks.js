@@ -10,7 +10,6 @@ const jump = (lip, gap, drop, steep, o) => m('jump', { lip, gap, drop, steep, ..
 const check = (steep, o) => m('checkpoint', { steep, ...o });
 const rows = (type, o) => rowsPiece({ type, ...o }); // cones or rocks at set spots, spelled out below
 const wide = { width: 16, walls: true };
-const thin = { width: 6, walls: false };
 
 const LEVELS = [
   {
@@ -59,16 +58,6 @@ const LEVELS = [
       m('loop', { dir: L, radius: 12, steep: 16 }), straight(30, 18, { width: 10, walls: true, ice: true }), turn(R, 60, 50, 14, 32, { width: 9 }),
       m('bumps', { count: 3, height: 1, steep: 22, width: 10 }), check(16, { width: 10 }), turn(L, 140, 40, 13, 40, { width: 9 }),
       straight(50, 32, { width: 9 }), jump(8, 44, 20, 34), straight(70, 34), straight(44, 18), turn(R, 50, 60, 12, 24),
-    ],
-  },
-  {
-    id: 'buffed-first-snow', name: 'BUFFED First Snow', theme: 'day', grade: 'blue', by: 'Leonardo',
-    pieces: [
-      straight(50, 18, thin), turn(R, 45, 70, 15, 16, thin), turn(L, 80, 64, 14, 20, thin), straight(40, 18, thin),
-      check(16, thin), turn(R, 90, 60, 14, 22, thin),
-      straight(108, 15, { ...thin, ice: true, items: [18, 42, 66, 90].flatMap((at, row) => [0.1, 1.1, 2.1, 3.1, 4.1].map((x) => ['cone', at, row % 2 ? x : -x])) }),
-      m('bumps', { count: 2, height: 0.6, steep: 14, ...thin }), turn(L, 60, 44, 14, 18, { width: 11, walls: false }), jump(2, 20, 4, 20, thin), straight(40, 17, thin),
-      turn(L, 50, 32, 13, 16, thin), turn(R, 55, 32, 13, 16, thin), straight(30, 16, { ...thin, ice: true }), straight(24, 16, thin),
     ],
   },
 ];
