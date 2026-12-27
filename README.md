@@ -44,7 +44,9 @@ Every level gets a length label by itself: very short (under 10 s), short (under
 
 ## Editor
 
-A level is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it.. Levels save in the browser as you work. Share gives a code to send to others.
+A level is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it. Levels save in the browser as you work. Share gives a code to send to others.
+
+Cmd+C and Cmd+V (Ctrl on Windows) copy and paste whatever is picked, also into another level. A piece goes in after the selected one, with everything that is on it. Cones, rocks, trees, signs, bears and ramps land where the mouse points, or next to the original if it has not moved.
 
 Turns come with signs: a board at the start with the way round, the speed good skis can hold through it and its slope, and arrows along the outside. They stand clear of the run. "Turn signs" switches them off for one turn, and "On all turns" for the whole level.
 

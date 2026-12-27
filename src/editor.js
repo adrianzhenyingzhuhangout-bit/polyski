@@ -36,6 +36,8 @@ export class Editor {
     this.pointers = new Map();
     this.active = false;
     this.item = null; // the picked cone, rock or ramp: { piece, k }
+    this.board = null; // what was copied last, a piece or something on one. Stays when changing levels.
+    this.cursor = null; // where the mouse is, if it has moved since the last copy or paste
     this.laying = false; // clicking adds stops to the picked bear's path
     this.clock = 0; // for bears out walking
     this.tool = null; // one of TOOLS while placing or painting
@@ -136,17 +138,73 @@ export class Editor {
   }
 
   copyPiece() {
-    const p = this.track.pieces[this.sel];
-    if (!p || this.track.pieces.length >= MAX_PIECES) return;
+    if (this.track.pieces[this.sel]) this.insertPiece(this.track.pieces[this.sel]);
+  }
+
+  // Puts a copy of a piece after the picked one, with everything on it.
+  insertPiece(p) {
+    const { pieces } = this.track;
     this.item = null;
     this.leaveBrush();
-    if (p.items && this.itemCount() + p.items.length > MAX_ITEMS) return this.say(FULL);
+    if (pieces.length >= MAX_PIECES) return this.say(`A level can have up to ${MAX_PIECES} pieces.`);
+    const no = this.noRoom(p.items || []);
+    if (no) return this.say(no);
     if (p.paint && this.paintCount() + p.paint.length > MAX_PAINT) return this.say(DETAIL);
     if (p.moguls && this.snowCount() + p.moguls.length > MAX_SNOW) return this.say(LUMPY);
     this.remember();
-    this.track.pieces.splice(++this.sel, 0, copy(p));
+    this.sel = Math.min(this.sel + 1, pieces.length);
+    pieces.splice(this.sel, 0, copy(p));
     this.changed(true);
     this.lookAtPiece();
+  }
+
+  // ---- Copy and paste ----
+
+  copyPicked() {
+    const { piece, k } = this.item || {};
+    const picked = this.item ? this.itemsOf(piece)[k] : this.track.pieces[this.sel];
+    if (!picked) return this.say('Pick something to copy first.');
+    this.board = copy(this.item ? { item: picked } : { part: picked });
+    this.cursor = null;
+    this.say(this.item ? `Copied the ${picked[0]}. Point at the track to choose where to paste it.` : `Copied the ${PIECES[picked.type].label.toLowerCase()}.`);
+  }
+
+  paste() {
+    if (this.stroke || this.drag) return;
+    if (!this.board) return this.say('Copy something first.');
+    if (this.board.part) return this.insertPiece(this.board.part);
+    const { item } = this.board;
+    this.leaveBrush();
+    const spot = (this.cursor && this.spotAt(this.cursor)) || this.besides(item);
+    if (!spot) return this.say(`There is no room for the ${item[0]} here. Point at the track to choose a place.`);
+    if (this.putItem(copy(item), spot)) this.cursor = null;
+  }
+
+  // A free spot for a copy: a little further down the run than what is picked, or on the picked piece.
+  besides(item) {
+    const { samples, cones, solids, bears, ramps } = this.stage.course;
+    const [kind] = item;
+    const from = this.found();
+    const own = samples.filter((s) => s.piece === this.sel);
+    const at = from ? samples.findIndex((s) => s.piece === from.piece && s.m === Math.floor(from.m)) : samples.indexOf(own[own.length >> 1]);
+    if (at < 0) return null;
+    const x = from ? from.x : 0;
+    const gap = kind === 'ramp' ? Math.ceil(item[4]) + 1 : kind === 'cone' ? 2 : 4;
+    const taken = [...cones, ...solids, ...bears, ...ramps];
+    const tries = from ? [] : [at];
+    for (let n = 1; n < 30; n++) tries.push(at + n * gap);
+    for (let n = 1; n < 30; n++) tries.push(at - n * gap);
+    for (const i of tries) {
+      const s = samples[i];
+      if (!s || this.refuse(kind, s)) continue;
+      // All of a ramp has to fit on its straight
+      if (kind === 'ramp' && (s.m < item[4] / 2 || s.m + item[4] / 2 > this.track.pieces[s.piece].len)) continue;
+      const side = Math.max(0, s.w / 2 - 0.5);
+      const spot = { piece: s.piece, m: s.m, x: Math.min(side, Math.max(-side, x)) };
+      const near = (o) => o.piece === s.piece && Math.abs(o.m - s.m) < gap * 0.6 && Math.abs(o.x - spot.x) < gap * 0.6;
+      if (!taken.some(near)) return spot;
+    }
+    return null;
   }
 
   remove() {
@@ -239,20 +297,31 @@ export class Editor {
     return ground?.object.userData.item || null;
   }
 
+  // Why these things cannot be added to the level, or nothing if they can.
+  noRoom(items) {
+    const more = (kind) => items.filter((o) => o[0] === kind).length;
+    if (items.length && this.itemCount() + items.length > MAX_ITEMS) return FULL;
+    if (more('sign') && this.countOf('sign') + more('sign') > MAX_SIGNS) return POSTED;
+    if (more('bear') && this.countOf('bear') + more('bear') > MAX_BEARS) return CROWDED;
+    return '';
+  }
+
   addItem(kind, spot) {
-    const no = this.refuse(kind, spot);
-    if (no) return this.say(no);
-    if (this.itemCount() >= MAX_ITEMS) return this.say(FULL);
-    if (kind === 'sign' && this.countOf('sign') >= MAX_SIGNS) return this.say(POSTED);
-    if (kind === 'bear' && this.countOf('bear') >= MAX_BEARS) return this.say(CROWDED);
-    this.remember();
-    const items = this.itemsOf(spot.piece);
     // The rest takes its default. A bear starts out walking across the run.
     const more = { sign: ['Your message'], bear: [0, [[0, spot.x > 0 ? -7 : 7]]] }[kind] || [];
-    items.push(cleanItem([kind, spot.m, spot.x, null, null, ...more]));
-    this.selectItem({ piece: spot.piece, k: items.length - 1 }, true);
     // Ready to type, except on phones, where the keyboard would cover the level.
-    if (kind === 'sign' && !matchMedia('(pointer: coarse)').matches) $('sign-text').select();
+    if (this.putItem([kind, 0, 0, null, null, ...more], spot) && kind === 'sign' && !matchMedia('(pointer: coarse)').matches) $('sign-text').select();
+  }
+
+  // Puts something down and picks it. Returns whether there was room.
+  putItem(raw, spot) {
+    const no = this.refuse(raw[0], spot) || this.noRoom([raw]);
+    if (no) { this.say(no); return false; }
+    this.remember();
+    const items = this.itemsOf(spot.piece);
+    items.push(cleanItem([raw[0], spot.m, spot.x, ...raw.slice(3)]));
+    this.selectItem({ piece: spot.piece, k: items.length - 1 }, true);
+    return true;
   }
 
   removeItem() {
@@ -805,6 +874,7 @@ export class Editor {
     el.addEventListener('pointermove', (e) => {
       const p = this.pointers.get(e.pointerId);
       if (!this.active) return;
+      if (e.pointerType !== 'touch') this.cursor = { clientX: e.clientX, clientY: e.clientY };
       if (this.brush && (this.stroke ? this.stroke.pointer === e.pointerId : !p && e.pointerType !== 'touch')) this.hover = { clientX: e.clientX, clientY: e.clientY };
       if (!p) return;
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -841,7 +911,7 @@ export class Editor {
     };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
-    el.addEventListener('pointerleave', () => { this.hover = null; if (!this.stroke) this.ring(null); });
+    el.addEventListener('pointerleave', () => { this.hover = this.cursor = null; if (!this.stroke) this.ring(null); });
     el.addEventListener('wheel', (e) => {
       if (!this.active) return;
       e.preventDefault();
@@ -913,6 +983,10 @@ export class Editor {
     if (mod && e.key.toLowerCase() === 'z') { e.shiftKey ? this.redo() : this.undo(); return true; }
     if (mod && e.key.toLowerCase() === 'y') { this.redo(); return true; }
     if (mod && e.key.toLowerCase() === 'd') { this.copyPiece(); return true; }
+    if (mod && !e.shiftKey && !e.altKey && !e.repeat) {
+      if (e.key.toLowerCase() === 'c') { this.copyPicked(); return true; }
+      if (e.key.toLowerCase() === 'v') { this.paste(); return true; }
+    }
     if (mod) return false;
     if (e.key === 'Delete' || e.key === 'Backspace') { if (!this.brush) this.remove(); return true; }
     if (e.key === 'Escape' && this.laying) { this.laying = false; this.panel(); return true; }

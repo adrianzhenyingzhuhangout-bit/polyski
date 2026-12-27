@@ -591,7 +591,7 @@ addEventListener('keydown', (e) => {
       else if (ended) race.soft ? backToCheckpoint() : restart();
     } else if (e.key === 'Escape') { if (ended) leaveRace(); else pause(!paused); } else return;
     e.preventDefault();
-  } else if (screen === 'editor' && !typing) {
+  } else if (screen === 'editor' && (!typing || (e.target.matches('select') && (e.ctrlKey || e.metaKey)))) {
     if (editor.key(e)) e.preventDefault();
   } else if (screen === 'menu' && $('menu').dataset.view === 'skier') {
     if (e.key === 'Escape') goHome();
