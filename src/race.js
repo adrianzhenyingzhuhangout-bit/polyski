@@ -6,6 +6,7 @@ import { Course } from './course.js';
 import { Skier, Ragdoll, newJoints, JOINTS } from './skier.js';
 import { Trails, Spray, Powder } from './effects.js';
 import { Cones } from './cones.js';
+import { Bears } from './bears.js';
 import { Bot } from './bot.js';
 import { dispose } from './course-mesh.js';
 import { Tape, WAIT, BACK } from './replay.js';
@@ -38,7 +39,8 @@ export class Race {
     this.fine = stage.high === false ? 0.4 : 1; // less powder on low detail
     this.cones = new Cones(stage.course, stage.look, stage.mountain.height);
     this.cones.fallen = (i) => this.sim.down.add(i);
-    this.group.add(this.skier.group, this.trails.mesh, this.spray.mesh, this.powder.mesh, this.cones.mesh);
+    this.bears = new Bears(stage.course, stage.mountain.height);
+    this.group.add(this.skier.group, this.bears.group, this.trails.mesh, this.spray.mesh, this.powder.mesh, this.cones.mesh);
     if (ghost) {
       this.ghost = new Skier({ ghost: true });
       this.group.add(this.ghost.group);
@@ -79,12 +81,14 @@ export class Race {
     this.replay?.rewind();
     this.held = false; // waiting at a checkpoint, with the clock running
     this.cones.reset();
+    this.bears.reset();
     this.saved = null;
     this.frames = [];
     this.steps = 0;
     this.acc = 0;
     this.ragdoll = null;
     this.over = 0;
+    this.extra = 0; // seconds since the clock stopped at the finish
     this.trails.clear();
     this.prevQ.copy(sim.q);
     this.snapCamera();
@@ -100,6 +104,7 @@ export class Race {
     if (!this.replay) this.tape.add(BACK);
     sim.down.clear();
     this.cones.reset();
+    this.bears.reset();
     this.waiting = this.held = true;
     this.acc = 0;
     this.ragdoll = null;
@@ -144,6 +149,7 @@ export class Race {
         this.skier.draw(t < 0.5);
       }
     }
+    this.bears.draw(sim.time + this.extra, dt);
     this.marks(dt);
     this.spray.update(dt);
     this.powder.update(dt);
@@ -177,9 +183,11 @@ export class Race {
     sim.step(sim.finished ? COAST : this.bot ? this.bot.think() : keys);
     this.steps++;
     this.cones.step(sim);
+    if (sim.finished) this.extra += DT;
+    this.maul();
     if (this.ragdoll) {
       this.ragdoll.dead = sim.mode === 'wiped';
-      this.ragdoll.step(DT, sim.mode === 'tumble' || sim.mode === 'wiped' ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
+      this.ragdoll.step(DT, !this.bears.attacker && (sim.mode === 'tumble' || sim.mode === 'wiped') ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
       if (this.ragdoll.impact > 6) {
         this.spray.burst(this.ragdoll.centre, ZERO, 10, 4, this.ground());
         this.powder.burst(this.ragdoll.centre, ZERO, 5 * this.fine, 2.5);
@@ -190,6 +198,17 @@ export class Race {
     if (!this.practice && !sim.finished && this.steps % GHOST_EVERY === 0) this.record();
     for (const e of sim.events) this.handle(e);
     sim.events.length = 0;
+  }
+
+  // The bear that got you, at work.
+  maul() {
+    const did = this.bears.tick();
+    if (!did) return;
+    const at = this.ragdoll.centre;
+    this.onEvent({ type: 'maul', what: did });
+    if (did === 'throw') return;
+    this.spray.burst(at, ZERO, 60, 7, this.ground());
+    this.powder.burst(at, ZERO, 26 * this.fine, 4);
   }
 
   ragTether() { return (this.tether ??= new T.Vector3()); }
@@ -207,6 +226,8 @@ export class Race {
       this.spray.burst(sim.p, v.multiplyScalar(0.35), e.type === 'wipe' ? 130 : 70, 5 + speed * 0.12, this.ground());
       this.powder.burst(sim.p, v, 36 * this.fine, 4 + speed * 0.08);
       this.over = 0;
+    } else if (e.type === 'bear') {
+      if (this.ragdoll) this.bears.attack(e.index, this.ragdoll);
     } else if (e.type === 'cone') {
       this.cones.knock(e.index, e.v, e.away);
       this.spray.burst(this.stage.course.cones[e.index].p, e.v.clone().multiplyScalar(0.4), 9, 3.5, this.ground());
@@ -343,7 +364,10 @@ export class Race {
     else if (sim.grounded) this.wantUp.lerp(n, 0.3).normalize();
     this.camUp.lerp(this.wantUp, k(loop ? 12 : 4)).normalize();
     const rag = this.ragdoll && sim.mode === 'wiped';
-    this.focus.lerp(rag ? this.ragdoll.centre : this.p, rag ? k(14) : 1);
+    // While a bear has hold of you the view stays on the bear, as you are all over the place.
+    const bear = rag && this.bears.attacker?.phase === 'bite' && this.bears.attacker.b;
+    if (bear) this.focus.lerp(bear.p.clone().addScaledVector(bear.n, 1.2 * bear.size).addScaledVector(bear.look, bear.size), k(6));
+    else this.focus.lerp(rag ? this.ragdoll.centre : this.p, rag ? k(this.bears.attacker ? 7 : 14) : 1);
     const v = Math.min(1, sim.speed / 46);
     const first = this.first && !this.isBot; // falls included
     this.skier.setFirst(first);

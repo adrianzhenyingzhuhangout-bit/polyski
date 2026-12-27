@@ -95,6 +95,43 @@ export class Sound {
     s.stop(t + 0.6);
   }
 
+  // A bear: a rough low growl that opens up and dies away.
+  roar(len = 1.1, power = 0.5) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.Q.value = 4;
+    f.frequency.setValueAtTime(240, t);
+    f.frequency.linearRampToValueAtTime(950, t + len * 0.3);
+    f.frequency.exponentialRampToValueAtTime(180, t + len);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(power, t + 0.07);
+    g.gain.setValueAtTime(power, t + len * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    const shake = this.ctx.createOscillator(), depth = this.ctx.createGain();
+    shake.frequency.value = 27;
+    depth.gain.value = power * 0.45;
+    shake.connect(depth).connect(g.gain);
+    const breath = this.ctx.createBufferSource();
+    breath.buffer = this.noise;
+    breath.loop = true;
+    breath.connect(f);
+    for (const [tone, bend] of [[74, 1], [111, 1.03]]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(tone, t);
+      o.frequency.linearRampToValueAtTime(tone * 1.5 * bend, t + len * 0.3);
+      o.frequency.linearRampToValueAtTime(tone * 0.7, t + len);
+      o.connect(f);
+      o.start(t);
+      o.stop(t + len);
+    }
+    f.connect(g).connect(this.out);
+    for (const s of [shake, breath]) { s.start(t); s.stop(t + len); }
+  }
+
   // A boot pressing into snow, or tapping on ice.
   crunch(ice) {
     if (!this.ctx) return;
@@ -119,6 +156,8 @@ export class Sound {
     else if (e.type === 'crash') this.thump(0.9);
     else if (e.type === 'wipe') { this.thump(1); this.tone(110, 0.02, 0.5, 0.2, 'sawtooth'); }
     else if (e.type === 'wall' && e.impact > 2) this.thump(Math.min(0.7, e.impact / 16));
+    else if (e.type === 'bear') this.roar();
+    else if (e.type === 'maul') { if (e.what === 'throw') this.roar(1.6, 0.6); else { this.thump(1); this.roar(0.4, 0.3); } }
     else if (e.type === 'cone') { this.thump(0.25); this.tone(190 + Math.random() * 60, 0, 0.09, 0.22, 'square'); }
     else if (e.type === 'rock' || e.type === 'tree' || e.type === 'sign') this.thump(Math.min(1, 0.4 + e.impact / 25));
     else if (e.type === 'checkpoint') { this.tone(660); this.tone(990, 0.09); }

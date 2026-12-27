@@ -72,6 +72,9 @@ export const MAX_PIECES = 120;
 //   ['rock', along, across, size]
 //   ['tree', along, across, size]
 //   ['sign', along, across, size, turned, text] turned 0 faces whoever comes down the run
+//   ['bear', along, across, size, speed, round, stops] walks from there to each stop in turn, then back
+//     the way it came, or straight to where it began if round is 1. Stops are [along, across] from
+//     where it stands, so a path moves with its bear, and may run on into the pieces around it.
 //   ['ramp', along, across, height, length, width, turned, tilt] in degrees: turned 0 rises down the
 //     run, ready to jump from, and 180 falls down the run, ready to land on. Tilt leans the lip over
 //     to the right, to roll whoever jumps from it.
@@ -91,6 +94,12 @@ export const SIGN = {
   size: { label: 'Size', min: 0.6, max: 2.5, step: 0.1, def: 1 },
   turned: { label: 'Rotation', min: -180, max: 180, step: 5, def: 0, unit: '\u00b0' },
 };
+export const BEAR = {
+  size: { label: 'Size', min: 0.6, max: 2, step: 0.1, def: 1 },
+  speed: { label: 'Speed', min: 0, max: 40, step: 1, def: 9, unit: ' km/h' },
+};
+export const MAX_BEARS = 20;
+export const MAX_STOPS = 12; // on the path of one bear
 export const MAX_SIGNS = 40;
 export const MAX_TEXT = 80; // letters on a sign
 export const CLEAR = 7; // metres kept free where the skier stands at the start
@@ -110,6 +119,11 @@ export function cleanItem(raw) {
   if (raw[0] === 'rock') return ['rock', at, x, num(raw[3], ROCK.min, ROCK.max) ?? ROCK.def];
   if (raw[0] === 'tree') return ['tree', at, x, num(raw[3], TREE.min, TREE.max) ?? TREE.def];
   if (raw[0] === 'sign') return ['sign', at, x, ...Object.values(SIGN).map((d, i) => num(raw[3 + i], d.min, d.max) ?? d.def), cleanText(raw[5])];
+  if (raw[0] === 'bear') {
+    const stops = (Array.isArray(raw[6]) ? raw[6] : []).slice(0, MAX_STOPS)
+      .map((o) => (Array.isArray(o) ? [num(o[0], -90, 90), num(o[1], -20, 20)] : [null])).filter((o) => !o.includes(null));
+    return ['bear', at, x, ...Object.values(BEAR).map((d, i) => num(raw[3 + i], d.min, d.max) ?? d.def), raw[5] === 1 ? 1 : 0, stops];
+  }
   if (raw[0] === 'ramp') return ['ramp', at, x, ...Object.values(RAMP).map((d, i) => num(raw[3 + i], d.min, d.max) ?? d.def)];
   return null;
 }
@@ -203,7 +217,7 @@ function cleanPiece(raw) {
   out.walls = typeof raw.walls === 'boolean' ? raw.walls : def.walls;
   out.ice = raw.ice === true;
   if (raw.type === 'turn' && raw.signs === false) out.signs = false; // turns have signs unless told not to
-  return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'sign', 'ramp'] : ['cone', 'rock', 'tree', 'sign']);
+  return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'sign', 'bear', 'ramp'] : ['cone', 'rock', 'tree', 'sign', 'bear']);
 }
 
 // ---- Rows from older levels ----
@@ -279,15 +293,16 @@ export function cleanTrack(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.pieces)) return null;
   const pieces = raw.pieces.slice(0, MAX_PIECES * 2).map((p) => (isRows(p) ? rowsPiece(p) : cleanPiece(p))).filter(Boolean)
     .flatMap((p, id) => (isRows(p) ? fromRows(p, id).map(cleanPiece) : p)).slice(0, MAX_PIECES * 2);
-  const start = cleanLoad(raw.start, {}, ['cone', 'rock', 'tree', 'sign']);
+  const start = cleanLoad(raw.start, {}, ['cone', 'rock', 'tree', 'sign', 'bear']);
   if (start.items) start.items = start.items.filter((o) => o[1] >= CLEAR);
   const finish = cleanLoad(raw.finish, {}, []);
   let left = MAX_ITEMS;
   let paint = MAX_PAINT;
   let snow = MAX_SNOW;
   let boards = MAX_SIGNS;
+  let bears = MAX_BEARS;
   for (const p of [start, ...pieces, finish]) {
-    if (p.items) { p.items = p.items.filter((o) => o[0] !== 'sign' || boards-- > 0).slice(0, left); left -= p.items.length; if (!p.items.length) delete p.items; }
+    if (p.items) { p.items = p.items.filter((o) => (o[0] !== 'sign' || boards-- > 0) && (o[0] !== 'bear' || bears-- > 0)).slice(0, left); left -= p.items.length; if (!p.items.length) delete p.items; }
     if (p.paint && (paint -= p.paint.length) < 0) delete p.paint;
     if (p.moguls && (snow -= p.moguls.length) < 0) delete p.moguls;
   }

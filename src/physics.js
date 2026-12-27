@@ -69,13 +69,16 @@ export function skiQuat(f, n, out) {
   return out.setFromRotationMatrix(new Matrix4().makeBasis(r, n, b));
 }
 
+// How hard skis hold in a bend, in m/s^2. `bank` is the sine of its banking.
+export const cornerHold = (ice, bank) => TUNE.grip * (ice ? TUNE.iceGrip : 1) * 0.78 + Math.abs(bank) * 16;
+
 // The most speed a bend can be carved at from here on, going by how tight, banked and icy it is.
 export function cornerSpeed(samples, i) {
   const a = samples[i], b = samples[i + 8];
   if (!b || a.run !== b.run || a.guide || b.guide) return Infinity;
   const turn = Math.abs(Math.atan2(a.t.x * b.t.z - a.t.z * b.t.x, a.t.x * b.t.x + a.t.z * b.t.z)) / 8;
   if (turn < 0.004) return Infinity;
-  return Math.sqrt((TUNE.grip * (a.ice ? TUNE.iceGrip : 1) * 0.78 + Math.abs(a.r.y) * 16) / turn);
+  return Math.sqrt(cornerHold(a.ice, a.r.y) / turn);
 }
 
 export class SkierSim {
@@ -102,6 +105,8 @@ export class SkierSim {
     this.mode = 'ski'; // ski, tumble, rise, wiped
     this.timer = 0;
     this.lying = 0; // how long since the fall
+    this.tame = null; // bears that were already here, until they are clear of the skier
+    this.mauled = false;
     this.grounded = true;
     this.air = 0;
     this.hold = 0;
@@ -432,6 +437,7 @@ export class SkierSim {
 
     this.trackTurn(dt);
     this.obstacles();
+    this.bears();
     if (!on || hit.h < -0.5) this.faces();
 
     this.fallen = false;
@@ -541,6 +547,33 @@ export class SkierSim {
     });
   }
 
+  // Touching a bear, at any speed, is the end of the run. High enough in the air is safe.
+  bears() {
+    if (this.finished || this.mauled) return;
+    const first = !this.tame;
+    if (first) this.tame = new Set();
+    for (const [i, o] of this.course.bears.entries()) {
+      if (this.p.distanceToSquared(o.p) > 14400) continue;
+      const { p, n, f } = this.course.bearAt(o, this.time, SPOT);
+      const d = A.copy(this.p).sub(p);
+      const h = d.dot(n);
+      d.addScaledVector(n, -h);
+      d.addScaledVector(f, -clamp(d.dot(f), -0.75 * o.size, 0.85 * o.size)); // from the line down its back
+      const gap = d.length();
+      if (h < -1 || h > 1.45 * o.size || gap > 0.5 * o.size + 0.35) { this.tame.delete(i); continue; }
+      if (first) this.tame.add(i);
+      if (this.tame.has(i)) continue;
+      this.mauled = true;
+      // Swatted off its feet
+      if (gap > 0.01) d.divideScalar(gap); else d.copy(f);
+      const into = Math.max(0, f.multiplyScalar(o.speed).sub(this.v).dot(d));
+      this.v.addScaledVector(d, into).multiplyScalar(0.3).addScaledVector(d, 2.5).addScaledVector(n, 5);
+      this.wipe('bear', 12 + into);
+      this.events.push({ type: 'bear', index: i });
+      return;
+    }
+  }
+
   // Hitting the run from behind or below, such as the outside of a loop. True if that happened.
   backs() {
     const { under, v } = this;
@@ -615,6 +648,7 @@ function spin(q, w, dt) {
 }
 
 const NONE = {};
+const SPOT = { p: new Vector3(), n: new Vector3(), f: new Vector3() };
 const BODY = [0, 0.9, 1.7]; // feet, middle and head, in metres up from the skis
 const A = new Vector3();
 const B = new Vector3();

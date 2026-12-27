@@ -78,6 +78,7 @@ function layout(track) {
   const rocks = [];
   const trees = [];
   const signs = [];
+  const bears = [];
   const ramps = [];
   const rows = []; // things placed close together, which the skier on the menu passes in one go
   const spots = []; // for each piece, where each metre of it ended up
@@ -112,6 +113,10 @@ function layout(track) {
       if (!at) return;
       const x = Math.max(0.5 - p.width / 2, Math.min(p.width / 2 - 0.5, across));
       const o = { at, x, piece: id, k, f: m % 1, m };
+      if (kind === 'bear') { // never in the same place for long, so the skier on the menu looks out for them itself
+        bears.push(Object.assign(o, { size: size[0], speed: size[1] / 3.6, round: size[2] === 1, stops: size[3] }));
+        return;
+      }
       if (kind === 'cone') cones.push(o);
       else if (kind === 'tree') trees.push(Object.assign(o, { size: size[0], turn: k * 2.4 }));
       else if (kind === 'sign') signs.push(Object.assign(o, { size: size[0], turn: size[1], text: size[2] }));
@@ -164,7 +169,7 @@ function layout(track) {
   add(12, track.pieces.length, end, () => ({ pitch: slope(8) }));
   gates.push({ type: 'finish', at: here() });
   add(100, track.pieces.length, end, (i) => ({ pitch: slope(i < 25 ? 4 : 0) })); // room to stop
-  return { runs, gates, cones, rocks, trees, signs, ramps, lanes: route(rows) };
+  return { runs, gates, cones, rocks, trees, signs, bears, ramps, lanes: route(rows) };
 }
 
 export function buildCourse(track) {
@@ -215,7 +220,7 @@ export function buildCourse(track) {
 }
 
 export class Course {
-  constructor(track, samples, runs, gates, { cones, rocks, trees, signs, ramps, lanes }) {
+  constructor(track, samples, runs, gates, { cones, rocks, trees, signs, bears, ramps, lanes }) {
     this.track = track;
     this.samples = samples;
     this.runs = runs;
@@ -249,6 +254,7 @@ export class Course {
     // A sign's post is solid. Its board starts 2.2 m up, clear of anyone's head.
     this.signs = put(signs).map((o) => ({ ...o, up: UP, r: 0.12 * o.size, h: 2.2 + 1.5 * o.size, mid: 2.2 + 0.75 * o.size, kind: 'sign' }));
     this.solids = [...this.rocks, ...this.trees, ...this.signs];
+    this.bears = bears.map(place).filter(upright).map((o) => this.walk(o));
     this.lanes = lanes.map(place);
     this.paint = new Map(); // painted cells by piece
     [track.start, ...track.pieces, track.finish].forEach((p, i) => { if (p?.paint) this.paint.set(i - 1, unpackPaint(p.paint)); });
@@ -276,6 +282,54 @@ export class Course {
         }
       }
     }
+  }
+
+  // Works out the path of a bear. It keeps to the run it is on: not over gaps, up loops, through the
+  // finish or onto the skier at the start.
+  walk(o) {
+    const { samples, runs, finish } = this;
+    const home = o.i + o.f;
+    const { first, last } = runs[samples[o.i].run];
+    let lo = o.i, hi = o.i;
+    while (lo > Math.max(first, CLEAR) && samples[lo - 1].n.y > 0.6) lo--;
+    while (hi < Math.min(last - 1, finish.i - 3) && samples[hi + 1].n.y > 0.6) hi++;
+    const path = [{ s: home, x: o.x }];
+    for (const [along, across] of o.stops) {
+      const s = Math.max(Math.min(lo, home), Math.min(Math.max(hi, home), home + along));
+      const side = samples[Math.floor(s)].w / 2 - 0.8;
+      path.push({ s, x: Math.max(-side, Math.min(side, o.x + across)) });
+    }
+    const way = o.round ? [...path, path[0]] : [...path, ...path.slice(0, -1).reverse()];
+    const legs = way.slice(1).map((b, i) => ({ a: way[i], b, len: Math.hypot(b.s - way[i].s, b.x - way[i].x) })).filter((l) => l.len > 0.05);
+    return { ...o, path, legs, round: o.round, total: legs.reduce((n, l) => n + l.len, 0) };
+  }
+
+  // Where a bear is at some moment of the run: on the snow at p, facing f.
+  bearAt(o, time, out) {
+    let d = o.total ? (o.speed * time) % o.total : 0;
+    let leg = o.legs[0];
+    for (const l of o.legs) { leg = l; if (d <= l.len) break; d -= l.len; }
+    const u = leg ? Math.min(1, d / leg.len) : 0;
+    out.s = leg ? leg.a.s + (leg.b.s - leg.a.s) * u : o.path[0].s;
+    out.x = leg ? leg.a.x + (leg.b.x - leg.a.x) * u : o.path[0].x;
+    const { t, r } = this.spot(out.s, out.x, out);
+    if (leg) out.f.copy(t).multiplyScalar((leg.b.s - leg.a.s) / leg.len).addScaledVector(r, (leg.b.x - leg.a.x) / leg.len);
+    else out.f.copy(t).negate(); // facing whoever comes down
+    out.f.addScaledVector(out.n, -out.f.dot(out.n)).normalize();
+    return out;
+  }
+
+  // A place on top of the snow, s metres along the whole course and x to the right of its middle.
+  spot(s, x, out) {
+    const i = Math.max(0, Math.min(this.samples.length - 1, Math.floor(s)));
+    const a = this.samples[i];
+    const next = this.samples[i + 1];
+    const b = next && next.run === a.run ? next : a;
+    const u = s - i;
+    const r = TMP.r.copy(a.r).lerp(b.r, u).normalize();
+    out.n.copy(a.n).lerp(b.n, u).normalize();
+    out.p.copy(a.p).lerp(b.p, b === a ? 0 : u).addScaledVector(r, x).addScaledVector(out.n, this.topAt(a.piece, a.m + u, s, x)?.h || 0);
+    return { t: TMP.c.copy(a.t).lerp(b.t, u).normalize(), r };
   }
 
   static hit() {

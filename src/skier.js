@@ -394,6 +394,7 @@ export class Ragdoll {
     // Knocked down by the back of the run: the ski tips may be in it already
     const back = course.nearest(this.centre, this.hit, 0.1, -SLAB - 0.8, -SLAB * 0.8);
     for (const n in this.pt) this.pt[n].back = back;
+    this.hold = null; // { part, at }: a joint something has hold of
     this.impact = 0;
     this.dead = false; // digs into the snow far more once the run is over
   }
@@ -427,9 +428,28 @@ export class Ragdoll {
         s.a.p.addScaledVector(d, move);
         s.b.p.addScaledVector(d, -move);
       }
+      if (this.hold) this.pt[this.hold.part].p.copy(this.hold.at);
     }
+    const { hold } = this;
+    if (hold) this.pt[hold.part].p.copy(hold.at);
     this.near = this.course.solids.filter((o) => o.p.distanceToSquared(this.centre) < 80);
     for (const n in this.pt) this.touch(this.pt[n]);
+    if (hold) {
+      const o = this.pt[hold.part];
+      o.p.copy(hold.at);
+      o.q.copy(hold.was || hold.at);
+      hold.was = (hold.was || new T.Vector3()).copy(hold.at);
+    }
+  }
+
+  // Flung off with a velocity
+  fling(v) {
+    this.hold = null;
+    for (const n in this.pt) {
+      const o = this.pt[n];
+      o.q.copy(o.p).addScaledVector(v, -(0.85 + Math.random() * 0.3) / 120);
+      o.back = false;
+    }
   }
 
   touch(o) {

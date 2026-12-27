@@ -348,6 +348,34 @@ export function itemRing(o) {
   return ring(o.l ? 1.08 : 1.35, x, z, turn, o.right, o.n, o.t, o.p);
 }
 
+// The path of a picked bear: a line of dashes on the snow, and a disc at each stop.
+export function pathMarks(course, o) {
+  const at = { p: new T.Vector3(), n: new T.Vector3() };
+  const g = new T.Group();
+  g.add(itemRing({ ...o, size: o.size * 1.1 }));
+  const paintOn = () => new T.MeshBasicMaterial({ color: 0xffb800, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+  const mark = (geo, s, x, along, across) => {
+    const { t, r } = course.spot(s, x, at);
+    const f = t.clone().multiplyScalar(along).addScaledVector(r, across).normalize();
+    const m = new T.Mesh(geo, paintOn());
+    m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(at.n.clone().cross(f).normalize(), at.n, f));
+    m.position.copy(at.p).addScaledVector(at.n, 0.1);
+    g.add(m);
+  };
+  const dash = new T.PlaneGeometry(0.22, 0.8).rotateX(-Math.PI / 2);
+  const legs = o.round ? o.legs : o.legs.slice(0, o.legs.length / 2);
+  for (const { a, b, len } of legs) {
+    const n = Math.max(1, Math.round(len / 1.4));
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n;
+      mark(dash, a.s + (b.s - a.s) * u, a.x + (b.x - a.x) * u, b.s - a.s, b.x - a.x);
+    }
+  }
+  const disc = new T.CircleGeometry(0.7, 20).rotateX(-Math.PI / 2);
+  for (const { s, x } of o.path.slice(1)) mark(disc, s, x, 1, 0);
+  return g;
+}
+
 // Shows how much the ice brush will cover.
 export function brushRing(radius, { right, n, t, p }) { return ring(1 + 0.12 / radius, radius, radius, 0, right, n, t, p); }
 

@@ -4,6 +4,7 @@ import { Race } from './race.js';
 import { Editor } from './editor.js';
 import { Sound } from './sound.js';
 import { TRACKS } from './tracks.js';
+import { estimate, lengthOf } from './length.js';
 import { gradeIcon, runOutline } from './icons.js';
 import { Wardrobe } from './wardrobe.js';
 import { CHOICES, COLOURS, EXTRAS, cleanLook, randomLook } from './looks.js';
@@ -218,7 +219,7 @@ function list() {
     dot.title = GRADES[t.grade] || '';
     const name = document.createElement('span');
     name.textContent = t.name;
-    if (t.by) name.append(Object.assign(document.createElement('small'), { className: 'by', textContent: `by ${t.by}` }));
+    name.append(Object.assign(document.createElement('small'), { className: 'by', textContent: lengthOf(estimate(t)) + (t.by ? `, by ${t.by}` : '') }));
     const time = document.createElement('small');
     const best = bestFor(trackKey(t));
     time.textContent = t.review ? 'To review' : best ? clock(best.time) : '';
@@ -324,17 +325,21 @@ function preview() {
   stage.load(selected);
   // The skier in the background is your own best run, once there is one.
   const tape = bestFor(trackKey(selected))?.tape;
-  setRace({ bot: !tape, tape: tape ? new Tape(tape) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; } });
+  setRace({ bot: !tape, tape: tape ? new Tape(tape) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; if (e.type === 'bear') race.endAt = 5.5; } });
   race.first = false;
   const { course } = stage;
   const info = document.createElement('p');
   const line = (k, v) => { const b = document.createElement('b'); b.textContent = v; info.append(k + ' ', b, document.createElement('br')); };
   if (GRADES[selected.grade]) line('Difficulty', GRADES[selected.grade]);
-  line('Length', `${course.finish.i - 8} m`);
+  const takes = estimate(selected);
+  line('Length', `${lengthOf(takes)}, about ${roughly(takes)}`);
+  line('Distance', `${course.finish.i - 8} m`);
   line('Drop', `${Math.round(course.samples[8].p.y - course.finish.s.p.y)} m`);
   $('run-info').innerHTML = runOutline(course);
   $('run-info').append(info);
 }
+
+const roughly = (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`);
 
 function play() {
   sound.wake();
@@ -434,6 +439,7 @@ function raceEvent(e) {
     splitTimer = setTimeout(() => { el.hidden = true; }, 2600);
   }
   if (e.type === 'wipe') { race.cause = e; race.cardAt = e.soft ? 0.8 : 1.5; }
+  if (e.type === 'bear') race.cardAt = race.over + 4.4; // time enough to see it
   if (e.type === 'finish') finish(e);
 }
 
@@ -493,6 +499,7 @@ const CAUSES = {
   sign: 'Hit a sign at full speed.',
   ramp: 'Hit the side of a ramp at full speed.',
   under: 'Hit the back of the track at full speed.',
+  bear: 'Mauled by a bear.',
   edge: 'Came up short and hit the landing.',
   off: 'Fell from the run.',
 };
@@ -505,7 +512,7 @@ function wiped() {
   buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
   card({
     title: race.soft ? 'Off the run' : 'Wipeout',
-    text: race.soft ? 'You slid off into the snow.' : race.cause.again ? 'Took another hit before getting up.' : CAUSES[race.cause.cause],
+    text: race.soft ? 'You slid off into the snow.' : race.cause.again && race.cause.cause !== 'bear' ? 'Took another hit before getting up.' : CAUSES[race.cause.cause],
     buttons, low: true,
   });
   setEnded(true);

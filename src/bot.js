@@ -3,12 +3,13 @@
 import { Vector3 } from '../vendor/three.module.min.js';
 import { TUNE, cornerSpeed } from './physics.js';
 
-const ROWS = 27; // m/s through cones and rocks
-const ICY = 23; // and when they stand on ice
+export const ROWS = 27; // m/s through cones and rocks
+export const ICY = 23; // and when they stand on ice
 
 const A = new Vector3();
 const B = new Vector3();
 const C = new Vector3();
+const SPOT = { p: new Vector3(), n: new Vector3(), f: new Vector3() };
 
 export class Bot {
   constructor(sim, { pace = 1 } = {}) {
@@ -48,6 +49,24 @@ export class Bot {
     return limit * this.pace;
   }
 
+  // Aims past a bear that will be in the way by the time the skier gets there.
+  dodge(i, v) {
+    const { course, time } = this.sim;
+    for (const o of course.bears) {
+      const { s } = course.bearAt(o, time + Math.max(0, o.i - i) / Math.max(v, 6), SPOT);
+      const ahead = s - i;
+      if (ahead < 0 || ahead > 14 + v * 1.1) continue;
+      const room = course.samples[Math.floor(s)].w / 2 - 1;
+      const mine = this.sim.hit.x, wide = 2 + o.size * 1.4;
+      if (Math.abs(SPOT.x - mine) > wide) continue;
+      let x = SPOT.x + (mine >= SPOT.x ? wide : -wide);
+      if (Math.abs(x) > room) x = SPOT.x - (mine >= SPOT.x ? wide : -wide);
+      course.spot(s, Math.max(-room, Math.min(room, x)), SPOT);
+      A.copy(SPOT.p);
+      return;
+    }
+  }
+
   think() {
     const { sim, keys } = this;
     const { samples } = sim.course;
@@ -61,6 +80,8 @@ export class Bot {
     // Aim for the gap in the next row of cones or rocks.
     const row = sim.course.lanes.find((o) => o.i > i && o.i - i < 8 + v * 0.75);
     if (row) A.copy(row.p);
+
+    else this.dodge(i, v);
 
     if (!sim.grounded) {
       const land = samples[Math.min(samples.length - 1, i + Math.round(6 + v * 0.4))];
