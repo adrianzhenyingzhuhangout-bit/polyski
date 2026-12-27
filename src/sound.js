@@ -120,7 +120,7 @@ export class Sound {
     else if (e.type === 'wipe') { this.thump(1); this.tone(110, 0.02, 0.5, 0.2, 'sawtooth'); }
     else if (e.type === 'wall' && e.impact > 2) this.thump(Math.min(0.7, e.impact / 16));
     else if (e.type === 'cone') { this.thump(0.25); this.tone(190 + Math.random() * 60, 0, 0.09, 0.22, 'square'); }
-    else if (e.type === 'rock' || e.type === 'tree') this.thump(Math.min(1, 0.4 + e.impact / 25));
+    else if (e.type === 'rock' || e.type === 'tree' || e.type === 'sign') this.thump(Math.min(1, 0.4 + e.impact / 25));
     else if (e.type === 'checkpoint') { this.tone(660); this.tone(990, 0.09); }
     else if (e.type === 'finish') [523, 659, 784, 1047].forEach((f, i) => this.tone(f, i * 0.1, 0.3, 0.18));
   }

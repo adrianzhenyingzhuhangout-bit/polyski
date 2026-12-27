@@ -392,6 +392,7 @@ export class Ragdoll {
       if (!loseSkis) this.sticks.push(stick('fo' + s, 'tip' + s, 0.955), stick('fo' + s, 'tal' + s, 0.755), stick('kn' + s, 'tip' + s, 0.75, 'min'));
     }
     this.impact = 0;
+    this.dead = false; // digs into the snow far more once the run is over
   }
 
   get centre() { return this.pt.pelvis.p; }
@@ -431,7 +432,8 @@ export class Ragdoll {
   touch(o) {
     const h = this.hit;
     const v = V().subVectors(o.p, o.q);
-    const land = (normal, depth, drag, soft = false) => {
+    const land = (normal, depth, rub, soft = false) => {
+      const drag = this.dead ? Math.min(0.5, rub * 5) : rub;
       const into = -v.dot(normal);
       this.impact = Math.max(this.impact, into * 120);
       o.p.addScaledVector(normal, depth);
@@ -443,7 +445,7 @@ export class Ragdoll {
     if (this.course.query(o.p, h, 0.1, -1, 2)) {
       const r = h.ice ? o.r : o.r * 0.55; // the body presses into the snow
       if (h.block) land(h.block, h.depth + 0.02, 0.05);
-      else if (h.h < r) land(h.n, r - h.h, h.ice ? 0.012 : 0.035, !h.ice);
+      else if (h.h < r) land(h.n, r - h.h, h.ice ? 0.036 : 0.1, !h.ice);
       const edge = h.w / 2 - 0.35;
       if (h.wall && h.h < WALL_H && Math.abs(h.x) > edge) {
         const side = Math.sign(h.x);
@@ -459,7 +461,7 @@ export class Ragdoll {
       if (away < min && away > 1e-4) land(d2.divideScalar(away).clone(), min - away, 0.05);
     }
     const y = this.ground(o.p.x, o.p.z) + o.r;
-    if (o.p.y < y) land(UP, y - o.p.y, 0.07, true);
+    if (o.p.y < y) land(UP, y - o.p.y, 0.2, true);
   }
 
   copyTo(joints) { for (const n of JOINTS) joints[n].copy(this.pt[n].p); }

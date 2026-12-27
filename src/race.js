@@ -178,6 +178,7 @@ export class Race {
     this.steps++;
     this.cones.step(sim);
     if (this.ragdoll) {
+      this.ragdoll.dead = sim.mode === 'wiped';
       this.ragdoll.step(DT, sim.mode === 'tumble' || sim.mode === 'wiped' ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
       if (this.ragdoll.impact > 6) {
         this.spray.burst(this.ragdoll.centre, ZERO, 10, 4, this.ground());

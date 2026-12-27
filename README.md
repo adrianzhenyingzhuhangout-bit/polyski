@@ -28,7 +28,7 @@ Every arrow leans the skier, on the snow and off it.
 
 In the air the arrows are for lining up the landing: holding one for a second turns you about 60 degrees. Let go and the spin dies down. A full flip takes a very long fall.
 
-On landing it is the height you fall that hurts, not how fast you are going forward. Hard landings, walls, rocks and trees knock you down, which costs speed and a second or two. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running and the body keeps sliding: it still hits whatever is in its way, and passes checkpoints and the finish if it gets that far. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
+On landing it is the height you fall that hurts, not how fast you are going forward. Hard landings, walls, rocks and trees knock you down, which costs speed and a second or two. Hit anything else before you are back on your skis and the run is over. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running, and the body still hits whatever is in its way, checkpoints and the finish included. It stops almost where it lands, though. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
 
 ## Skier
 
@@ -46,7 +46,8 @@ Turns come with signs: a board at the start with the way round, the speed good s
 
 The buttons above the strip put things on the track:
 
-- Cone, Rock and Tree go wherever you click, on every part except the finish, the upside down part of a loop, and the spot where the skier starts. Drag them, nudge them with the arrow keys, or use the sliders.
+- Cone, Rock, Tree and Sign go wherever you click, on every part except the finish, the upside down part of a loop, and the spot where the skier starts. Drag them, nudge them with the arrow keys, or use the sliders.
+- A sign shows any message you type, up to 80 letters, and can be turned and resized. Its post is solid. A level can have 40.
 - Ramp goes on straights only. Its rotation is free: "Jump" points it up the way you ski, "Landing" turns it to slope down. Side tilt leans it over, which throws you into a roll as you leave it. Its back and sides are solid.
 - Mogul brush heaps up snow where you press and hold: the longer you hold, the higher it gets, up to about a third of its width. Its Flatten setting takes snow away again.
 - Ice brush paints ice where you press and hold, as wide as you set it. Its Snow setting paints snow back. Drag beside the track to look around while you paint. The "All ice" box of a piece covers all of it at once.

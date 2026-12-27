@@ -77,6 +77,7 @@ function layout(track) {
   const cones = [];
   const rocks = [];
   const trees = [];
+  const signs = [];
   const ramps = [];
   const rows = []; // things placed close together, which the skier on the menu passes in one go
   const spots = []; // for each piece, where each metre of it ended up
@@ -113,8 +114,9 @@ function layout(track) {
       const o = { at, x, piece: id, k, f: m % 1, m };
       if (kind === 'cone') cones.push(o);
       else if (kind === 'tree') trees.push(Object.assign(o, { size: size[0], turn: k * 2.4 }));
+      else if (kind === 'sign') signs.push(Object.assign(o, { size: size[0], turn: size[1], text: size[2] }));
       else rocks.push(Object.assign(o, { size: size[0], turn: k * 2.4 }));
-      here.push({ m, x, r: kind === 'cone' ? 0.3 : size[0] * (kind === 'tree' ? 0.6 : 0.95) });
+      here.push({ m, x, r: kind === 'cone' ? 0.3 : kind === 'sign' ? 0.5 : size[0] * (kind === 'tree' ? 0.6 : 0.95) });
     });
     here.sort((a, b) => a.m - b.m);
     for (let i = 0, j; i < here.length; i = j) {
@@ -162,7 +164,7 @@ function layout(track) {
   add(12, track.pieces.length, end, () => ({ pitch: slope(8) }));
   gates.push({ type: 'finish', at: here() });
   add(100, track.pieces.length, end, (i) => ({ pitch: slope(i < 25 ? 4 : 0) })); // room to stop
-  return { runs, gates, cones, rocks, trees, ramps, lanes: route(rows) };
+  return { runs, gates, cones, rocks, trees, signs, ramps, lanes: route(rows) };
 }
 
 export function buildCourse(track) {
@@ -213,7 +215,7 @@ export function buildCourse(track) {
 }
 
 export class Course {
-  constructor(track, samples, runs, gates, { cones, rocks, trees, ramps, lanes }) {
+  constructor(track, samples, runs, gates, { cones, rocks, trees, signs, ramps, lanes }) {
     this.track = track;
     this.samples = samples;
     this.runs = runs;
@@ -242,9 +244,11 @@ export class Course {
     const upright = (o) => o.n.y > 0;
     const put = (list) => list.map(place).filter(upright).map(stand);
     this.cones = put(cones);
-    this.rocks = put(rocks).map((o) => ({ ...o, up: o.n, r: o.size * 0.95, h: o.size * 1.15 }));
-    this.trees = put(trees).map((o) => ({ ...o, up: UP, r: o.size * 0.36, h: o.size * 7, tree: true }));
-    this.solids = [...this.rocks, ...this.trees];
+    this.rocks = put(rocks).map((o) => ({ ...o, up: o.n, r: o.size * 0.95, h: o.size * 1.15, kind: 'rock' }));
+    this.trees = put(trees).map((o) => ({ ...o, up: UP, r: o.size * 0.36, h: o.size * 7, kind: 'tree' }));
+    // A sign's post is solid. Its board starts 2.2 m up, clear of anyone's head.
+    this.signs = put(signs).map((o) => ({ ...o, up: UP, r: 0.12 * o.size, h: 2.2 + 1.5 * o.size, mid: 2.2 + 0.75 * o.size, kind: 'sign' }));
+    this.solids = [...this.rocks, ...this.trees, ...this.signs];
     this.lanes = lanes.map(place);
     this.paint = new Map(); // painted cells by piece
     [track.start, ...track.pieces, track.finish].forEach((p, i) => { if (p?.paint) this.paint.set(i - 1, unpackPaint(p.paint)); });

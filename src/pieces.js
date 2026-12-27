@@ -71,6 +71,7 @@ export const MAX_PIECES = 120;
 //   ['cone', along, across]
 //   ['rock', along, across, size]
 //   ['tree', along, across, size]
+//   ['sign', along, across, size, turned, text] turned 0 faces whoever comes down the run
 //   ['ramp', along, across, height, length, width, turned, tilt] in degrees: turned 0 rises down the
 //     run, ready to jump from, and 180 falls down the run, ready to land on. Tilt leans the lip over
 //     to the right, to roll whoever jumps from it.
@@ -86,7 +87,19 @@ export const RAMP = {
   turned: { label: 'Rotation', min: -180, max: 180, step: 5, def: 0, unit: '\u00b0' },
   tilt: { label: 'Side tilt', min: -45, max: 45, step: 1, def: 0, unit: '\u00b0' },
 };
+export const SIGN = {
+  size: { label: 'Size', min: 0.6, max: 2.5, step: 0.1, def: 1 },
+  turned: { label: 'Rotation', min: -180, max: 180, step: 5, def: 0, unit: '\u00b0' },
+};
+export const MAX_SIGNS = 40;
+export const MAX_TEXT = 80; // letters on a sign
 export const CLEAR = 7; // metres kept free where the skier stands at the start
+
+// Line breaks stay. Other control characters go, and so do the ones that turn text around.
+function cleanText(raw) {
+  if (typeof raw !== 'string') return '';
+  return [...raw.slice(0, MAX_TEXT * 4).replace(/\r\n?/g, '\n').replace(/(?!\n)\p{Cc}|\p{Cs}|[\u202a-\u202e\u2066-\u2069]/gu, '')].slice(0, MAX_TEXT).join('');
+}
 
 export function cleanItem(raw) {
   if (!Array.isArray(raw)) return null;
@@ -96,6 +109,7 @@ export function cleanItem(raw) {
   if (raw[0] === 'cone') return ['cone', at, x];
   if (raw[0] === 'rock') return ['rock', at, x, num(raw[3], ROCK.min, ROCK.max) ?? ROCK.def];
   if (raw[0] === 'tree') return ['tree', at, x, num(raw[3], TREE.min, TREE.max) ?? TREE.def];
+  if (raw[0] === 'sign') return ['sign', at, x, ...Object.values(SIGN).map((d, i) => num(raw[3 + i], d.min, d.max) ?? d.def), cleanText(raw[5])];
   if (raw[0] === 'ramp') return ['ramp', at, x, ...Object.values(RAMP).map((d, i) => num(raw[3 + i], d.min, d.max) ?? d.def)];
   return null;
 }
@@ -189,7 +203,7 @@ function cleanPiece(raw) {
   out.walls = typeof raw.walls === 'boolean' ? raw.walls : def.walls;
   out.ice = raw.ice === true;
   if (raw.type === 'turn' && raw.signs === false) out.signs = false; // turns have signs unless told not to
-  return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'ramp'] : ['cone', 'rock', 'tree']);
+  return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'sign', 'ramp'] : ['cone', 'rock', 'tree', 'sign']);
 }
 
 // ---- Rows from older levels ----
@@ -265,14 +279,15 @@ export function cleanTrack(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.pieces)) return null;
   const pieces = raw.pieces.slice(0, MAX_PIECES * 2).map((p) => (isRows(p) ? rowsPiece(p) : cleanPiece(p))).filter(Boolean)
     .flatMap((p, id) => (isRows(p) ? fromRows(p, id).map(cleanPiece) : p)).slice(0, MAX_PIECES * 2);
-  const start = cleanLoad(raw.start, {}, ['cone', 'rock', 'tree']);
+  const start = cleanLoad(raw.start, {}, ['cone', 'rock', 'tree', 'sign']);
   if (start.items) start.items = start.items.filter((o) => o[1] >= CLEAR);
   const finish = cleanLoad(raw.finish, {}, []);
   let left = MAX_ITEMS;
   let paint = MAX_PAINT;
   let snow = MAX_SNOW;
+  let boards = MAX_SIGNS;
   for (const p of [start, ...pieces, finish]) {
-    if (p.items) { p.items = p.items.slice(0, left); left -= p.items.length; if (!p.items.length) delete p.items; }
+    if (p.items) { p.items = p.items.filter((o) => o[0] !== 'sign' || boards-- > 0).slice(0, left); left -= p.items.length; if (!p.items.length) delete p.items; }
     if (p.paint && (paint -= p.paint.length) < 0) delete p.paint;
     if (p.moguls && (snow -= p.moguls.length) < 0) delete p.moguls;
   }
@@ -332,13 +347,14 @@ export function decodeTrack(code) {
 
 // Raise this when handling or piece shapes change enough that old times and ghosts are not comparable,
 // or when a recorded run would no longer play back the same way.
-const RULES = 7;
+const RULES = 8;
 
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {
   if (track.key) return track.id + '-' + track.key;
-  // In one set order, whichever was put on the piece first. Signs change nothing about the skiing.
-  const tidy = ({ items, paint, moguls, signs, ...rest }) => ({ ...rest, items, paint, moguls });
+  // In one set order, whichever was put on the piece first. Turn signs, and what is written on the
+  // others, change nothing about the skiing.
+  const tidy = ({ items, paint, moguls, signs, ...rest }) => ({ ...rest, items: items?.map((o) => (o[0] === 'sign' ? o.slice(0, 5) : o)), paint, moguls });
   const { start, finish } = ends(track);
   const extra = JSON.stringify({ start: start && tidy(start), finish: finish && tidy(finish) });
   return track.id + '-' + shapeKey(track.pieces.map(tidy), extra === '{}' ? '' : extra);

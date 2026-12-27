@@ -1,7 +1,7 @@
 // The track editor. A run is a chain of pieces: add one and it snaps onto the end of
 // the piece before it, change one and everything after it moves along.
 import * as T from '../vendor/three.module.min.js';
-import { PIECES, THEMES, MAX_PIECES, MAX_ITEMS, MAX_PAINT, MAX_SNOW, ROCK, TREE, RAMP, PAINT, SNOW, CLEAR, cleanItem, makePiece, encodeTrack, packMoguls, packPaint, partOf } from './pieces.js';
+import { PIECES, THEMES, MAX_PIECES, MAX_ITEMS, MAX_PAINT, MAX_SNOW, MAX_SIGNS, MAX_TEXT, ROCK, TREE, SIGN, RAMP, PAINT, SNOW, CLEAR, cleanItem, makePiece, encodeTrack, packMoguls, packPaint, partOf } from './pieces.js';
 import { Course } from './course.js';
 import { Cones } from './cones.js';
 import { pieceHighlight, itemRing, brushRing, dispose } from './course-mesh.js';
@@ -9,10 +9,11 @@ import { saveCustom } from './store.js';
 import { pieceIcon } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
-const FULL = `A level can have up to ${MAX_ITEMS} cones, rocks, trees and ramps.`;
+const FULL = `A level can have up to ${MAX_ITEMS} cones, rocks, trees, signs and ramps.`;
+const POSTED = `A level can have up to ${MAX_SIGNS} signs.`;
 const DETAIL = 'This level has as much painted ice as it can hold.';
 const LUMPY = 'This level has as many moguls as it can hold.';
-const TOOLS = ['cone', 'rock', 'tree', 'ramp', 'ice', 'mogul'];
+const TOOLS = ['cone', 'rock', 'tree', 'sign', 'ramp', 'ice', 'mogul'];
 const BRUSHES = {
   ice: { title: 'Ice brush', width: { label: 'Width', min: 1, max: 20, step: 0.5, unit: ' m' }, ways: ['Ice', 'Snow'], tip: 'Press and hold on the track to paint. Drag beside the track to look around.' },
   mogul: { title: 'Mogul brush', width: { label: 'Width', min: 2, max: 8, step: 0.5, unit: ' m' }, ways: ['Raise', 'Flatten'], tip: 'Press and hold on the track. The longer you hold, the higher the snow. Drag beside the track to look around.' },
@@ -172,6 +173,7 @@ export class Editor {
   parts() { return [this.track.start, ...this.track.pieces, this.track.finish].filter(Boolean); }
   itemCount() { return this.parts().reduce((n, p) => n + (p.items?.length || 0), 0); }
   paintCount() { return this.parts().reduce((n, p) => n + (p.paint?.length || 0), 0); }
+  signCount(parts = this.parts()) { return parts.reduce((n, p) => n + (p.items || []).filter((o) => o[0] === 'sign').length, 0); }
   snowCount() { return this.parts().reduce((n, p) => n + (p.moguls?.length || 0), 0); }
   itemsOf(piece) { return (partOf(this.track, piece).items ??= []); }
 
@@ -190,10 +192,10 @@ export class Editor {
   refuse(kind, { piece, m }) {
     const { pieces } = this.track;
     if (kind === 'ramp') return pieces[piece]?.type === 'straight' ? '' : 'Ramps only go on straights.';
-    if (piece === pieces.length) return 'Cones, rocks and trees cannot go at the finish.';
+    if (piece === pieces.length) return 'Cones, rocks, trees and signs cannot go at the finish.';
     if (piece < 0 && m < CLEAR) return 'The skier starts here, so this spot stays clear.';
     const s = this.stage.course.samples.find((a) => a.piece === piece && a.m === Math.floor(m));
-    return !s || s.n.y > 0 ? '' : 'Cones, rocks and trees cannot go on the upside down part of a loop.';
+    return !s || s.n.y > 0 ? '' : 'Cones, rocks, trees and signs cannot go on the upside down part of a loop.';
   }
 
   // The cone, rock or ramp under the pointer, with some slack for fingers.
@@ -205,13 +207,13 @@ export class Editor {
     let best = null;
     let near = Infinity;
     for (const o of [...course.cones, ...course.solids]) {
-      const v = o.p.clone().addScaledVector(o.up || o.n, o.tree ? o.size * 2.4 : o.size ? o.size * 0.5 : 0.45);
+      const v = o.p.clone().addScaledVector(o.up || o.n, o.kind === 'tree' ? o.size * 2.4 : o.kind === 'sign' ? o.mid : o.size ? o.size * 0.5 : 0.45);
       const away = v.distanceTo(camera.position);
       if (ground && away > ground.distance + 4) continue;
       v.project(camera);
       if (v.z > 1) continue;
       const d = Math.hypot(((v.x + 1) / 2) * innerWidth - e.clientX, ((1 - v.y) / 2) * innerHeight - e.clientY);
-      const reach = Math.max(e.pointerType === 'touch' ? 20 : 10, ((o.tree ? o.size * 1.5 : o.size || 0.5) * scale) / away);
+      const reach = Math.max(e.pointerType === 'touch' ? 20 : 10, ((o.kind === 'tree' ? o.size * 1.5 : o.kind === 'sign' ? o.size * 1.1 : o.size || 0.5) * scale) / away);
       if (d < reach && d < near) { near = d; best = { piece: o.piece, k: o.k }; }
     }
     // The others can be put on top of a ramp, so their tools do not pick the ramp up.
@@ -223,10 +225,13 @@ export class Editor {
     const no = this.refuse(kind, spot);
     if (no) return this.say(no);
     if (this.itemCount() >= MAX_ITEMS) return this.say(FULL);
+    if (kind === 'sign' && this.signCount() >= MAX_SIGNS) return this.say(POSTED);
     this.remember();
     const items = this.itemsOf(spot.piece);
-    items.push(cleanItem([kind, spot.m, spot.x])); // the rest takes its default
+    items.push(cleanItem([kind, spot.m, spot.x, null, null, 'Your message'])); // the rest takes its default
     this.selectItem({ piece: spot.piece, k: items.length - 1 }, true);
+    // Ready to type, except on phones, where the keyboard would cover the level.
+    if (kind === 'sign' && !matchMedia('(pointer: coarse)').matches) $('sign-text').select();
   }
 
   removeItem() {
@@ -609,6 +614,21 @@ export class Editor {
     ];
     const size = { rock: { ...ROCK, unit: ' m' }, tree: TREE }[kind];
     if (size) rows.push(this.slider('item-size', { label: 'Size', step: 0.1, ...size }, o.size, (v) => place(3, v)));
+    if (kind === 'sign') {
+      const label = document.createElement('label');
+      const box = Object.assign(document.createElement('textarea'), { id: 'sign-text', rows: 3, maxLength: MAX_TEXT, value: raw[5] });
+      let first = true;
+      box.oninput = () => {
+        if (first) { this.remember(); first = false; }
+        place(5, box.value);
+      };
+      box.onblur = () => { first = true; };
+      const name = document.createElement('span');
+      name.textContent = 'Message';
+      label.append(name, box);
+      rows.unshift(label);
+      Object.entries(SIGN).forEach(([k, d], i) => rows.push(this.slider('sign-' + k, d, raw[3 + i], (v) => place(3 + i, v))));
+    }
     if (kind === 'ramp') {
       const most = { length: s.length, width: s[0].w };
       const sizes = Object.entries(RAMP).map(([k, d], i) => (
@@ -663,6 +683,7 @@ export class Editor {
     el.addEventListener('contextmenu', (e) => this.active && e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
+      if (document.activeElement?.id === 'sign-text') document.activeElement.blur();
       el.setPointerCapture(e.pointerId);
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey });
       if (this.pointers.size === 1) moved = 0;

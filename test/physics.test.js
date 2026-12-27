@@ -345,31 +345,29 @@ test('trees stop you, and moguls throw you up', () => {
 });
 
 test('after a wipeout the clock runs on, and the body still hits cones and gates', () => {
-  const course = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 60, steep: 20, width: 20 }), items: [['cone', 52, 0], ['cone', 55, 0]] }, makePiece('checkpoint')] }));
-  const go = () => {
+  const course = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 60, steep: 20, width: 20 }), items: [['cone', 52, 0], ['cone', 52.6, 0]] }, makePiece('checkpoint')] }));
+  const go = (from, up, speed) => {
     const sim = new SkierSim(course);
     sim.startRun();
-    const s = course.finish.s;
     const c = course.cones[0];
-    sim.reset({ p: c.p.clone().addScaledVector(c.t, -8), f: c.t.clone(), n: c.n.clone() }, 45);
+    sim.reset({ p: c.p.clone().addScaledVector(c.t, from), f: c.t.clone(), n: c.n.clone() }, speed);
+    sim.p.y += up;
+    if (up) { Object.assign(sim, { grounded: false, air: 1 }); sim.v.y += 10; }
     sim.wipe('landing', 40);
     sim.events.length = 0;
     const types = [];
-    for (let i = 0; i < 120 * 8; i++) { sim.step({}); types.push(...sim.events.map((e) => e.type)); sim.events.length = 0; }
-    return { sim, types, s };
+    for (let i = 0; i < 120 * 5; i++) { sim.step({}); types.push(...sim.events.map((e) => e.type)); sim.events.length = 0; }
+    return { sim, types };
   };
-  const { sim, types } = go();
-  assert.equal(sim.mode, 'wiped');
-  assert.equal(types.filter((t) => t === 'cone').length, 2);
-  assert.ok(types.includes('checkpoint') && types.includes('finish'), types.join());
-  assert.ok(!types.includes('wipe'), 'only once');
-  assert.ok(sim.speed < 0.5 && sim.time < 8);
-  assert.equal(go().sim.time, sim.time, 'the same every time');
-  const still = skier(flat(), 3);
-  still.startRun();
-  still.wipe('landing', 40);
-  run(still, 4);
-  assert.ok(still.time > 3.9);
+  const slid = go(-0.8, 0, 40);
+  assert.equal(slid.types.filter((t) => t === 'cone').length, 2);
+  assert.ok(slid.sim.time > 4.9 && slid.sim.speed < 0.5);
+  const flung = go(8, 3, 34); // through the air, over both gates
+  assert.equal(flung.sim.mode, 'wiped');
+  assert.ok(flung.types.includes('checkpoint') && flung.types.includes('finish'), flung.types.join());
+  assert.ok(!flung.types.includes('wipe'), 'only once');
+  assert.ok(flung.sim.time < 4);
+  assert.equal(go(8, 3, 34).sim.time, flung.sim.time, 'the same every time');
 });
 
 test('landing damage comes from the drop, hardly from forward speed', () => {
@@ -384,4 +382,32 @@ test('landing damage comes from the drop, hardly from forward speed', () => {
   assert.ok(into(20, 3, 45) < into(20, 3, 5) + 3 && into(20, 3, 45) < TUNE.crashImpact);
   assert.ok(into(0, 16, 5) > TUNE.crashImpact, 'a long fall still hurts');
   assert.ok(into(-15, 5, 30) < into(0, 5, 30), 'landing on a downslope is softer');
+});
+
+test('a second hit before getting up ends the run, but not the one that knocked you down', () => {
+  const at = (items, speed, from = 30) => {
+    const course = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 120, steep: 10, width: 20 }), items }] }));
+    const s = course.samples.find((a) => a.piece === 0 && a.m === from);
+    const sim = new SkierSim(course);
+    sim.startRun();
+    sim.reset({ p: s.p.clone(), f: s.t.clone(), n: s.n.clone() }, speed);
+    return sim;
+  };
+  const seen = (sim) => { const out = []; for (let t = 0; t < 4; t += DT) { sim.step({}); out.push(...sim.events); sim.events.length = 0; } return out; };
+  const alone = seen(at([['rock', 40, 0, 1]], 20));
+  assert.equal(alone.filter((e) => e.type === 'crash').length, 1);
+  assert.ok(!alone.some((e) => e.type === 'wipe') && alone.some((e) => e.type === 'rise'));
+  const down = at([['tree', 33, 0, 1]], 30);
+  down.crash(10, 'landing');
+  const [end] = seen(down).filter((e) => e.type === 'wipe');
+  assert.ok(end && end.again && end.cause === 'tree');
+  const slow = at([['tree', 32, 0, 1]], 15); // has all but stopped by the time it gets there
+  slow.crash(10, 'landing');
+  assert.ok(!seen(slow).some((e) => e.type === 'wipe'));
+});
+
+test('a body stops almost where it lands, sooner than one that will get up again', () => {
+  const slide = (how) => { const sim = skier(flat(), 25); const from = sim.p.clone(); sim[how](20, 'landing'); run(sim, 0.9); return sim.p.distanceTo(from); };
+  const [dead, down] = [slide('wipe'), slide('crash')];
+  assert.ok(dead > 0.3 && dead < 2 && down > 2.5 && down < 6, `${dead} ${down}`);
 });

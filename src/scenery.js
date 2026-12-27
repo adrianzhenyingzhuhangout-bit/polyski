@@ -235,6 +235,12 @@ gl_FragColor=vec4(c,1.);
 #include <colorspace_fragment>
 }`;
 
+// Shadows reach `half` metres every way from a spot `ahead` of the skier: 160 m down the run in all,
+// and 130 on phones, where the shadow map is smaller.
+const SHADOW = globalThis.matchMedia?.('(pointer: coarse)').matches
+  ? { half: 78, ahead: 52, sun: 330, size: 2048 }
+  : { half: 100, ahead: 60, sun: 330, size: 3072 };
+
 // Things that stay around the camera: sky, far peaks, clouds, sunlight.
 export class Backdrop {
   constructor(look, shadows) {
@@ -252,25 +258,35 @@ export class Backdrop {
     this.far.add(sky, ...peaks(look), clouds(look));
     this.sun = new T.DirectionalLight(look.sun, look.sunPower);
     this.sun.castShadow = shadows;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(SHADOW.size, SHADOW.size);
     const cam = this.sun.shadow.camera;
-    cam.left = cam.bottom = -65;
-    cam.right = cam.top = 65;
+    cam.left = cam.bottom = -SHADOW.half;
+    cam.right = cam.top = SHADOW.half;
     cam.near = 1;
-    cam.far = 420;
-    this.sun.shadow.bias = -0.0009;
-    this.sun.shadow.normalBias = 0.22;
+    cam.far = SHADOW.sun * 2;
+    // The coarser the shadow, the more it takes to keep stripes off slopes the sun grazes.
+    const grain = (SHADOW.half * 2) / SHADOW.size;
+    this.sun.shadow.bias = (-7.5 * grain) / cam.far;
+    // The two ways across the light, as three.js turns the shadow box
+    this.wide = new T.Vector3(0, 1, 0).cross(this.sunDir).normalize();
+    this.tall = this.sunDir.clone().cross(this.wide);
+    this.sun.shadow.normalBias = 3 * grain;
     this.group.add(this.far, this.sun, this.sun.target, new T.HemisphereLight(look.hemiSky, look.hemiGround, look.hemi));
     this.fog = new T.Fog(look.fog, 160, 900);
   }
 
   follow(camera, focus) {
     this.far.position.copy(camera.position);
-    // Snap the shadow box to its own grid so edges do not shimmer as it moves.
-    const g = 130 / 2048 * 8;
     const t = this.sun.target.position;
-    t.set(Math.round(focus.x / g) * g, Math.round(focus.y / g) * g, Math.round(focus.z / g) * g);
-    this.sun.position.copy(t).addScaledVector(this.sunDir, 220);
+    camera.getWorldDirection(t).setY(0);
+    t.setLength(t.lengthSq() > 1e-6 ? SHADOW.ahead : 0).add(focus);
+    // Snap the shadow box to its own grid so edges do not shimmer as it moves.
+    const g = (SHADOW.half * 2) / SHADOW.size;
+    for (const way of [this.wide, this.tall]) {
+      const at = t.dot(way);
+      t.addScaledVector(way, Math.round(at / g) * g - at);
+    }
+    this.sun.position.copy(t).addScaledVector(this.sunDir, SHADOW.sun);
   }
 }
 

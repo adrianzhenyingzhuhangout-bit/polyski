@@ -54,9 +54,13 @@ export const TUNE = {
   crashImpact: 21,
   wipeImpact: 33,
   crashTilt: 52 * RAD,
-  // Sliding along after a wipeout
-  sprawl: 9, // m/s^2
-  sprawlDrag: 0.35,
+  // After a wipeout the body stops almost where it lands
+  tumbleDrag: 22.5, // m/s^2, sliding along after a fall you get up from
+  sprawl: 270, // m/s^2
+  sprawlDrag: 10.5,
+  // Down but not out: hitting anything else before getting up ends the run
+  againHit: 4, // m/s into a rock, tree, wall or ramp
+  againDrop: 10, // and onto the snow
 };
 
 export function skiQuat(f, n, out) {
@@ -96,6 +100,7 @@ export class SkierSim {
     this.hit = Course.hit(); // nothing carries over from the run before
     this.mode = 'ski'; // ski, tumble, rise, wiped
     this.timer = 0;
+    this.lying = 0; // how long since the fall
     this.grounded = true;
     this.air = 0;
     this.hold = 0;
@@ -296,8 +301,9 @@ export class SkierSim {
 
   tumble(dt) {
     this.timer -= dt;
+    this.lying += dt;
     const s = this.v.length();
-    if (this.grounded && this.mode === 'tumble' && s > 0.1) this.v.multiplyScalar(Math.max(0, 1 - (7.5 * dt) / s));
+    if (this.grounded && this.mode === 'tumble' && s > 0.1) this.v.multiplyScalar(Math.max(0, 1 - (TUNE.tumbleDrag * dt) / s));
     if (this.timer > 0 || !this.grounded) return;
     if (this.mode === 'tumble') {
       this.mode = 'rise';
@@ -326,23 +332,28 @@ export class SkierSim {
   crash(impact, cause) {
     if (this.finished || this.mode === 'wiped') return; // already won, or already down for good
     if (this.mode === 'tumble') {
-      if (impact > TUNE.wipeImpact) this.wipe(cause, impact);
+      // What knocked you down may touch you twice, so that does not count as another hit.
+      if (impact > TUNE.wipeImpact || this.lying > 0.12) this.wipe(cause, impact, true);
       return;
     }
     if (impact > TUNE.wipeImpact) return this.wipe(cause, impact);
     this.events.push({ type: 'crash', cause, impact, v: this.v.clone() });
     this.v.multiplyScalar(0.5);
     this.mode = 'tumble';
+    this.lying = 0;
     this.timer = lerp(1.0, 1.7, smoothstep(6, TUNE.wipeImpact, impact));
     this.hold = 0;
   }
 
-  wipe(cause, impact) {
+  // How hard a knock has to be to matter, which is less when already down.
+  over(into, limit) { return into > (this.mode === 'tumble' ? Math.min(limit, TUNE.againHit) : limit); }
+
+  wipe(cause, impact, again = false) {
     if (this.mode === 'wiped' || (this.finished && cause !== 'off')) return;
     this.mode = 'wiped';
     this.fallen = false; // off the run, on the mountain below
     this.w.set(this.v.z, 0, -this.v.x).multiplyScalar(0.3).clampLength(0, 8);
-    this.events.push({ type: 'wipe', cause, impact, v: this.v.clone() });
+    this.events.push({ type: 'wipe', cause, impact, again, v: this.v.clone() });
   }
 
   // How hard this landing is: the speed gained by falling since leaving the snow counts in full, and
@@ -399,7 +410,7 @@ export class SkierSim {
         this.lastN.copy(hit.n);
         if (this.air > 0.14) {
           if (this.mode === 'ski') this.land(hit.n, drop);
-          else if (drop > TUNE.crashImpact) this.crash(drop * 1.3, 'landing');
+          else if (drop > (this.mode === 'tumble' ? TUNE.againDrop : TUNE.crashImpact)) this.crash(drop * 1.3, 'landing');
           else if (this.air > 0.3) this.events.push({ type: 'thud', impact: -vn });
         }
         if (this.mode === 'ski' && this.air > 0.02) this.settle(hit.n);
@@ -477,7 +488,7 @@ export class SkierSim {
     if (into <= 0) return;
     this.v.addScaledVector(hit.block, into * 1.15);
     if (into > 1.5) this.events.push({ type: 'wall', impact: into });
-    if (into > 7) this.crash(into * 0.95, 'ramp');
+    if (this.over(into, 7)) this.crash(into * 0.95, 'ramp');
   }
 
   walls(hit, dt) {
@@ -495,7 +506,7 @@ export class SkierSim {
     if (s > 0.1) this.v.multiplyScalar(Math.max(0, 1 - (3 * dt) / s));
     this.scrape = 1;
     if (out > 1.5) this.events.push({ type: 'wall', impact: out });
-    if (out > 11) this.crash(out * 1.15, 'wall');
+    if (this.over(out, 11)) this.crash(out * 1.15, 'wall');
   }
 
   obstacles() {
@@ -512,8 +523,8 @@ export class SkierSim {
       this.p.addScaledVector(d, min - dist);
       if (into <= 0) continue;
       this.v.addScaledVector(d, into * 1.3);
-      if (into > (this.mode === 'wiped' ? 2 : 1)) this.events.push({ type: o.tree ? 'tree' : 'rock', impact: into, at: o });
-      if (into > 6) this.crash(into * 0.85, o.tree ? 'tree' : 'rock');
+      if (into > (this.mode === 'wiped' ? 2 : 1)) this.events.push({ type: o.kind, impact: into, at: o });
+      if (this.over(into, 6)) this.crash(into * 0.85, o.kind);
     }
     if (!this.down) return;
     this.course.cones.forEach((o, i) => {

@@ -490,6 +490,7 @@ const CAUSES = {
   wall: 'Hit the wall at full speed.',
   rock: 'Hit a rock at full speed.',
   tree: 'Hit a tree at full speed.',
+  sign: 'Hit a sign at full speed.',
   ramp: 'Hit the side of a ramp at full speed.',
   edge: 'Came up short and hit the landing.',
   off: 'Fell from the run.',
@@ -503,7 +504,7 @@ function wiped() {
   buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
   card({
     title: race.soft ? 'Off the run' : 'Wipeout',
-    text: race.soft ? 'You slid off into the snow.' : CAUSES[race.cause.cause],
+    text: race.soft ? 'You slid off into the snow.' : race.cause.again ? 'Took another hit before getting up.' : CAUSES[race.cause.cause],
     buttons, low: true,
   });
   setEnded(true);

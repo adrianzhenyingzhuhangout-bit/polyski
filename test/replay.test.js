@@ -71,7 +71,7 @@ test('damaged recordings are refused', () => {
 });
 
 test('a run that crosses the line sliding after a wipeout counts, and replays exactly', () => {
-  const course = buildCourse(cleanTrack({ pieces: [{ type: 'straight', len: 120, steep: 18, width: 20, walls: true, items: [['ramp', 80, 0, 4, 12, 12, 0, 0]] }, { type: 'straight', len: 30, steep: 18, width: 20, walls: true }] }));
+  const course = buildCourse(cleanTrack({ pieces: [{ type: 'straight', len: 120, steep: 18, width: 20, walls: true, items: [['ramp', 86, 0, 4, 12, 12, 0, 0]] }, { type: 'straight', len: 10, steep: 18, width: 20, walls: true }] }));
   const run = (tape) => {
     const seen = [];
     const race = new Race(stageFor(course), { tape, onEvent: (e) => seen.push({ ...e }) });

@@ -198,3 +198,20 @@ test('turns have signs with way, speed and slope unless switched off, which does
   assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
   assert.equal(trackKey(track), trackKey({ ...track, pieces: track.pieces.map(({ signs, ...p }) => p) }));
 });
+
+test('signs carry a message, stand upright, and changing the words keeps records', () => {
+  const at = (...items) => cleanTrack({ pieces: [{ ...makePiece('straight', { len: 60, width: 14 }), items }] });
+  const track = at(['sign', 20, 3, 1.5, 45, 'Slow down!\nBig jump \u00e9\u6ed1'], ['sign', 30, 0], ['sign', 40, 0, 99, 'x', 7]);
+  assert.deepEqual(track.pieces[0].items, [['sign', 20, 3, 1.5, 45, 'Slow down!\nBig jump \u00e9\u6ed1'], ['sign', 30, 0, 1, 0, ''], ['sign', 40, 0, 2.5, 0, '']]);
+  assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
+  const text = (raw) => at(['sign', 20, 3, 1, 0, raw]).pieces[0].items[0][5];
+  assert.equal(text('a\u0000b\u202ec\r\nd'), 'abc\nd');
+  assert.equal([...text('\u{1f3bf}'.repeat(200))].length, 80);
+  assert.equal(at(...Array.from({ length: 60 }, () => ['sign', 20, 0, 1, 0, 'x'])).pieces[0].items.length, 40);
+  const course = buildCourse(track);
+  assert.equal(course.signs.length, 3);
+  assert.ok(course.solids.filter((o) => o.kind === 'sign').every((o) => o.up.y === 1 && o.r > 0 && o.mid > 2.5));
+  const key = (words, x = 3) => trackKey({ id: 'x', pieces: at(['sign', 20, x, 1, 0, words]).pieces });
+  assert.equal(key('one'), key('two'));
+  assert.notEqual(key('one'), key('one', 2));
+});

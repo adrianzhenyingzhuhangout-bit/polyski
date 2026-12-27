@@ -1,6 +1,6 @@
 // Boards beside turns. A big one where the turn begins says which way and how far round it goes, how
 // fast skis can hold it, and how steep it is. Arrow boards then follow the outside of the bend.
-// They stand beyond the edge of the run, so nobody can hit them.
+// They stand beyond the edge of the run, so nobody can hit them. Signs put up by hand are here too.
 import * as T from '../vendor/three.module.min.js';
 import { cornerSpeed } from './physics.js';
 import { SLAB } from './course.js';
@@ -8,6 +8,7 @@ import { paint } from './scenery.js';
 
 const W = 384, H = 256; // pixels of one board
 const PER_ROW = 5;
+const UP = new T.Vector3(0, 1, 0);
 const BIG = { w: 3.6, h: 2.4, y: 3.5 };
 const SPACING = 13; // metres between arrow boards
 const INK = '#12263d', SUN = '#ffb800';
@@ -29,23 +30,12 @@ export function turnSigns(course) {
 export function signs(course, look, solid) {
   const all = turnSigns(course);
   if (!all.length || typeof document === 'undefined') return null;
-  const faces = [...new Map(all.map((o) => [faceKey(o), o])).values()];
-  const cells = new Map(faces.map((o, i) => [faceKey(o), i]));
-  const rows = Math.ceil(faces.length / PER_ROW), cols = Math.min(PER_ROW, faces.length);
-
-  const pos = [], uv = [];
+  const boards = sheet(all, faceKey, W, H, PER_ROW, drawFace);
   for (const o of all) {
     const at = stand(course, o.mine[0], -o.dir, 0.6 + BIG.w / 2);
     if (at) {
       post(solid, at, BIG.y, look, 0.16);
-      const c = cells.get(faceKey(o)), x = c % PER_ROW, y = Math.floor(c / PER_ROW);
-      const u = [x / cols, (x + 1) / cols], v = [1 - (y + 1) / rows, 1 - y / rows];
-      const corner = (i, j) => {
-        const q = new T.Vector3((i - 0.5) * BIG.w, BIG.y + (j - 0.5) * BIG.h, 0.14).applyMatrix4(at.m);
-        pos.push(q.x, q.y, q.z);
-        uv.push(u[i], v[j]);
-      };
-      for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) corner(i, j);
+      boards.put(o, at.m, BIG.w, BIG.h, BIG.y, 0.14);
       solid.push(paint(new T.BoxGeometry(BIG.w + 0.16, BIG.h + 0.16, 0.12).translate(0, BIG.y, 0.06).applyMatrix4(at.m), INK));
     }
     for (let i = SPACING; i < o.mine.length - 2; i += SPACING) {
@@ -56,22 +46,93 @@ export function signs(course, look, solid) {
       for (const k of [-1, 1]) solid.push(paint(new T.BoxGeometry(0.62, 0.24, 0.05).rotateZ(-k * o.dir * 0.75).translate(o.dir * 0.05, 2.1 + k * 0.2, 0.12).applyMatrix4(a.m), INK));
     }
   }
-  if (!pos.length) return null;
+  return boards.mesh();
+}
 
-  const canvas = Object.assign(document.createElement('canvas'), { width: cols * W, height: rows * H });
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 8;
-  const draw = () => faces.forEach((o, i) => drawFace(canvas.getContext('2d'), (i % PER_ROW) * W, Math.floor(i / PER_ROW) * H, o));
-  draw();
-  // The font may still be on its way the first time.
-  const font = `800 90px ${FONT}`;
-  if (document.fonts && !document.fonts.check(font)) document.fonts.load(font).then(() => { draw(); map.needsUpdate = true; }, () => {});
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-  g.computeVertexNormals();
-  return new T.Mesh(g, new T.MeshBasicMaterial({ map }));
+// Signs put up by hand, with a message on them.
+const NOTE = { w: 3, h: 1.5 }; // metres at size 1
+export function messages(course, look, solid) {
+  const all = course.signs;
+  if (!all.length || typeof document === 'undefined') return null;
+  const boards = sheet(all, (o) => o.text, 512, 256, 4, drawText);
+  for (const o of all) {
+    const back = o.t.clone().setY(0).normalize().negate().applyAxisAngle(UP, (-o.turn * Math.PI) / 180);
+    const m = new T.Matrix4().makeBasis(UP.clone().cross(back), UP, back).setPosition(o.p);
+    const w = NOTE.w * o.size, h = NOTE.h * o.size;
+    const box = (g, c) => solid.push(paint(g.applyMatrix4(m), c));
+    box(new T.CylinderGeometry(o.r, o.r, o.mid + 0.5, 6).translate(0, (o.mid - 0.5) / 2, -0.06 - o.r), look.slab);
+    box(new T.BoxGeometry(w + 0.14, h + 0.14, 0.12).translate(0, o.mid, 0), INK);
+    boards.put(o, m, w, h, o.mid, 0.08);
+  }
+  return boards.mesh();
+}
+
+// All the pictures on one texture, each drawn once however many boards show it.
+function sheet(all, key, w, h, perRow, draw) {
+  const faces = [...new Map(all.map((o) => [key(o), o])).values()];
+  const cells = new Map(faces.map((o, i) => [key(o), i]));
+  const rows = Math.ceil(faces.length / perRow), cols = Math.min(perRow, faces.length);
+  const pos = [], uv = [];
+  return {
+    put(o, m, wide, high, mid, front) {
+      const c = cells.get(key(o)), x = c % perRow, y = Math.floor(c / perRow);
+      for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+        const q = new T.Vector3((i - 0.5) * wide, mid + (j - 0.5) * high, front).applyMatrix4(m);
+        pos.push(q.x, q.y, q.z);
+        uv.push((x + i) / cols, 1 - (y + 1 - j) / rows);
+      }
+    },
+    mesh() {
+      if (!pos.length) return null;
+      const canvas = Object.assign(document.createElement('canvas'), { width: cols * w, height: rows * h });
+      const map = new T.CanvasTexture(canvas);
+      map.colorSpace = T.SRGBColorSpace;
+      map.anisotropy = 8;
+      const all = () => faces.forEach((o, i) => draw(canvas.getContext('2d'), (i % perRow) * w, Math.floor(i / perRow) * h, o));
+      all();
+      // The font may still be on its way the first time.
+      const font = `800 90px ${FONT}`;
+      if (document.fonts && !document.fonts.check(font)) document.fonts.load(font).then(() => { all(); map.needsUpdate = true; }, () => {});
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals();
+      return new T.Mesh(g, new T.MeshBasicMaterial({ map }));
+    },
+  };
+}
+
+// As large as the message allows, on as many lines as that takes.
+function drawText(g, x, y, { text }) {
+  const w = 512, h = 256, room = [w - 56, h - 44];
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = '#f7faff';
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = g.fillStyle = INK;
+  g.lineWidth = 6;
+  g.strokeRect(11, 11, w - 22, h - 22);
+  let size = 130, lines;
+  for (; ; size -= 4) {
+    g.font = `800 ${size}px ${FONT}`;
+    lines = text.trim().split('\n').flatMap((line) => {
+      const out = [''];
+      for (const word of line.split(/\s+/)) {
+        const longer = out.at(-1) ? `${out.at(-1)} ${word}` : word;
+        if (out.at(-1) && g.measureText(longer).width > room[0]) out.push(word);
+        else out[out.length - 1] = longer;
+      }
+      return out;
+    });
+    if (size <= 22 || (lines.length * size * 1.02 <= room[1] && lines.every((l) => g.measureText(l).width <= room[0]))) break;
+  }
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.beginPath();
+  g.rect(14, 14, w - 28, h - 28);
+  g.clip();
+  lines.forEach((l, i) => g.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * size * 1.02 + size * 0.04, room[0]));
+  g.restore();
 }
 
 const faceKey = (o) => [o.dir, bend(o.angle), o.kmh, o.steep].join();
