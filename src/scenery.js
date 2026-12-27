@@ -97,10 +97,10 @@ export class Mountain {
   // close under a steep one without cutting through it.
   clear(pts) {
     const { nx, nz, cell, h } = this;
-    for (const { p, t, r, w } of pts) {
+    for (const { p, t, r, w, curve } of pts) {
       const flat = Math.hypot(t.x, t.z) || 1;
       const slope = flat > 0.5 ? Math.max(-1, Math.min(1, t.y / flat)) : 0; // not in loops
-      const under = p.y - 7 - Math.abs(r.y) * w * 0.5;
+      const under = p.y - 7 - Math.abs(r.y) * w * 0.5 + Math.min(0, curve * (w / 2 + 1) ** 2);
       const near = w / 2 + 2 + cell * 1.5;
       const ix0 = Math.max(0, Math.ceil((p.x - near - this.x0) / cell)), ix1 = Math.min(nx - 1, (p.x + near - this.x0) / cell);
       const iz0 = Math.max(0, Math.ceil((p.z - near - this.z0) / cell)), iz1 = Math.min(nz - 1, (p.z + near - this.z0) / cell);

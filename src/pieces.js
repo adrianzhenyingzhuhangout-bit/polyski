@@ -64,6 +64,10 @@ export const PIECES = {
   },
 };
 
+// How the run curves from side to side, as the slope at its edges: above 0 the sides are raised, like a
+// half-pipe, and below 0 they are lowered, so that the middle is highest. Only stored when not flat.
+export const CURVE = { label: 'Sides', min: -45, max: 45, step: 1, def: 0, unit: '\u00b0' };
+
 export const THEMES = ['day', 'sunset', 'night'];
 export const MAX_PIECES = 120;
 
@@ -228,6 +232,8 @@ function cleanPiece(raw) {
   out.walls = typeof raw.walls === 'boolean' ? raw.walls : def.walls;
   out.ice = raw.ice === true;
   if (raw.soil === true && !out.ice) out.soil = true; // only there when it is, so older levels stay just as they were
+  const curve = Math.round(Math.min(CURVE.max, Math.max(CURVE.min, Number(raw.curve) || 0)));
+  if (curve) out.curve = curve;
   if (raw.type === 'turn' && raw.signs === false) out.signs = false; // turns have signs unless told not to
   return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'sign', 'bear', 'ramp'] : ['cone', 'rock', 'tree', 'sign', 'bear']);
 }
@@ -350,6 +356,7 @@ export function encodeTrack(track) {
     const o = { type: p.type };
     for (const k in base) if (p[k] !== base[k]) o[k] = p[k];
     if (p.soil) o.soil = true;
+    if (p.curve) o.curve = p.curve;
     if (p.signs === false) o.signs = false;
     if (p.items) o.items = p.items;
     if (p.paint) o.paint = p.paint;
@@ -385,7 +392,7 @@ export function trackKey(track) {
   if (track.key) return track.id + '-' + track.key;
   // In one set order, whichever was put on the piece first. Turn signs, and what is written on the
   // others, change nothing about the skiing.
-  const tidy = ({ items, paint, paint2, moguls, signs, ...rest }) => ({ ...rest, items: items?.map((o) => (o[0] === 'sign' ? o.slice(0, 5) : o)), paint, moguls, paint2, ...((rest.soil || paint2) && { mire: 1 }) }); // soil once had less drag
+  const tidy = ({ items, paint, paint2, moguls, signs, curve, ...rest }) => ({ ...rest, items: items?.map((o) => (o[0] === 'sign' ? o.slice(0, 5) : o)), paint, moguls, paint2, curve });
   const { start, finish } = ends(track);
   const extra = JSON.stringify({ start: start && tidy(start), finish: finish && tidy(finish) });
   return track.id + '-' + shapeKey(track.pieces.map(tidy), extra === '{}' ? '' : extra);

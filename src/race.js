@@ -328,6 +328,7 @@ export class Race {
       const { s } = this.stage.course.gates[e.index];
       const x = T.MathUtils.clamp(sim.p.clone().sub(s.p).dot(s.r), 1 - s.w / 2, s.w / 2 - 1);
       this.saved = { p: this.stage.course.stand(s, x), f: s.t.clone(), n: s.n.clone() };
+      if (s.curve) this.saved.f = this.stage.course.spot(s.s, x, this.saved).t.clone(); // on the slope there
     } else if (e.type === 'finish') e.frames = this.frames;
     this.onEvent(e);
   }

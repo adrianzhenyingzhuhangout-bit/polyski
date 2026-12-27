@@ -1,6 +1,6 @@
 // Draws a course: snow ribbon, kerbs, walls, gates, rocks and supports.
 import * as T from '../vendor/three.module.min.js';
-import { WALL_H, WALL_W, SLAB, BOARD, EDGE, clods, rampTop } from './course.js';
+import { Course, WALL_H, WALL_W, SLAB, BOARD, EDGE, clods, patchy, rampTop } from './course.js';
 import { ICE_ON, PAINT, SNOW, SNOW_ON, SOIL_ON, groundIn, groundOf } from './pieces.js';
 import { merge, paint, treeGeometry } from './scenery.js';
 import { SOIL } from './matter.js';
@@ -46,10 +46,11 @@ export function courseMesh(course, look, height) {
 
   // The board under the snow, and the snow lying on it. The top of the snow is the skiing surface.
   const lump = (i, side) => { const v = Math.sin(i * 12.9898 + side * 78.233) * 43758.5; return v - Math.floor(v); };
-  const ring = (s, i, wall, icy) => {
-    const at = (x, h) => s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, h);
+  const ring = (s, i, wall, icy, strips) => {
+    const at = (x, h) => s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, h + s.curve * x * x);
     const w = s.w / 2;
     const o = {};
+    const ends = {};
     for (const [k, d] of [['l', -1], ['r', 1]]) {
       const j = Math.floor(i / 2);
       const soft = lump(j, d) * 0.3;
@@ -59,26 +60,39 @@ export function courseMesh(course, look, height) {
         kerb: [at(d * (w - 0.2), -0.04), at(d * (w + EDGE), -0.04), at(d * (w + EDGE), -DEPTH), at(d * (w + EDGE), -BOARD)],
         low: at(d * (w + EDGE), -BOARD),
         // Snow is flat, then rounds over and ends in soft lumps short of the kerb, or drifts up against a wall.
-        flat: icy ? at(d * w, 0) : at(d * (w - (wall ? 0.6 + soft * 0.3 : 0.5 + soft)), 0),
+        flat: at((ends[k] = d * (icy ? w : w - (wall ? 0.6 + soft * 0.3 : 0.5 + soft))), 0),
         lip: icy ? at(d * w, 0) : wall ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.16 - soft * 0.5), -0.02),
         foot: wall && !icy ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.02 - soft * 0.4), -0.07),
         wall: [at(d * w, -DEPTH), at(d * w, WALL_H), at(d * (w - WALL_W), WALL_H), at(d * (w - WALL_W), -DEPTH)],
         cap: [at(d * (w + 0.05), WALL_H), at(d * (w - 0.02), WALL_H + 0.14 + soft * 0.2), at(d * (w - 0.26), WALL_H + 0.14 + soft * 0.2), at(d * (w - 0.33), WALL_H)],
       };
     }
+    // From one side to the other in as many strips as it takes to look round where the run is curved.
+    const row = (from, to, h) => Array.from({ length: strips + 1 }, (_, n) => at(from + ((to - from) * n) / strips, h));
+    o.top = [o.l.flat, ...row(ends.l, ends.r, 0).slice(1, -1), o.r.flat];
+    const low = [wall ? o.l.low : o.l.kerb[3], wall ? o.r.low : o.r.kerb[3]];
+    o.under = [low[0], ...row(-w - EDGE, w + EDGE, -BOARD).slice(1, -1), low[1]];
+    o.deep = [at(-w - EDGE, -DEPTH), ...row(-w - EDGE, w + EDGE, -DEPTH).slice(1, -1), at(w + EDGE, -DEPTH)];
     return o;
   };
   const { samples } = course;
   const same = (i, j) => samples[i] && samples[j] && samples[i].run === samples[j].run;
+  // As many strips everywhere, so that they meet up without gaps.
+  const fine = Math.min(28, Math.ceil(Math.max(...samples.map((s) => s.w * Math.sqrt(Math.abs(s.curve) / 0.03)))));
   for (let i = 0; i < samples.length - 1; i++) {
     const s = samples[i], t = samples[i + 1];
     if (s.run !== t.run) continue;
-    const a = ring(s, i, s.wall, s.ice), b = ring(t, i + 1, s.wall, s.ice);
+    const strips = s.curve || t.curve ? fine : 1;
+    const a = ring(s, i, s.wall, s.ice, strips), b = ring(t, i + 1, s.wall, s.ice, strips);
     const band = Math.floor(i / 8) % 2;
     const stripe = Math.floor(i / 3) % 2;
     const edge = s.kerb ? (stripe ? accent : white) : second;
-    if (s.ice) ice.quad(a.l.flat, a.r.flat, b.r.flat, b.l.flat, Math.floor(i / 5) % 2 ? iceA : iceB, i);
-    else base.quad(a.l.flat, a.r.flat, b.r.flat, b.l.flat, s.soil ? soil : band ? snowA : snowB, i);
+    for (let n = 0; n < strips; n++) {
+      const q = [a.top[n], a.top[n + 1], b.top[n + 1], b.top[n]];
+      if (s.ice) ice.quad(...q, Math.floor(i / 5) % 2 ? iceA : iceB, i);
+      else base.quad(...q, s.soil ? soil : band ? snowA : snowB, i);
+      base.quad(a.under[n + 1], a.under[n], b.under[n], b.under[n + 1], under, i);
+    }
     const top = s.soil ? soil : snowA, side = s.ice ? iceSide : s.soil ? soilSide : snowSide;
     for (const k of ['l', 'r']) {
       const p = a[k], q = b[k];
@@ -105,12 +119,15 @@ export function courseMesh(course, look, height) {
         }
       }
     }
-    const low = (e) => (s.wall ? e.low : e.kerb[3]);
-    base.quad(low(a.r), low(a.l), low(b.l), low(b.r), under, i);
     const face = (e) => {
-      base.quad(e.l.flat, e.r.flat, e.r.foot, e.l.foot, side, i);
-      const [l, r] = s.wall ? [e.l.out, e.r.out] : [e.l.kerb[1], e.r.kerb[1]];
-      base.quad(l, r, low(e.r), low(e.l), accent, i);
+      if (strips === 1) {
+        base.quad(e.l.flat, e.r.flat, e.r.foot, e.l.foot, side, i);
+        const [l, r] = s.wall ? [e.l.out, e.r.out] : [e.l.kerb[1], e.r.kerb[1]];
+        base.quad(l, r, e.under[1], e.under[0], accent, i);
+      } else for (let n = 0; n < strips; n++) {
+        base.quad(e.top[n], e.top[n + 1], e.deep[n + 1], e.deep[n], side, i);
+        base.quad(e.deep[n], e.deep[n + 1], e.under[n + 1], e.under[n], accent, i);
+      }
     };
     if (!same(i, i - 1)) face(a);
     if (!same(i + 1, i + 2)) face(b);
@@ -141,7 +158,7 @@ export function courseMesh(course, look, height) {
     const h = foot.y - base + 2;
     solid.push(paint(new T.CylinderGeometry(0.55, 0.95, h, 6).translate(foot.x, foot.y - h / 2, foot.z), look.slab));
     const m = new T.Matrix4().makeBasis(s.r, s.n, s.t.clone().negate()).setPosition(foot);
-    solid.push(paint(new T.BoxGeometry(s.w * 0.6, 0.6, 1.4).applyMatrix4(m), look.slab));
+    solid.push(paint(new T.BoxGeometry(s.curve < 0 ? Math.min(2, s.w * 0.6) : s.w * 0.6, 0.6, 1.4).applyMatrix4(m), look.slab));
   }
   course.rocks.forEach((o, i) => {
     const m = new T.Matrix4().makeBasis(o.right, o.n, o.t.clone().negate()).setPosition(o.p);
@@ -163,8 +180,12 @@ export function courseMesh(course, look, height) {
     const list = [];
     const w = s.w / 2 + EDGE + 0.36; // clear of the path
     const box = (x, y, sx, sy, sz, c) => list.push(paint(new T.BoxGeometry(sx, sy, sz).translate(x, y, 0).applyMatrix4(m), c));
+    // Where the sides are raised or lowered, the posts still start at the edges, and the beam clears both.
+    const edge = Course.edge(s, EDGE), up = Math.max(0, edge);
+    m.multiply(new T.Matrix4().makeTranslation(0, up, 0));
     for (const x of [-w, w]) {
-      box(x, 2.4, 0.7, 7.2, 0.7, main);
+      const more = up - edge;
+      box(x, 2.4 - more / 2, 0.7, 7.2 + more, 0.7, main);
       box(x, 6.3, 0.95, 0.6, 0.95, trim);
     }
     if (check) {
@@ -199,6 +220,7 @@ function onSnow(course, s, x, h) {
   const i = Math.max(0, Math.min(samples.length - 1, Math.floor(s)));
   const a = samples[i], b = samples[i + 1]?.run === a.run ? samples[i + 1] : null;
   const f = s - i;
+  h += course.bedAt(s, x)?.h || 0;
   if (!b) return a.p.clone().addScaledVector(a.t, f).addScaledVector(a.r, x).addScaledVector(a.n, h);
   const r = a.r.clone().lerp(b.r, f).normalize(), n = a.n.clone().lerp(b.n, f).normalize();
   return a.p.clone().lerp(b.p, f).addScaledVector(r, x).addScaledVector(n, h);
@@ -278,8 +300,9 @@ export class PaintMesh {
     xs.push(lim);
     const line = (j) => xs.map((x, k) => {
       const end = k === 0 || k === xs.length - 1;
-      const v = onSnow(this.course, j + 0.25 + (j > i ? 0.01 : 0), x, 0.014 + (end ? 0 : clods(j + 0.25, x)));
-      return end ? v : v.addScaledVector(s.r, (speck(j, k) - 0.5) * 0.6).addScaledVector(s.t, (speck(k, j + 0.5) - 0.5) * 0.6);
+      if (end) return onSnow(this.course, j + 0.25 + (j > i ? 0.01 : 0), x, 0.014);
+      const across = x + (speck(j, k) - 0.5) * 0.6, along = j + 0.25 + (speck(k, j + 0.5) - 0.5) * 0.6;
+      return onSnow(this.course, along, across, 0.014 + clods(along, across));
     });
     const a = line(i), b = line(i + 1);
     for (let k = 0; k < xs.length - 1; k++) {
@@ -294,7 +317,7 @@ export class PaintMesh {
   // Soil goes from light to dark in broad patches, with a little difference from one lump to the next.
   earth(row, c, i) {
     const [mid, dark, light] = this.tones[SOIL_ON];
-    const patch = clods(row / 9 + 400, c / 9) / clods.most;
+    const patch = patchy(row / 9 + 400, c / 9);
     const k = Math.min(1, patch * 1.5) + (speck(row * 2 + i, c) - 0.5) * 0.5;
     return this.shade.copy(mid).lerp(k > 0.4 ? dark : light, Math.min(1, Math.abs(k - 0.4) * 1.3));
   }
@@ -333,9 +356,8 @@ export class PaintMesh {
       const dirt = (r, k) => {
         const [x] = cells[k];
         if (k === 0 || k === last) return at(r, x);
-        const s0 = (r + 0.5) / 2;
-        const v = at(r, x, clods(s0, x));
-        return v.addScaledVector(s.r, (speck(r, k) - 0.5) * 0.34).addScaledVector(s.t, (speck(k, r + 0.5) - 0.5) * 0.34);
+        const r1 = r + (speck(k, r + 0.5) - 0.5) * 0.68, x1 = x + (speck(r, k) - 0.5) * 0.34;
+        return at(r1, x1, clods((r1 + 0.5) / 2, x1));
       };
       const last = cells.length - 1;
       const up = cells.map(([x]) => hill(row, x) + hill(row + 1, x) > 0);
@@ -355,7 +377,7 @@ export class PaintMesh {
         const clear = (k) => cells[k][1] === ground && cells[k][2] === ground && !up[k];
         for (let c = 0; c < last; c++) {
           if (same && !rough && !up[c] && !up[c + 1]) continue;
-          if (!rough && clear(c) && clear(c + 1)) { // a whole stretch at once
+          if (!rough && !s.curve && !t.curve && clear(c) && clear(c + 1)) { // a whole stretch at once
             let e = c + 1;
             while (e < last && clear(e + 1)) e++;
             fan([at(row, cells[c][0]), at(row, cells[e][0]), at(row + 1, cells[e][0]), at(row + 1, cells[c][0])], band);
@@ -402,9 +424,13 @@ export function pieceHighlight(course, piece) {
   for (let i = 0; i < samples.length - 1; i++) {
     const s = samples[i], t = samples[i + 1];
     if (s.piece !== piece || s.run !== t.run) continue;
-    const at = (o, x) => o.p.clone().addScaledVector(o.r, x * (o.w / 2)).addScaledVector(o.n, 0.12);
-    const q = [at(s, -1), at(s, 1), at(t, 1), at(t, -1)];
-    for (const k of [0, 1, 2, 0, 2, 3]) pos.push(q[k].x, q[k].y, q[k].z);
+    const at = (o, x) => o.p.clone().addScaledVector(o.r, x * (o.w / 2)).addScaledVector(o.n, 0.12 + o.curve * (x * o.w / 2) ** 2);
+    const strips = s.curve || t.curve ? 16 : 1;
+    for (let n = 0; n < strips; n++) {
+      const l = -1 + (2 * n) / strips, r = -1 + (2 * (n + 1)) / strips;
+      const q = [at(s, l), at(s, r), at(t, r), at(t, l)];
+      for (const k of [0, 1, 2, 0, 2, 3]) pos.push(q[k].x, q[k].y, q[k].z);
+    }
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));

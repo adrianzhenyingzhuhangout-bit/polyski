@@ -143,7 +143,7 @@ body.ended #hud-buttons, body:has(#card:not([hidden])) #touch { display: none !i
 #editor header > * { flex: none; }
 #editor #ed-name { flex: 1 0 130px; width: 130px; font-weight: 700; }
 #ed-note { position: fixed; left: 50%; top: 72px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 8px 18px; background: var(--ink); color: #fff; }
-#ed-panel { position: fixed; right: 12px; top: 72px; width: 270px; max-height: calc(100% - 230px); overflow: hidden auto; padding: 14px 16px; background: #fff; }
+#ed-panel { position: fixed; right: 12px; top: 72px; width: 270px; max-height: calc(100% - 250px); overflow: hidden auto; padding: 14px 16px; background: #fff; }
 #ed-params { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 6px 0; }
 #ed-params label:not(.check), #ed-speed label { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: center; font-size: 15px; }
 #ed-params textarea { grid-column: 1 / -1; width: 100%; margin: 4px 0; padding: 8px 10px; border: 2px solid var(--line); background: #fff; font: inherit; line-height: 1.3; resize: none; }
@@ -194,6 +194,10 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
 @media (max-height: 640px) and (min-width: 621px) {
   #menu { padding-top: 14px; gap: 6px; } h1 { font-size: 36px; } #run-info { min-height: 50px; } #run-info svg { width: 48px; height: 48px; }
   #runs button { min-height: 44px; }
+}
+
+@media (max-height: 760px) and (min-width: 621px) { /* so that all of a piece fits */
+  #ed-panel { padding-block: 10px; } #ed-params { gap: 0 8px; margin: 2px 0; } #ed-params input[type=range], #ed-speed input[type=range] { height: 18px; } #ed-params label:not(.check), #ed-speed label { line-height: 1.2; }
 }
 
 @media (max-height: 460px) and (min-width: 621px) { /* a phone held sideways */

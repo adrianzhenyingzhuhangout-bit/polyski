@@ -574,3 +574,37 @@ test('soil holds less than snow and more than ice, and drags the most', () => {
   off.course.query(off.p, hit);
   assert.ok(hit.soil && !hit.ice);
 });
+
+test('a piece can have its sides raised or lowered', () => {
+  for (const curve of [45, 20, -20, -45]) {
+    for (const type of ['straight', 'turn', 'loop', 'bumps']) {
+      const course = buildCourse({ pieces: [makePiece('straight'), makePiece(type, { curve, width: 12 }), makePiece('straight', { curve }), makePiece('straight')] });
+      const out = course.constructor.hit();
+      const at = { p: new Vector3(), n: new Vector3() };
+      for (const s of course.samples.filter((a) => a.piece >= 0 && a.piece < 4 && a.s % 7 === 3)) {
+        for (const x of [-0.45, -0.2, 0, 0.3, 0.45].map((k) => k * s.w)) {
+          course.spot(s.s, x, at);
+          assert.ok(course.query(at.p.clone().addScaledVector(at.n, 0.01), out, 0.5), `${type} ${curve} at ${s.s}, ${x}`);
+          assert.ok(Math.abs(out.h) < 0.06 && out.n.angleTo(at.n) < 0.06, `${type} ${curve} at ${s.s}, ${x}: ${out.h} ${out.n.angleTo(at.n)}`);
+        }
+      }
+      const mid = course.samples.filter((a) => a.piece === 2)[20];
+      const side = course.stand(mid, mid.w / 2).sub(mid.p).dot(mid.n);
+      assert.ok(Math.abs(side - (Math.tan((curve * Math.PI) / 180) * mid.w) / 4) < 0.05, `${side}`);
+    }
+  }
+  // Raised sides lead back to the middle, and lowered ones away from it.
+  const slide = (curve) => {
+    const course = buildCourse({ pieces: Array.from({ length: 3 }, () => makePiece('straight', { len: 120, steep: 20, width: 20, curve })) });
+    const s = course.samples[60];
+    const at = { p: new Vector3(), n: new Vector3() };
+    const f = course.spot(60, 5, at).t.clone();
+    const sim = new SkierSim(course);
+    sim.reset({ p: at.p, n: at.n, f }, 15);
+    const xs = [];
+    for (let i = 0; i < 360; i++) { sim.step({}); assert.equal(sim.mode, 'ski'); xs.push(sim.p.clone().sub(s.p).dot(s.r)); if (Math.abs(xs.at(-1)) > 9.5) break; }
+    return xs;
+  };
+  assert.ok(Math.min(...slide(30)) < 4 && Math.max(...slide(30)) < 5.3, 'in ' + Math.min(...slide(30)));
+  assert.ok(slide(-30).at(-1) > 6.5, 'out ' + slide(-30).at(-1));
+});

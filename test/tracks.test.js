@@ -267,3 +267,13 @@ test('community levels that come with the game load as they were shared', () => 
     assert.equal(trackKey(t), trackKey(Object.assign(decodeTrack(encodeTrack(t)), { id: t.id })), 'keeps its best times');
   }
 });
+
+test('the curve of a piece is kept in codes, and only there when it is not flat', () => {
+  const track = cleanTrack({ name: 'Pipe', pieces: [makePiece('straight', { curve: 30 }), makePiece('turn', { curve: -99 }), makePiece('straight')] });
+  assert.deepEqual(track.pieces.map((p) => p.curve), [30, -45, undefined]);
+  assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
+  const key = trackKey({ ...track, id: 'a' });
+  const flat = cleanTrack({ ...track, pieces: track.pieces.map(({ curve, ...p }) => p) });
+  assert.notEqual(trackKey({ ...flat, id: 'a' }), key);
+  assert.ok(!('curve' in makePiece('straight')) && !('curve' in cleanTrack({ pieces: [{ type: 'straight', curve: 0 }] }).pieces[0]));
+});

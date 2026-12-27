@@ -96,7 +96,7 @@ function layout(track) {
     for (let i = 0; i < n; i++) {
       spot.push([runs.length - 1, run.raw.length]);
       run.raw.push({
-        m: spot.length - 1, k: 0, pitch: 0, detail: 0, bank: 0, lat: 0, w: p.width, wall: !!p.walls, ice: !!p.ice, soil: !!p.soil && !p.ice, piece, kerb: false, guide: false,
+        m: spot.length - 1, k: 0, pitch: 0, detail: 0, bank: 0, lat: 0, curve: Math.tan((p.curve || 0) * RAD) / p.width, w: p.width, wall: !!p.walls, ice: !!p.ice, soil: !!p.soil && !p.ice, piece, kerb: false, guide: false,
         ...fn(i, n),
       });
     }
@@ -213,6 +213,7 @@ export function buildCourse(track) {
     const bank = smooth2(raw.map((r) => r.bank), 15);
     const w = smooth2(raw.map((r) => r.w), 6);
     const lat = smooth2(raw.map((r) => r.lat), 6);
+    const curve = track.pieces.some((p) => p.curve) ? smooth2(raw.map((r) => r.curve), 10) : null;
     const first = samples.length;
     raw.forEach((r, i) => {
       const th = pitch[i] + r.detail;
@@ -230,6 +231,7 @@ export function buildCourse(track) {
       samples.push({
         p: pos.clone(), t: dir.clone(), n: right.clone().cross(dir).normalize(), r: right,
         w: w[i], wall: r.wall, ice: r.ice, soil: r.soil, kerb: r.kerb, guide: r.guide, piece: r.piece, m: r.m, run: ri, s: samples.length,
+        curve: curve ? curve[i] : 0, bend: curve ? ((curve[i + 1] ?? curve[i]) - (curve[i - 1] ?? curve[i])) / 2 : 0, // see bedAt()
       });
       yaw += k[i];
     });
@@ -240,15 +242,17 @@ export function buildCourse(track) {
   return new Course(track, samples, runs, gates, things);
 }
 
-// Soil lies in low clods, mostly flat with a bigger one here and there. This is how high they are at a
-// spot, in metres. They are there to be seen and felt, and do not change which way anyone goes.
-const CLOD = 0.075;
+// Soil lies in low humps a few metres long, with clods on them, mostly flat with a bigger one here and
+// there. This is how high all that is at a spot, in metres. It is there to be seen and felt, and does not
+// change which way anyone goes.
+const CLOD = 0.075, HUMP = 0.13;
 const clod = (i, j) => { const v = Math.sin(i * 12.9898 + j * 78.233) * 43758.5; return CLOD * (v - Math.floor(v)) ** 2; };
-export function clods(s, x) {
+function small(s, x) {
   const i = Math.floor(s), j = Math.floor(x), u = s - i, v = x - j;
   return (clod(i, j) * (1 - v) + clod(i, j + 1) * v) * (1 - u) + (clod(i + 1, j) * (1 - v) + clod(i + 1, j + 1) * v) * u;
 }
-clods.most = CLOD;
+export const clods = (s, x) => (HUMP / 4) * (2 + Math.sin(s * 1.9 + Math.sin(x * 0.7) * 1.3) + Math.sin(s * 1.13 + x * 1.37 + 2)) + small(s, x);
+export const patchy = (s, x) => small(s, x) / CLOD; // the same clods from 0 to 1, for colouring it
 
 export class Course {
   constructor(track, samples, runs, gates, { cones, rocks, trees, signs, bears, ramps, lanes }) {
@@ -259,9 +263,13 @@ export class Course {
     this.gates = gates.map((g) => ({ type: g.type, i: index(g.at), s: samples[index(g.at)] }));
     this.checkpoints = this.gates.filter((g) => g.type === 'checkpoint');
     this.finish = this.gates.at(-1);
+    this.curved = samples.some((s) => s.curve);
     const place = (o) => {
       const s = samples[index(o.at)];
-      return { m: s.m, ...o, i: s.s, p: s.p.clone().addScaledVector(s.r, o.x).addScaledVector(s.t, o.f || 0), n: s.n, t: s.t, right: s.r };
+      const p = s.p.clone().addScaledVector(s.r, o.x).addScaledVector(s.t, o.f || 0);
+      const bed = this.bedAt(s.s + (o.f || 0), o.x);
+      if (bed) p.addScaledVector(s.n, bed.h);
+      return { m: s.m, ...o, i: s.s, p, n: s.n, t: s.t, right: s.r };
     };
     this.ramps = ramps.map(place);
     this.rampsOn = new Map();
@@ -279,7 +287,7 @@ export class Course {
       if (!top) return o;
       const n = tilt(o.n.clone(), top, o.t, o.right);
       const t = o.t.clone().addScaledVector(n, -o.t.dot(n)).normalize();
-      return { ...o, p: o.p.addScaledVector(o.n, top.h), n, t, right: t.clone().cross(n) };
+      return { ...o, p: o.p.addScaledVector(o.n, top.h - (this.bedAt(o.i + o.f, o.x)?.h || 0)), n, t, right: t.clone().cross(n) };
     };
     const upright = (o) => o.n.y > 0;
     const put = (list) => list.map(place).filter(upright).map(stand);
@@ -302,7 +310,8 @@ export class Course {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const s of [a, b]) {
         for (const side of [-1, 1]) {
-          for (const h of [-SLAB - 0.8, 3]) {
+          const high = s.curve * (s.w / 2 + 1) ** 2;
+          for (const h of [-SLAB - 0.8 + Math.min(0, high), 3 + Math.max(0, high)]) {
             v.copy(s.p).addScaledVector(s.r, side * (s.w / 2 + 1)).addScaledVector(s.n, h);
             x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
             z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
@@ -364,15 +373,24 @@ export class Course {
     const r = TMP.r.copy(a.r).lerp(b.r, u).normalize();
     out.n.copy(a.n).lerp(b.n, u).normalize();
     out.p.copy(a.p).lerp(b.p, b === a ? 0 : u).addScaledVector(r, x).addScaledVector(out.n, this.topAt(a.piece, s, x)?.h || 0);
-    return { t: TMP.c.copy(a.t).lerp(b.t, u).normalize(), r };
+    const t = TMP.c.copy(a.t).lerp(b.t, u).normalize();
+    const bed = this.bedAt(s, x);
+    if (bed) {
+      tilt(out.n, bed, t, r);
+      t.addScaledVector(out.n, -t.dot(out.n)).normalize();
+      r.crossVectors(t, out.n);
+    }
+    return { t, r };
   }
 
   static hit() {
-    return { i: -1, u: 0, x: 0, h: 0, w: 0, wall: false, ice: false, soil: false, guide: false, lift: 0, ramp: false, block: null, depth: 0, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3() };
+    return { i: -1, u: 0, x: 0, h: 0, over: 0, w: 0, wall: false, ice: false, soil: false, guide: false, lift: 0, ramp: false, block: null, depth: 0, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3(), flat: { n: new Vector3(), r: new Vector3(), t: new Vector3() } };
   }
 
   // Finds the piece of ribbon closest above or below a point. Returns false if there is none.
-  // x is the sideways offset from the centre line, h the height above the surface. It looks as far as
+  // x is the sideways offset from the centre line, h the height above the surface. `over` is that height as
+  // the walls go up, which is not quite the same where the run curves from side to side; `flat` is how the
+  // run lies without that curve. It looks as far as
   // `margin` past the width. There is no snow beyond a wall, though: see inside() for that.
   query(p, out, margin = 0, lo = -1, hi = 3) {
     if (!this.nearest(p, out, margin, lo, hi + this.rise)) return false;
@@ -384,13 +402,14 @@ export class Course {
       out.soil = ground === SOIL_ON;
     }
     if (this.rise) {
-      const top = this.topAt(a.piece, out.i + out.u, out.x);
+      const top = this.loadAt(a.piece, out.i + out.u, out.x);
       if (top) this.onTop(top, out);
       if (out.h > hi) { out.i = -1; return false; }
     }
     // Up on top of a wall
-    if (out.wall && !out.ramp && !out.block && out.h + out.lift > CAP - 0.5 && Math.abs(Math.abs(out.x) - (out.w - WALL_W) / 2) <= WALL_W / 2) {
+    if (out.wall && !out.ramp && !out.block && (this.curved ? out.over : out.h + out.lift) > CAP - 0.5 && Math.abs(Math.abs(out.x) - (out.w - WALL_W) / 2) <= WALL_W / 2) {
       out.h += out.lift - CAP;
+      out.over = CAP + out.h;
       out.lift = CAP;
       out.ice = out.soil = false;
     }
@@ -420,13 +439,22 @@ export class Course {
       const h = TMP.d.dot(TMP.n);
       const x = TMP.d.dot(TMP.r);
       const w = a.w + (b.w - a.w) * u;
-      if (h < lo || h > hi || Math.abs(x) > w / 2 + margin || Math.abs(h) >= best) continue;
-      best = Math.abs(h);
-      out.i = i; out.u = u; out.x = x; out.h = h; out.w = w; out.wall = a.wall; out.ice = a.ice; out.soil = a.soil; out.guide = a.guide;
+      if (Math.abs(x) > w / 2 + margin) continue;
+      const over = this.curved ? h - (a.curve + (b.curve - a.curve) * u) * x * x : h;
+      if (over < lo || over > hi || Math.abs(over) >= best) continue;
+      best = Math.abs(over);
+      out.i = i; out.u = u; out.x = x; out.h = out.over = over; out.w = w; out.wall = a.wall; out.ice = a.ice; out.soil = a.soil; out.guide = a.guide;
       out.n.copy(TMP.n); out.r.copy(TMP.r); out.c.copy(TMP.c);
       out.t.copy(a.t).lerp(b.t, u).normalize();
     }
-    return out.i >= 0;
+    if (out.i < 0) return false;
+    out.flat.n.copy(out.n); out.flat.r.copy(out.r); out.flat.t.copy(out.t);
+    const bed = this.bedAt(out.i + out.u, out.x);
+    if (bed) {
+      out.c.addScaledVector(out.r, out.x).addScaledVector(out.n, bed.h); // a spot on the snow, as in the middle of a flat run
+      this.lean(bed, out);
+    }
+    return true;
   }
 
   // Which side of the wall this is on, for something close to it.
@@ -456,8 +484,35 @@ export class Course {
     return best;
   }
 
-  // The ramp or mogul on top of the run at a spot, if there is one. s counts metres over the whole course.
+  // How far the run curves up or down at a spot, away from its middle, and its slope along and across there.
+  // It is a parabola, so that its slope at the edges is what the piece asks for. Nothing on a flat run.
+  bedAt(s, x) {
+    if (!this.curved) return null;
+    const i = Math.max(0, Math.min(this.samples.length - 1, Math.floor(s)));
+    const a = this.samples[i], next = this.samples[i + 1];
+    const b = next?.run === a.run ? next : a;
+    const u = s - i, c = a.curve + (b.curve - a.curve) * u;
+    if (!c && !a.bend && !b.bend) return null;
+    return { h: c * x * x, along: (a.bend + (b.bend - a.bend) * u) * x * x, across: 2 * c * x };
+  }
+
+  // Everything there is on top of the middle of the run at a spot: its curve, and any ramp or mogul.
   topAt(piece, s, x) {
+    const load = this.loadAt(piece, s, x), bed = this.bedAt(s, x);
+    return load && bed ? { ...load, h: load.h + bed.h, along: load.along + bed.along, across: load.across + bed.across } : load || bed;
+  }
+
+  // Turns a hit the way the snow slopes there.
+  lean(top, out) {
+    TMP.n.copy(out.n);
+    tilt(out.n, top, out.t, out.r);
+    out.h *= out.n.dot(TMP.n);
+    out.t.addScaledVector(out.n, -out.t.dot(out.n)).normalize();
+    out.r.crossVectors(out.t, out.n);
+  }
+
+  // The ramp or mogul on top of the run at a spot, if there is one. s counts metres over the whole course.
+  loadAt(piece, s, x) {
     const ramp = this.rampsOn.has(piece) ? this.rampAt(piece, s, x) : null;
     const bump = this.bumps && this.bumpAt(s, x);
     return bump && bump.h > (ramp?.h ?? 1e-4) ? bump : ramp;
@@ -521,7 +576,7 @@ export class Course {
 
   // Puts a point on top of a ramp or mogul, or finds the way out of the side of a ramp if it is inside.
   onTop(top, out) {
-    const over = out.h - top.h;
+    const over = out.over - top.h;
     const { o } = top;
     if (o && over < -0.35) {
       const back = o.l - top.l, side = o.w / 2 - Math.abs(top.q);
@@ -531,11 +586,13 @@ export class Course {
       out.depth = Math.min(back, side);
       return;
     }
-    TMP.n.copy(out.n);
-    tilt(out.n, top, out.t, out.r);
-    out.h = over * out.n.dot(TMP.n);
-    out.t.addScaledVector(out.n, -out.t.dot(out.n)).normalize();
-    out.r.crossVectors(out.t, out.n);
+    const bed = this.bedAt(out.i + out.u, out.x);
+    if (bed) {
+      out.n.copy(out.flat.n); out.t.copy(out.flat.t); out.r.copy(out.flat.r);
+      top = { ...top, along: top.along + bed.along, across: top.across + bed.across };
+    }
+    out.h = over;
+    this.lean(top, out);
     out.lift = top.h;
     out.ramp = !!o;
     if (o) out.ice = out.soil = false;
@@ -572,6 +629,9 @@ export class Course {
     const s = this.samples[Math.min(i, this.samples.length - 2)];
     return { p: this.stand(s, 0), f: s.t.clone(), n: s.n.clone() };
   }
+
+  // How high the edges are, compared to the middle. Below 0 where the sides are lowered.
+  static edge(s, out = 0) { return s.curve * (s.w / 2 + out) ** 2; }
 
   // On top of whatever is at a spot.
   stand(s, x) { return s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, this.topAt(s.piece, s.s, x)?.h || 0); }

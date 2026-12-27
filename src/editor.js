@@ -1,7 +1,7 @@
 // The track editor. A run is a chain of pieces: add one and it snaps onto the end of
 // the piece before it, change one and everything after it moves along.
 import * as T from '../vendor/three.module.min.js';
-import { PIECES, THEMES, MAX_PIECES, MAX_ITEMS, MAX_PAINT, MAX_SNOW, MAX_SIGNS, MAX_BEARS, MAX_STOPS, MAX_TEXT, ROCK, TREE, SIGN, BEAR, RAMP, PAINT, SNOW, SNOW_ON, ICE_ON, SOIL_ON, cellFor, groundOf, CLEAR, cleanItem, makePiece, encodeTrack, packMoguls, packPaint, partOf } from './pieces.js';
+import { PIECES, CURVE, THEMES, MAX_PIECES, MAX_ITEMS, MAX_PAINT, MAX_SNOW, MAX_SIGNS, MAX_BEARS, MAX_STOPS, MAX_TEXT, ROCK, TREE, SIGN, BEAR, RAMP, PAINT, SNOW, SNOW_ON, ICE_ON, SOIL_ON, cellFor, groundOf, CLEAR, cleanItem, makePiece, encodeTrack, packMoguls, packPaint, partOf } from './pieces.js';
 import { Course } from './course.js';
 import { dirOf } from './keys.js';
 import { Bears } from './bears.js';
@@ -23,6 +23,7 @@ const BRUSHES = {
   texture: { title: 'Texture brush', width: { label: 'Width', min: 1, max: 20, step: 0.5, unit: ' m' }, ways: ['Ice', 'Soil', 'Snow'], tip: 'Press and hold on the track to paint. Drag beside the track to look around.' },
   mogul: { title: 'Mogul brush', width: { label: 'Width', min: 2, max: 8, step: 0.5, unit: ' m' }, ways: ['Raise', 'Flatten'], tip: 'Press and hold on the track. The longer you hold, the higher the snow. Drag beside the track to look around.' },
 };
+const sides = (v, text) => (v ? `${v > 0 ? 'Raised' : 'Lowered'} ${text.replace('-', '')}` : 'Flat');
 const PILE = 1.1; // metres a second under a held brush
 const START = { label: 'Start speed', min: 0, max: 200, step: 5, def: 65, unit: ' km/h' };
 const TALL = 0.3; // how high a mogul can get, as a share of its width
@@ -412,7 +413,12 @@ export class Editor {
     if (this.halo) { this.stage.scene.remove(this.halo); dispose(this.halo); this.halo = null; }
     if (!spot) return;
     const { c, r, n, t } = this.hit;
-    this.halo = brushRing(this.brush.width / 2, { right: r, n, t, p: c.clone().addScaledVector(r, spot.x) });
+    const { course } = this.stage;
+    if (course.curved) {
+      const at = { p: new T.Vector3(), n: new T.Vector3() };
+      const { r: right, t: along } = course.spot(spot.s, spot.x, at);
+      this.halo = brushRing(this.brush.width / 2, { right, t: along, ...at });
+    } else this.halo = brushRing(this.brush.width / 2, { right: r, n, t, p: c.clone().addScaledVector(r, spot.x) });
     this.stage.scene.add(this.halo);
   }
 
@@ -675,6 +681,7 @@ export class Editor {
       }
       return this.slider(id, d, p[k], (v) => { p[k] = v; this.changed(false); });
     });
+    rows.push(this.slider('param-curve', { ...CURVE, text: sides }, p.curve || 0, (v) => { if (v) p.curve = v; else delete p.curve; this.changed(false); }));
     for (const [k, text] of [['walls', 'Side walls'], ['ice', 'All ice'], ['soil', 'All soil']]) {
       const row = document.createElement('label');
       row.className = 'check';
@@ -740,7 +747,7 @@ export class Editor {
     name.textContent = d.label;
     const out = document.createElement('output');
     const r = Object.assign(document.createElement('input'), { type: 'range', id, min: d.min, max: d.max, step: d.step, value });
-    const show = (v) => { out.textContent = +Number(v).toFixed(1) + (d.unit || ''); };
+    const show = (v) => { const text = +Number(v).toFixed(1) + (d.unit || ''); out.textContent = d.text ? d.text(+v, text) : text; };
     let first = true;
     r.oninput = () => {
       if (first && undo) { this.remember(); first = false; }

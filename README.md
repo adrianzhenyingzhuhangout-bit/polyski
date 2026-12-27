@@ -54,6 +54,8 @@ Cmd+C and Cmd+V (Ctrl on Windows) copy and paste whatever is picked, also into a
 
 Turns come with signs: a board at the start with the way round, the speed good skis can hold through it and its slope, and arrows along the outside. They stand clear of the run. "Turn signs" switches them off for one turn, and "On all turns" for the whole level.
 
+"Sides" curves any piece from side to side: raised makes a half-pipe that leads you back to the middle, and lowered makes a ridge that lets you slide off. One piece flows into the next.
+
 The buttons above the strip put things on the track:
 
 - Cone, Rock, Tree and Sign go wherever you click, on every part except the finish, the upside down part of a loop, and the spot where the skier starts. Drag them, nudge them with the arrow keys, or use the sliders.
@@ -63,7 +65,7 @@ The buttons above the strip put things on the track:
 - Ramp goes on straights only, and can stand across the joint where one straight meets the next. Its rotation is free: "Jump" points it up the way you ski, "Landing" turns it to slope down. Side tilt leans it over, which throws you into a roll as you leave it. Its back and sides are solid.
 - Mogul brush heaps up snow where you press and hold: the longer you hold, the higher it gets, up to about a third of its width. Its Flatten setting takes snow away again.
 - Texture brush paints ice, soil or snow where you press and hold, as wide as you set it. Drag beside the track to look around while you paint. The "All ice" and "All soil" boxes of a piece cover all of it at once.
-- Skis hold about half as well on soil as on snow, and it drags more and more the longer you are in it. A short patch only costs speed, but after a few seconds you are stuck, on any slope, and can only walk out with the up arrow. It is a little bumpy to ski on.
+- Skis hold about half as well on soil as on snow, and it drags more and more the longer you are in it. A short patch only costs speed, but after a few seconds you are stuck, on any slope, and can only walk out with the up arrow. It is bumpy to ski on wherever it lies.
 
 Levels made when there were still pieces with rows of cones or rocks load as straights with the same cones and rocks on them.
 

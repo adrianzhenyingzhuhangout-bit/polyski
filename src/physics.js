@@ -40,10 +40,11 @@ export const TUNE = {
   cling: 14, // m/s^2: soft snow holds the skis down over small crests
   friction: 0.28,
   // Bare ground drags at the skis, and more and more the longer they are in it, until they are stuck
-  soilFriction: 6, // m/s^2 to begin with
-  mireFriction: 30, // and when stuck, which no slope can beat
-  mireTime: 2.5, // seconds on soil until then
+  soilFriction: 4.5, // m/s^2 to begin with
+  mireFriction: 26, // and when stuck, which no slope can beat
+  mireTime: 3.5, // seconds on soil until then
   mireFree: 0.8, // and off it again to shake that off
+  soilShake: 0.14, // how much its bumps rattle the skis at speed
   wade: 2.8, // m/s, 10 km/h: as fast as anyone gets out of there on foot
   climb: 1.3, // extra speed lost going uphill, as a share of gravity
   coneCost: 0.1, // share of speed lost for each cone knocked over
@@ -181,6 +182,7 @@ export class SkierSim {
     this.poling = 0;
     this.readInput(active ? input : NONE, dt);
     const muddy = this.grounded && this.hit.soil;
+    if (muddy && active) this.wobble = Math.max(this.wobble, TUNE.soilShake * smoothstep(3, 14, this.v.length()));
     this.mire = clamp(this.mire + (muddy ? dt / TUNE.mireTime : -dt / TUNE.mireFree), 0, 1);
 
     // Slightly lighter inside loops, so an honest run-up is enough to get round.
@@ -533,7 +535,7 @@ export class SkierSim {
   walls(hit, dt) {
     this.scrape = Math.max(0, this.scrape - dt * 5);
     if (!hit.wall) return;
-    if (hit.h + (hit.lift || 0) > WALL_H) { this.within = Course.inside(hit); return; }
+    if ((this.course.curved ? hit.over : hit.h + (hit.lift || 0)) > WALL_H) { this.within = Course.inside(hit); return; }
     // Either face can be hit: the inner one, or the outer one by someone who is beside the run
     const edge = this.within ? hit.w / 2 - WALL_W - BESIDE : hit.w / 2 + EDGE;
     const way = this.within ? 1 : -1;
@@ -625,7 +627,7 @@ export class SkierSim {
   }
 
   // Hitting the side of the board from beside the run. True if that happened.
-  flank({ x, w, h, r, n }) {
+  flank({ x, w, over: h, flat: { r, n } }) {
     const side = Math.sign(x);
     const into = -this.v.dot(r) * side;
     const edge = w / 2 + EDGE;
@@ -671,7 +673,7 @@ export class SkierSim {
       if (now.lengthSq() > 200) continue;
       const before = B.copy(this.prev).sub(s.p);
       if (before.dot(s.t) >= 0 || now.dot(s.t) < 0) continue;
-      const h = now.dot(s.n);
+      const h = now.dot(s.n) - s.curve * now.dot(s.r) ** 2;
       if (h > -STEP || h < -BOARD - BODY[2] || Math.abs(now.dot(s.r)) > s.w / 2 + EDGE) continue;
       const speed = this.v.dot(s.t);
       this.p.addScaledVector(s.t, -now.dot(s.t) - 0.4);

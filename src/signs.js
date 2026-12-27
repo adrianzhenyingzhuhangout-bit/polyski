@@ -3,7 +3,7 @@
 // They stand beyond the edge of the run, so nobody can hit them. Signs put up by hand are here too.
 import * as T from '../vendor/three.module.min.js';
 import { cornerSpeed } from './physics.js';
-import { SLAB } from './course.js';
+import { Course, SLAB } from './course.js';
 import { paint } from './scenery.js';
 
 const W = 384, H = 256; // pixels of one board
@@ -143,7 +143,7 @@ const bend = (angle) => (angle <= 50 ? 45 : angle <= 120 ? 90 : 180);
 function stand(course, s, side, out) {
   const back = s.t.clone().setY(0).normalize().negate();
   const across = new T.Vector3(-back.z, 0, back.x).negate(); // to the right of someone looking at the board
-  const edge = s.p.clone().addScaledVector(s.r, side * (s.w / 2 + 0.3));
+  const edge = s.p.clone().addScaledVector(s.r, side * (s.w / 2 + 0.3)).addScaledVector(s.n, Course.edge(s, 0.3));
   const foot = edge.clone().addScaledVector(across.clone().setY(0).normalize(), side * out);
   const near = course.samples.some((o) => Math.abs(o.s - s.s) > 12 && Math.abs(o.p.y - foot.y) < 7
     && Math.hypot(o.p.x - foot.x, o.p.z - foot.z) < o.w / 2 + 2);
