@@ -98,10 +98,10 @@ test('air control tips and rolls you well over in a long jump, slows when let go
   assert.ok(turned(1, { right: true }, 1).spin < turned(1, { right: true }).spin * 0.35);
 });
 
-const drop = (height, tilt = 0) => {
+const drop = (height, tilt = 0, axis = [0, 0, 1]) => {
   const sim = skier(flat(), 14);
   sim.p.y += height;
-  sim.q.setFromAxisAngle(new Vector3(0, 0, 1), tilt / DEG);
+  sim.q.setFromAxisAngle(new Vector3(...axis), tilt / DEG);
   sim.air = 1;
   sim.grounded = false;
   const seen = [];
@@ -117,8 +117,29 @@ test('landings get worse with height and tilt', () => {
   assert.ok(drop(2).seen.includes('land'));
   assert.ok(drop(14).seen.includes('crash'), 'a big flat drop is a fall');
   assert.ok(drop(40).seen.includes('wipe'), 'a huge drop ends the run');
-  assert.ok(drop(2.5, 80).seen.includes('crash'), 'landing on your side is a fall');
-  assert.ok(drop(14, 100).seen.includes('wipe'), 'landing on your head from height ends the run');
+  assert.ok(drop(2.5, 110).seen.includes('crash'), 'landing on your back is a fall');
+  assert.ok(drop(14, 110).seen.includes('wipe'), 'landing on your head from height ends the run');
+});
+
+test('coming down askew costs speed, but is no fall', () => {
+  const clean = drop(4).sim.speed;
+  for (const axis of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]]) { // to either side, back and forward
+    let before = clean;
+    for (const tilt of [30, 55, 75, 90]) {
+      const { sim, seen } = drop(4, tilt, axis);
+      assert.ok(seen.includes('land') && sim.mode === 'ski', `${tilt} about ${axis}: ${seen}`);
+      assert.ok(sim.speed < before + 0.01, `${tilt}: ${sim.speed}`);
+      before = sim.speed;
+      run(sim, 1);
+      assert.ok(sim.mode === 'ski' && sim.grounded && sim.up(new Vector3()).y > 0.99);
+    }
+    assert.ok(before < clean * 0.75);
+  }
+  for (const turned of [60, 90, 180]) {
+    const { sim, seen } = drop(4, turned, [0, 1, 0]);
+    assert.ok(seen.includes('land') && !seen.includes('crash'), `turned ${turned}`);
+    assert.equal(run(sim, 1.5).mode, 'ski');
+  }
 });
 
 test('a fall costs speed and time, then you get up', () => {

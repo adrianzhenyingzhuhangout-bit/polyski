@@ -396,12 +396,16 @@ export class Ragdoll {
     for (const n in this.pt) this.pt[n].back = back;
     this.hold = null; // { part, at }: a joint something has hold of
     this.impact = 0;
+    this.burst = new T.Vector3(0, 1e6, 0); // where it last threw up snow
     this.dead = false; // digs into the snow far more once the run is over
   }
 
   get centre() { return this.pt.pelvis.p; }
 
-  step(dt, tether = null) {
+  // onTop says that whoever this body belongs to is on top of the run. Then no part of it can be
+  // underneath, or it would hang there, kicking for ever. The same goes if most of the body is on top.
+  step(dt, tether = null, onTop = false) {
+    this.onTop = onTop || !!(this.pt.pelvis.top && this.pt.chest.top);
     const d = V();
     this.impact = 0;
     this.struck = null; // what it hit hardest in this step
@@ -473,15 +477,17 @@ export class Ragdoll {
     // stays there until it is well clear.
     // The other way round as well: what was on top is only being pulled through for a moment.
     const near = this.course.nearest(o.p, h, EDGE, -SLAB - 0.6, 0.8);
-    o.back = near && !o.top && (o.back || h.h - v.dot(h.n) < -0.15);
+    o.back = near && !this.onTop && !o.top && (o.back || h.h - v.dot(h.n) < -0.15);
     o.top = near && !o.back;
     if (o.back) {
       const deep = h.h + BOARD + o.r;
       if (deep > 0) land('under', h.n.clone().negate(), deep, 0.05);
-    } else if (this.course.query(o.p, h, EDGE, -1, 2)) {
+    } else if (this.course.query(o.p, h, EDGE, this.onTop ? -SLAB - 0.6 : -1, 2)) {
       const inside = !h.wall || Course.inside(h);
       const r = h.ice ? o.r : o.r * 0.55; // the body presses into the snow
-      if (h.block) land('ramp', h.block, h.depth + 0.02, 0.05);
+      const out = h.w / 2 + EDGE - Math.abs(h.x);
+      if (this.onTop && !h.wall && h.h < -0.25 && out < -h.h) land('edge', h.r.clone().multiplyScalar(Math.sign(h.x)), out + o.r * 0.6, 0.05); // dangling over the edge
+      else if (h.block) land('ramp', h.block, h.depth + 0.02, 0.05);
       else if (h.h < r && (inside || h.lift > WALL_H)) land('ground', h.n, r - h.h, h.ice ? 0.036 : 0.1, !h.ice);
       if (h.wall && h.h + h.lift < WALL_H) {
         const deep = inside ? Math.abs(h.x) - (h.w / 2 - WALL_W - o.r * 0.6) : h.w / 2 + o.r * 0.6 - Math.abs(h.x);

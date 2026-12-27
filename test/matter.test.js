@@ -61,3 +61,18 @@ test('someone thrown against a ramp stays on top of the run', () => {
   const { out, of } = bursts(straight([['ramp', 28, 0, 2, 8, 6, 180]]));
   assert.ok(!out.includes(of.board) && out.length < 40, `${out.length}`);
 });
+
+test('a body never gets caught under the run while the skier lies on top of it', () => {
+  // Put under the snow on purpose, as a hard fall could
+  const { race } = bursts(straight([['rock', 25, 0, 1.4]]), { speed: 24 });
+  assert.ok(race.ragdoll && race.sim.onTop);
+  const s = race.stage.course.samples[race.sim.sample];
+  for (const o of Object.values(race.ragdoll.pt)) { o.p.addScaledVector(s.n, -2); o.q.copy(o.p); o.back = true; o.top = false; }
+  for (let i = 0; i < 60 && race.ragdoll; i++) race.tick({});
+  if (race.ragdoll) for (const [n, o] of Object.entries(race.ragdoll.pt)) assert.ok(!o.back && o.p.clone().sub(s.p).dot(s.n) > -0.3, n);
+  let sprays = 0;
+  const { debris } = race;
+  race.debris = function (...a) { sprays++; return debris.apply(this, a); };
+  for (let i = 0; i < 360; i++) race.tick({});
+  assert.ok(sprays < 6, `${sprays}`);
+});

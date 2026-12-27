@@ -55,6 +55,8 @@ export class Race {
     stage.scene.add(this.group);
     this.prevQ = new T.Quaternion();
     this.q = new T.Quaternion();
+    this.askew = new T.Quaternion(); // how far the skis were from flat on the snow when they came down
+    this.righting = 0; // seconds until they are drawn flat
     this.p = new T.Vector3();
     this.camDir = new T.Vector3(0, 0, -1);
     this.camUp = new T.Vector3(0, 1, 0);
@@ -102,6 +104,7 @@ export class Race {
     this.extra = 0; // seconds since the clock stopped at the finish
     this.trails.clear();
     this.prevQ.copy(sim.q);
+    this.righting = 0;
     this.snapCamera();
   }
 
@@ -121,6 +124,7 @@ export class Race {
     this.ragdoll = null;
     this.trails.lift();
     this.prevQ.copy(sim.q);
+    this.righting = 0;
     this.snapCamera();
     return true;
   }
@@ -147,6 +151,10 @@ export class Race {
     const a = this.acc / DT;
     this.p.copy(sim.prev).lerp(sim.p, this.waiting ? 1 : a);
     this.q.copy(this.prevQ).slerp(sim.q, this.waiting ? 1 : a);
+    if (this.righting > 0) {
+      this.righting -= dt;
+      this.q.premultiply(LEFT.identity().slerp(this.askew, T.MathUtils.smoothstep(this.righting / RIGHTING, 0, 1)));
+    }
 
     this.skier.animate(sim, dt);
     if (this.skier.stepped && !this.waiting) this.onEvent({ type: 'step', ice: sim.hit.ice });
@@ -209,14 +217,23 @@ export class Race {
     this.prevQ.copy(sim.q);
     if (!this.isBot && !this.replay && !this.practice && !sim.finished) this.tape.add(Tape.code(keys));
     sim.step(sim.finished ? COAST : keys);
+    if (sim.mode !== 'ski') this.righting = 0;
+    else if (sim.events.some((e) => e.type === 'land')) {
+      // The snow puts the skis flat at once. The skier takes a moment to follow.
+      this.askew.copy(this.prevQ).multiply(LEFT.copy(sim.q).invert());
+      this.prevQ.copy(sim.q);
+      this.righting = RIGHTING;
+    }
     this.steps++;
     this.cones.step(sim);
     if (sim.finished) this.extra += DT;
     this.maul();
     if (this.ragdoll) {
       this.ragdoll.dead = sim.mode === 'wiped';
-      this.ragdoll.step(DT, !this.bears.attacker && (sim.mode === 'tumble' || sim.mode === 'wiped') ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
-      if (this.ragdoll.impact > 6) {
+      this.ragdoll.step(DT, !this.bears.attacker && (sim.mode === 'tumble' || sim.mode === 'wiped') ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null, !this.bears.attacker && sim.onTop);
+      // Not again and again from a body that is only trembling
+      if (this.ragdoll.impact > 6 && this.ragdoll.centre.distanceTo(this.ragdoll.burst) > 0.4) {
+        this.ragdoll.burst.copy(this.ragdoll.centre);
         const { kind, i, ice } = this.ragdoll.struck;
         this.debris(this.ragdoll.centre, ZERO, 10, 4, 5, 2.5, this.stuff(kind, i, ice, this.ragdoll.centre));
         this.onEvent({ type: 'bounce', impact: this.ragdoll.impact });
@@ -490,6 +507,8 @@ export class Race {
 const isSki = (rag, s) => ['tipL', 'tipR', 'talL', 'talR'].some((n) => rag.pt[n] === s.a || rag.pt[n] === s.b)
   && !(['tipL', 'tipR'].some((n) => rag.pt[n] === s.a) && ['talL', 'talR'].some((n) => rag.pt[n] === s.b));
 const COAST = {};
+const RIGHTING = 0.35;
+const LEFT = new T.Quaternion();
 const ZERO = new T.Vector3();
 const GP = new T.Vector3();
 const GB = new T.Vector3();

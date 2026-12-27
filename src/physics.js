@@ -55,7 +55,7 @@ export const TUNE = {
   speedHurt: 0.12, // share of forward speed into the snow that counts when landing. What hurts is the drop
   crashImpact: 21,
   wipeImpact: 33,
-  crashTilt: 52 * RAD,
+  crashTilt: 100 * RAD, // past lying on your side. Anything short of that costs speed, not a fall
   // After a wipeout the body stops almost where it lands
   tumbleDrag: 22.5, // m/s^2, sliding along after a fall you get up from
   sprawl: 270, // m/s^2
@@ -127,6 +127,7 @@ export class SkierSim {
     this.walking = false;
     this.sample = 0;
     this.scrape = 0;
+    this.onTop = true; // of the run, whether on the snow or somewhere above it
     this.within = true; // between the walls, where there are any, and not outside them
     this.events = [];
     this.time = 0;
@@ -388,10 +389,10 @@ export class SkierSim {
     const speed = vt.length();
     const across = speed > 6 ? Math.acos(clamp(f.dot(vt) / speed, -1, 1)) : 0;
     // Landing on your side or head is far worse than the same drop on your skis.
-    const force = impact * (1 + smoothstep(20 * RAD, 85 * RAD, tilt));
+    const force = impact * (1 + smoothstep(60 * RAD, TUNE.crashTilt, tilt));
     if (force > TUNE.wipeImpact) return this.wipe('landing', force);
-    if (force > TUNE.crashImpact || tilt > TUNE.crashTilt || across > 65 * RAD) return this.crash(Math.max(force, 7), 'landing');
-    const rough = clamp(smoothstep(9 * RAD, TUNE.crashTilt, tilt) + smoothstep(13, TUNE.crashImpact, impact) * 0.6, 0, 1);
+    if (force > TUNE.crashImpact || tilt > TUNE.crashTilt) return this.crash(Math.max(force, 7), 'landing');
+    const rough = clamp(smoothstep(12 * RAD, TUNE.crashTilt, tilt) + 0.3 * Math.sin(across) + smoothstep(13, TUNE.crashImpact, impact) * 0.6, 0, 1);
     const soft = this.hit.ice ? 0 : TUNE.softCost * clamp(impact / TUNE.crashImpact, 0, 1);
     this.v.multiplyScalar(1 - TUNE.roughCost * rough - soft);
     this.wobble = rough * 1.1;
@@ -438,6 +439,7 @@ export class SkierSim {
       if (hit.block) this.bump(hit);
       this.walls(hit, dt);
     }
+    this.onTop = contact || (floor && hit.h > -STEP);
     if (!contact) {
       this.air += dt;
       this.load = lerp(this.load, 0, 0.05);
@@ -526,6 +528,7 @@ export class SkierSim {
     const face = C.copy(hit.r).multiplyScalar(side).addScaledVector(hit.t, -slant * way).normalize();
     const out = this.v.dot(face);
     const hard = this.v.dot(hit.r) * side; // being funnelled in does not hurt
+    const knock = Math.min(out, hard);
     // At once as far as this step went into it. Someone who comes down on it slides off.
     const back = Math.min(deep, Math.max(0, out) * DT + 0.08);
     this.p.addScaledVector(hit.r, -side * back);
@@ -536,8 +539,8 @@ export class SkierSim {
     const s = this.v.length();
     if (s > 0.1) this.v.multiplyScalar(Math.max(0, 1 - (3 * dt) / s));
     this.scrape = 1;
-    if (hard > 1.5) this.events.push({ type: 'wall', impact: hard, of: 'wall' });
-    if (this.over(hard, 11)) this.crash(hard * 1.15, 'wall');
+    if (knock > 1.5) this.events.push({ type: 'wall', impact: knock, of: 'wall' });
+    if (this.over(knock, 11)) this.crash(knock * 1.15, 'wall');
   }
 
   obstacles() {
