@@ -202,7 +202,7 @@ const TINT = new T.Color();
 
 // Lumps of snow. They fly, land, and lie where they fell for a while.
 export class Spray {
-  constructor(look, max = 620) {
+  constructor(look, max = 1000) {
     this.max = max;
     this.mesh = new T.InstancedMesh(new T.TetrahedronGeometry(1, 0), new T.MeshLambertMaterial({ flatShading: true }), max);
     this.snow = new Matter(look).of.snow;
@@ -275,12 +275,15 @@ const PUFF = (() => {
 
 // Fine snow that hangs in the air, spreads out and fades.
 export class Powder {
-  constructor(look, max = 460) {
+  constructor(look, max = 800) {
     this.max = max;
     this.pos = new Float32Array(max * 3);
     this.look = new Float32Array(max * 2); // size and strength
     this.col = new Float32Array(max * 3);
     this.snow = [new T.Color(look.snow).lerp(new T.Color(look.snowLow), 0.15)];
+    // Dry soil. The clouds are drawn without lights, and brown would glow at night, so the light goes in here.
+    const light = new T.Color(look.hemiSky).multiplyScalar(look.hemi / Math.PI).add(new T.Color(look.sun).multiplyScalar((look.sunPower * 0.75) / Math.PI));
+    this.dust = [[0, 0.65], [2, 0.75], [1, 0.4]].map(([i, dry]) => new T.Color(SOIL[i]).lerp(TINT.set(0xd9b88f), dry).multiply(light));
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(this.pos, 3).setUsage(T.DynamicDrawUsage));
     g.setAttribute('puff', new T.BufferAttribute(this.look, 2).setUsage(T.DynamicDrawUsage));
@@ -296,23 +299,25 @@ export class Powder {
     this.mesh = new T.Points(g, m);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
-    this.p = Array.from({ length: max }, () => ({ v: new T.Vector3(), life: 0, max: 1, size: 0, thick: 0 }));
+    this.p = Array.from({ length: max }, () => ({ v: new T.Vector3(), life: 0, max: 1, size: 0, thick: 0, sink: 0 }));
     this.at = 0;
     this.due = 0;
   }
 
-  emit(p, v, spread, size, thick, life, colours = this.snow) {
+  // `sink` is how fast it settles: dust hangs about for longer than snow.
+  emit(p, v, spread, size, thick, life, colours = this.snow, sink = 0.7) {
     const i = this.at;
     const q = this.p[i];
     this.at = (i + 1) % this.max;
     p.toArray(this.pos, i * 3);
-    // Dust is a little paler than what it came off
-    TINT.copy(pick(colours)).lerp(this.snow[0], 0.18).toArray(this.col, i * 3);
+    // A little paler than what it came off
+    TINT.copy(pick(colours)).lerp(this.snow[0], colours === this.dust ? 0 : 0.18).toArray(this.col, i * 3);
     this.mesh.geometry.attributes.color.needsUpdate = true;
     q.v.copy(v).add(A.set(Math.random() - 0.5, Math.random() * 0.7, Math.random() - 0.5).multiplyScalar(spread));
     q.life = q.max = life * (0.7 + Math.random() * 0.6);
     q.size = size * (0.7 + Math.random() * 0.6);
     q.thick = thick;
+    q.sink = sink;
   }
 
   burst(p, v, n, power, colours = this.snow) {
@@ -324,7 +329,7 @@ export class Powder {
       q.life = Math.max(0, q.life - dt);
       const t = 1 - q.life / q.max;
       q.v.multiplyScalar(Math.max(0, 1 - 2.6 * dt));
-      q.v.y -= 0.7 * dt;
+      q.v.y -= q.sink * dt;
       this.pos[i * 3] += q.v.x * dt; this.pos[i * 3 + 1] += q.v.y * dt; this.pos[i * 3 + 2] += q.v.z * dt;
       this.look[i * 2] = q.life ? q.size * (0.45 + 1.5 * Math.sqrt(t)) : 0;
       this.look[i * 2 + 1] = q.life ? q.thick * (1 - t) ** 1.4 * Math.min(1, t * 10) : 0;

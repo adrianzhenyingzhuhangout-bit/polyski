@@ -76,3 +76,16 @@ test('a body never gets caught under the run while the skier lies on top of it',
   for (let i = 0; i < 360; i++) race.tick({});
   assert.ok(sprays < 6, `${sprays}`);
 });
+
+test('soil throws up far more crumbs and dust than snow, in its own colours', () => {
+  const run = (o) => {
+    const { race } = bursts(straight([], o), { speed: 16 });
+    const live = (list) => list.filter((q) => q.life > 0).length;
+    return { race, crumbs: live(race.spray.p), dust: live(race.powder.p) };
+  };
+  const snow = run({}), soil = run({ soil: true });
+  assert.ok(soil.crumbs > snow.crumbs * 3 && soil.dust > snow.dust * 3, JSON.stringify([snow.crumbs, soil.crumbs, snow.dust, soil.dust]));
+  assert.ok(soil.dust < soil.race.powder.max && soil.crumbs < soil.race.spray.max);
+  const own = new Set(soil.race.matter.of.soil.map((c) => c.getHex())), c = new T.Color();
+  soil.race.spray.p.forEach((q, i) => { if (q.life > 0) { soil.race.spray.mesh.getColorAt(i, c); assert.ok(own.has(c.getHex())); } });
+});

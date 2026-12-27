@@ -160,6 +160,7 @@ export class Race {
     }
 
     this.skier.animate(sim, dt);
+    if (this.skier.stepped && !this.waiting && this.onSoil) this.powder.burst(this.p, ZERO, 5 * this.fine, 1.2, this.powder.dust); // a puff under each boot
     if (this.skier.stepped && !this.waiting) this.onEvent({ type: 'step', ice: sim.hit.ice, soil: sim.hit.soil });
     this.jolt += ((this.onSoil ? this.clods() - this.sim.mire * 0.14 : 0) - this.jolt) * Math.min(1, 35 * dt);
     this.drawSkier();
@@ -335,8 +336,9 @@ export class Race {
 
   // Lumps and dust at once, in the colours of what they come off.
   debris(p, v, lumps, power, dust, spread, colours) {
+    if (colours === this.matter.of.soil) { lumps *= 1.5; dust *= 2; } // crumbles, and is dry
     this.spray.burst(p, v, lumps, power, this.ground(), colours);
-    this.powder.burst(p, v, dust * this.fine, spread, colours);
+    this.powder.burst(p, v, dust * this.fine, spread, colours === this.matter.of.soil ? this.powder.dust : colours);
   }
 
   // The colours of something hit, here or at a sample of the course.
@@ -365,13 +367,20 @@ export class Race {
     const chips = this.matter.of.ice;
     const ground = this.ground();
     // Ice gives off a little fine dust when scraped, and nothing at all in a glide.
-    const due = (this.spray.due += dt * (ice ? (bite > 0.04 ? bite * 700 : 0) : bite > 0.1 ? 20 + bite * 330 : sim.speed * 0.9));
+    // Soil crumbles all the time, and the crumbs stay strewn along the track.
+    const due = (this.spray.due += dt * (soil ? sim.speed * 10 + bite * 360 : ice ? (bite > 0.04 ? bite * 700 : 0) : bite > 0.1 ? 20 + bite * 330 : sim.speed * 0.9));
     const out = side.multiplyScalar(Math.sign(sim.v.dot(side)) || 1);
     for (let i = 0; i < Math.min(14, Math.floor(due)); i++) {
       const s = spots[i % 2].clone().addScaledVector(sim.fwd(new T.Vector3()), Math.random() * 1.6 - 0.8);
       const v = sim.v.clone().multiplyScalar(0.55).addScaledVector(out, bite * sim.speed * 0.3).addScaledVector(n, 0.6 + bite * 3.6);
       if (ice) this.spray.emit(s, v.addScaledVector(n, 0.5), 1.4, 0.03, 0.3, null, chips);
-      else if (Math.random() < 0.18) this.spray.emit(s, v, 1.6 + bite * 2, 0.08 + bite * 0.09, 1.8, ground, loose); // a clod
+      else if (soil) {
+        // Off both skis, and some of it from the tips, fast enough to be seen before it is left behind
+        const clod = Math.random() < 0.3, fan = (i % 2 ? 1 : -1) * Math.sign(sim.v.dot(side) || 1) * (1 - bite);
+        s.addScaledVector(travel, Math.random() * 1.2 * (1 - bite));
+        v.copy(sim.v).multiplyScalar(0.55 + Math.random() * 0.4 * (1 - bite * 0.6)).addScaledVector(out, bite * sim.speed * 0.3 + fan * sim.speed * Math.random() * 0.09).addScaledVector(n, 0.8 + bite * 3 + Math.random() * (1 + sim.speed * 0.07));
+        this.spray.emit(s, v, 1.8 + bite * 2.4, clod ? 0.09 + bite * 0.055 : 0.045 + bite * 0.025, clod ? 2.6 : 1.4, ground, loose);
+      } else if (Math.random() < 0.18) this.spray.emit(s, v, 1.6 + bite * 2, 0.08 + bite * 0.09, 1.8, ground, loose); // a clod
       else this.spray.emit(s, v, 1.2 + bite * 2.4, 0.05 + bite * 0.085, 0.45 + bite * 0.5, ground, loose);
     }
     this.spray.due -= Math.floor(due);
@@ -385,12 +394,27 @@ export class Race {
       else this.spray.emit(tip, v, 1.3, 0.05 + Math.random() * 0.05, 0.6, ground, loose);
     }
     if (ice) return;
-    // A veil of powder, or dust: a wisp behind the tails at speed, a cloud off the edges in a slide.
-    this.powder.due += dt * this.fine * (Math.max(0, sim.speed - 7) * 1.1 + bite * 170) * (soil ? 0.6 : 1);
+    if (soil) return this.dust(dt, bite, out);
+    // A veil of powder: a wisp behind the tails at speed, a cloud off the edges in a slide.
+    this.powder.due += dt * this.fine * (Math.max(0, sim.speed - 7) * 1.1 + bite * 170);
     for (; this.powder.due >= 1; this.powder.due--) {
       const s = this.p.clone().addScaledVector(sim.fwd(new T.Vector3()), -Math.random() * (0.9 - bite * 0.4)).addScaledVector(n, 0.1);
       const v = sim.v.clone().multiplyScalar(0.35 + bite * 0.15).addScaledVector(out, bite * sim.speed * 0.16).addScaledVector(n, 0.5 + bite * 1.8);
-      this.powder.emit(s, v, 0.8 + bite * 1.6, 0.5 + bite * 1.3, 0.16 + bite * 0.14, 0.7 + bite * 0.7, loose);
+      this.powder.emit(s, v, 0.8 + bite * 1.6, 0.5 + bite * 1.3, 0.16 + bite * 0.14, 0.7 + bite * 0.7);
+    }
+  }
+
+  // Dust off soil: a cloud that rolls out from under the skis to both sides from the first few metres, and
+  // billows off the edges in a slide. It is dragged along at first, and then hangs there.
+  dust(dt, bite, out) {
+    const { sim, powder } = this;
+    const n = sim.lastN, fwd = sim.fwd(new T.Vector3()), side = new T.Vector3().crossVectors(fwd, n);
+    powder.due += dt * this.fine * (Math.min(260, sim.speed * 13) + bite * 90);
+    for (; powder.due >= 1; powder.due--) {
+      const k = Math.random() < 0.5 ? -1 : 1; // which ski
+      const s = this.p.clone().addScaledVector(fwd, (0.9 - Math.random() * 2.1) * (1 - bite) - bite * (0.3 + Math.random() * 0.6)).addScaledVector(side, k * 0.18 * (1 - bite)).addScaledVector(n, 0.1);
+      const v = sim.v.clone().multiplyScalar((0.45 + Math.random() * 0.5) * (1 - bite * 0.45)).addScaledVector(out, bite * sim.speed * 0.2).addScaledVector(side, k * Math.random() * (1 - bite) * sim.speed * 0.17).addScaledVector(n, 0.6 + bite * 1.4 + Math.random() * 0.9);
+      powder.emit(s, v, 1.3 + bite * 1.8, 1.05 + bite * 0.8, 0.6 - bite * 0.08, 1.2 + bite * 0.7, powder.dust, 0.15);
     }
   }
 
