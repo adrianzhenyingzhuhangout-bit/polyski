@@ -119,16 +119,17 @@ h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 .keys kbd:first-child { grid-column: 2; } .keys kbd:nth-child(2) { grid-column: 1; }
 #touch { display: none; }
 #touch button { width: 74px; height: 74px; padding: 0; font-size: 30px; clip-path: none; background: rgb(255 255 255 / .72); color: var(--ink); touch-action: none; user-select: none; -webkit-user-select: none; }
-@media (pointer: coarse) {
-  #touch { display: flex; gap: 8px; position: absolute; left: 12px; right: 12px; bottom: 96px; }
-  #touch button:nth-child(2) { margin-right: auto; }
-  #hud-time, #hud-speed b { font-size: 30px; }
-}
+/* Four buttons for the thumbs, switched on in the settings */
+#touch button.on { background: var(--gold); }
+body.touch #touch { display: flex; gap: 8px; position: absolute; left: 12px; right: 12px; bottom: 96px; }
+body.touch #touch button:nth-child(2) { margin-right: auto; }
+body.touch #hud-time, body.touch #hud-speed b { font-size: 30px; }
+body.touch #hint { grid-template-columns: 1fr; } body.touch #hint :is(.keys, .typed) { display: none; }
 #card {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100% - 32px)); padding: 26px 36px;
   background: #fff; clip-path: polygon(24px 0, 100% 0, calc(100% - 24px) 100%, 0 100%); text-align: center;
 }
-body.ended #hud-buttons, body.ended #touch { display: none; }
+body.ended #hud-buttons, body:has(#card:not([hidden])) #touch { display: none !important; }
 #card.low { top: auto; bottom: 90px; transform: translateX(-50%); }
 #card h2 { font-size: 34px; }
 #card-big { font-size: 56px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -195,6 +196,12 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
   #runs button { min-height: 44px; }
 }
 
+@media (max-height: 460px) and (min-width: 621px) { /* a phone held sideways */
+  #menu[data-view=home] { padding: 10px 60px 6px 22px; gap: 2px; } [data-view=home] h1 { font-size: 26px; } [data-view=home] #picked { font-size: 22px; }
+  [data-view=home] #run-info svg { width: 56px; height: 56px; } [data-view=home] #run-info p { font-size: 14px; line-height: 1.25; }
+  [data-view=home] #run-actions button { min-height: 44px; font-size: 18px; } .toggles :is(.check, .volume) { min-height: 38px; }
+  body.touch #hint { top: 58px; width: min(400px, calc(100% - 360px)); padding: 8px 14px; gap: 4px; } body.touch #hint dl { font-size: 13px; line-height: 1.25; } body.touch #hint p { font-size: 18px; }
+}
 @media (max-width: 1180px) and (min-width: 621px) { #ed-stats { left: 12px; right: auto; bottom: calc(100% + 62px); } } /* clear of the buttons */
 
 /* Everything slides in when it comes up, one thing after the other. src/motion.js puts .reveal on what

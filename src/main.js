@@ -16,7 +16,7 @@ import { Confetti } from './confetti.js';
 import { remade, reveal } from './motion.js';
 import { Tape } from './replay.js';
 import { GRADES, cleanTrack, decodeTrack, encodeTrack, makePiece, newId, trackKey } from './pieces.js';
-import { bestFor, customTracks, deleteCustom, dropTape, saveBest, saveCustom, saveSettings, settings } from './store.js';
+import { bestFor, customTracks, deleteCustom, dropTape, saveBest, saveCustom, saveSettings, touchOn, settings } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('view'));
@@ -47,7 +47,12 @@ const clock = (t) => {
   return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
 };
 const gap = (d) => (d < 0 ? '-' : '+') + Math.abs(d).toFixed(3);
-const clearKeys = () => { for (const k in keys) keys[k] = false; };
+const fingers = new Map(); // which touch button each finger is on, or null in between
+const clearKeys = () => {
+  for (const k in keys) keys[k] = false;
+  fingers.clear();
+  for (const b of $('touch').children) b.classList.remove('on');
+};
 
 function setEnded(on) {
   ended = on;
@@ -426,7 +431,7 @@ function leaveRace() {
 
 function resetHud() {
   $('hint').hidden = false;
-  $('hint').lastElementChild.textContent = 'Press an arrow or WASD to go';
+  $('hint').lastElementChild.textContent = touchOn() ? 'Press a button to go' : 'Press an arrow or WASD to go';
   $('hint').querySelector('dl').hidden = hintDone;
   $('hint').querySelector('.keys').hidden = hintDone;
   $('hud-split').hidden = true;
@@ -455,7 +460,7 @@ function backToCheckpoint() {
   clearKeys();
   $('hint').hidden = false;
   $('hint').querySelector('dl').hidden = $('hint').querySelector('.keys').hidden = true;
-  $('hint').lastElementChild.textContent = 'Press an arrow or WASD to go, R to start over';
+  $('hint').lastElementChild.textContent = touchOn() ? 'Press a button to go' : 'Press an arrow or WASD to go, R to start over';
   $('card').hidden = true;
   paused = false;
   setEnded(false);
@@ -627,12 +632,21 @@ addEventListener('keyup', (e) => {
 addEventListener('blur', clearKeys);
 document.addEventListener('visibilitychange', () => { if (document.hidden && race && !race.waiting) pause(true); });
 addEventListener('pointerdown', () => sound.wake());
-for (const b of $('touch').children) {
-  const set = (on) => (e) => { e.preventDefault(); keys[b.dataset.key] = on; };
-  b.addEventListener('pointerdown', set(true));
-  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, set(false));
-  b.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// The four touch buttons. Any number can be held at once, and a finger can slide from one to the next.
+function touching(id, e) {
+  if (e) fingers.set(id, document.elementFromPoint(e.clientX, e.clientY)?.closest('#touch button') ?? null);
+  else fingers.delete(id);
+  const down = [...fingers.values()];
+  for (const b of $('touch').children) {
+    const on = down.includes(b);
+    if (on !== b.classList.contains('on')) { b.classList.toggle('on', on); keys[b.dataset.key] = on; }
+  }
 }
+$('touch').addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); touching(e.pointerId, e); });
+$('touch').addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('pointermove', (e) => { if (fingers.has(e.pointerId)) touching(e.pointerId, e); });
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { if (fingers.has(e.pointerId)) touching(e.pointerId); });
 
 function changeView() {
   settings.first = !race.first;
@@ -723,13 +737,14 @@ $('share-copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('share-code').value); b.textContent = 'Copied'; } catch { $('share-code').select(); b.textContent = 'Press Ctrl+C to copy'; }
   setTimeout(() => { b.textContent = 'Copy code'; }, 1800);
 };
-for (const [id, key] of [['set-sound', 'sound'], ['set-ghost', 'ghost'], ['set-high', 'high'], ['set-blur', 'blur']]) {
-  $(id).checked = settings[key];
+for (const [id, key] of [['set-sound', 'sound'], ['set-ghost', 'ghost'], ['set-high', 'high'], ['set-blur', 'blur'], ['set-touch', 'touch']]) {
+  $(id).checked = key === 'touch' ? touchOn() : settings[key];
   $(id).onchange = () => {
     settings[key] = $(id).checked;
     if (key === 'sound') loud(settings.sound ? settings.volume || 1 : settings.volume, settings.sound);
     saveSettings();
     if (key === 'high') { stage.setQuality(settings.high); preview(); }
+    if (key === 'touch') document.body.classList.toggle('touch', touchOn());
   };
 }
 
@@ -803,6 +818,7 @@ function frame(now) {
 
 loud(settings.volume, settings.sound);
 stage.setQuality(settings.high);
+document.body.classList.toggle('touch', touchOn());
 showMenu();
 $('loading').remove();
 frameView();

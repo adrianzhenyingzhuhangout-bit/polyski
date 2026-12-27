@@ -24,6 +24,8 @@ Then go to http://localhost:8080.
 | C | First or third person, also while paused. In first person the view leans, rolls and falls with the skier | |
 | Esc | Pause | |
 
+"Touch buttons" on the menu puts four buttons on the screen for left, right, down and up. They come on by themselves on phones and tablets, and stay off on computers, until you tick or untick the box yourself. Hold several at once, or slide from one to the next.
+
 WASD does the same as the arrows everywhere, by where the keys are on the keyboard. The volume can be set on the menu and on the pause card.
 
 Every arrow leans the skier, on the snow and off it.

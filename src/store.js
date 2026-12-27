@@ -18,7 +18,17 @@ function write(name, value) {
   try { localStorage.setItem(KEY + name, JSON.stringify(value)); return true; } catch { return false; }
 }
 
-export const settings = { sound: true, volume: 1, ghost: true, high: true, blur: true, first: false, ...read('settings', {}) };
+// `touch` stays null, and goes by the device each time, until someone picks for themselves.
+export const settings = { sound: true, volume: 1, ghost: true, high: true, blur: true, first: false, touch: null, ...read('settings', {}) };
+
+// Whether this is a phone or a tablet, not a computer that happens to have a touch screen as well.
+export function handheld(nav = globalThis.navigator ?? {}, coarse = !!globalThis.matchMedia?.('(pointer: coarse)').matches) {
+  const ua = nav.userAgent ?? '';
+  if (nav.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  if (/Macintosh/.test(ua)) return nav.maxTouchPoints > 1; // an iPad calls itself a Mac, and no Mac has a touch screen
+  return coarse && nav.maxTouchPoints > 0;
+}
+export const touchOn = () => settings.touch ?? handheld();
 if (!(settings.volume >= 0 && settings.volume <= 1)) settings.volume = 1;
 export const saveSettings = () => write('settings', settings);
 

@@ -200,17 +200,21 @@ export class Skier {
     }
     for (const n of JOINTS) this.joints[n].copy(j[n]).applyQuaternion(q).add(p);
     this.face = face.applyQuaternion(q);
+    this.frame = q.clone();
     this.skiUp = V(Math.sin(phi * 0.75), Math.cos(phi * 0.75), 0).applyQuaternion(q);
     this.draw(false);
   }
 
   draw(limp) {
     const j = this.joints;
-    const place = (o, a, b) => {
+    // Limbs only say which way they point. How they are turned about their own length goes by what they
+    // hang on, `from`, and never by which way up the world is: a loop has no up.
+    const place = (o, a, b, from) => {
       const d = V().subVectors(b, a);
       const len = d.length() || 0.01;
       o.position.copy(a).addScaledVector(d, 0.5);
-      o.quaternion.setFromUnitVectors(UP, d.divideScalar(len));
+      d.divideScalar(len).applyQuaternion(TURN.copy(from).invert());
+      o.quaternion.setFromUnitVectors(UP, d).premultiply(from);
       o.scale.y = len;
     };
     const basis = (o, right, up) => {
@@ -227,14 +231,18 @@ export class Skier {
     basis(this.hips, V().subVectors(j.hipR, j.hipL).normalize(), up);
     this.head.position.copy(j.head);
     const look = limp ? back.clone().negate() : this.face;
-    const headUp = V().subVectors(j.head, j.chest).normalize().lerp(UP, limp ? 0 : 0.6).normalize();
+    const headUp = V().subVectors(j.head, j.chest).normalize();
+    if (!limp) headUp.lerp(V(0, 1, 0).applyQuaternion(this.frame), 0.6).normalize();
     basis(this.head, V().crossVectors(look, headUp).normalize(), headUp);
+    // Reckoned from a limb held half forward, as the other way from that is where none can go.
+    const legs = (limp ? this.hips.quaternion : this.frame).clone().multiply(AHEAD);
+    const arms = (limp ? this.torso.quaternion : this.frame).clone().multiply(AHEAD);
     for (const s of ['L', 'R']) {
       const p = this.parts[s];
-      place(p.thigh, j['kn' + s], j['hip' + s]);
-      place(p.shin, j['fo' + s], j['kn' + s]);
-      place(p.upper, j['el' + s], j['sh' + s]);
-      place(p.fore, j['ha' + s], j['el' + s]);
+      place(p.thigh, j['kn' + s], j['hip' + s], legs);
+      place(p.shin, j['fo' + s], j['kn' + s], p.thigh.quaternion);
+      place(p.upper, j['el' + s], j['sh' + s], arms);
+      place(p.fore, j['ha' + s], j['el' + s], p.upper.quaternion);
       p.hand.position.copy(j['ha' + s]);
       p.hand.quaternion.copy(p.fore.quaternion);
       p.shoulder.position.copy(j['sh' + s]);
@@ -255,12 +263,14 @@ export class Skier {
         basis(p.boot, right, shin);
       } else p.boot.quaternion.copy(p.ski.quaternion);
       const pd = limp ? V().subVectors(j['ha' + s], j['el' + s]).normalize() : this.poleDir[s];
-      place(p.pole, j['ha' + s].clone().addScaledVector(pd, limp ? 0.6 : POLE), j['ha' + s].clone().addScaledVector(pd, -GRIP));
+      place(p.pole, j['ha' + s].clone().addScaledVector(pd, limp ? 0.6 : POLE), j['ha' + s].clone().addScaledVector(pd, -GRIP), limp ? p.fore.quaternion : this.frame);
     }
   }
 }
 
 const UP = V(0, 1, 0);
+const AHEAD = new T.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 3);
+const TURN = new T.Quaternion();
 
 // The shapes a skier is built from, painted. In every one, x is to the skier's right, y is up and
 // -z is ahead. Arms, legs and poles are one long, and stretched to fit.
