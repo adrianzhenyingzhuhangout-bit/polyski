@@ -1,31 +1,34 @@
 // Plans a whole run ahead of time for the skier on the menu, which is also how levels get timed.
-// The bot skis the level in a copy of the simulation. Whenever it falls, the plan goes back a little
-// and tries other speeds and lines from there. If none of the simple ones get past, it explores: it
+// The bot skis the level in a copy of the simulation, flat out. Whenever it falls, the plan goes back a
+// little and tries other speeds and lines from there, so it only ever brakes where it has to. If none of the simple ones get past, it explores: it
 // keeps every new situation it manages to get into, and carries on from the most promising ones.
 // The simulation always does the same thing with the same keys, so the keys that worked can then be
 // played for real.
 import { Bot } from './bot.js';
 import { Tape } from './replay.js';
+import { DT } from './physics.js';
 
 const MARK = 60; // steps between the places a plan can go back to
 const PAST = 25; // metres to get past the spot of a fall before that counts as solved
 const LATE = 900; // steps later than the fall that may take
 const BACK = [1, 2, 3, 5, 8, 12, 18, 26]; // marks to go back
 const HOLD = [1, 2, 4]; // marks to keep skiing another way, besides all the way to where the fall was
+const SWIFT = 0.1; // seconds that every m/s still left after a fall is worth
 const USUAL = {};
 // Other ways to ski: how fast, and how far to one side in metres. Or just what to hold down: long
 // enough to the left or right is a slide, the hardest way to brake.
-const WAYS = [{ pace: 0.75 }, { pace: 0.55 }, { side: -2.5 }, { side: 2.5 }, { keys: { left: true } }, { keys: { right: true } },
-  { pace: 1.3 }, { pace: 0.4 }, { pace: 0.7, side: -3 }, { pace: 0.7, side: 3 }, { side: -5 }, { side: 5 }, { pace: 1.3, side: -3 }, { pace: 1.3, side: 3 },
+const WAYS = [{ pace: 1.4 }, { pace: 1.1 }, { pace: 0.9 }, { pace: 0.75 }, { pace: 0.55 }, { side: -2.5 }, { side: 2.5 }, { keys: { left: true } }, { keys: { right: true } },
+  { pace: 0.4 }, { pace: 0.7, side: -3 }, { pace: 0.7, side: 3 }, { side: -5 }, { side: 5 }, { pace: 1.2, side: -3 }, { pace: 1.2, side: 3 },
   { pace: 0.5, side: -5 }, { pace: 0.5, side: 5 }, { pace: 0.25 }, { keys: { up: true } }, { keys: { left: true, down: true } }, { keys: { right: true, down: true } }, { keys: {} }];
-// A whole plan is tried this many times, each at another pace overall, looking further back than the
-// one before and allowed this many steps of the simulation.
+// A whole plan is tried this many times, each looking further back than the one before and allowed this
+// many steps of the simulation. The first goes flat out. The next ones only slow down, to their own
+// pace, for the last metres up to where one before got stuck, and the final ones all the way.
 export const TRIES = [
-  { pace: 0.92, back: 30, steps: 600000 },
-  { pace: 0.75, back: 60, steps: 600000 },
-  { pace: 1.1, back: 100, steps: 600000 },
-  { pace: 0.6, back: 200, steps: 600000 },
-  { pace: 0.85, back: 400, steps: 600000 },
+  { pace: Infinity, back: 30, steps: 600000 },
+  { pace: 1.1, slow: 150, back: 60, steps: 600000 },
+  { pace: 0.75, slow: 400, back: 100, steps: 600000 },
+  { pace: 0.92, back: 200, steps: 600000 },
+  { pace: 0.75, back: 400, steps: 600000 },
 ];
 const COAST = 300; // steps to ski on the usual way after trying something while exploring
 const STUCK = 1200; // steps without getting anywhere
@@ -41,6 +44,7 @@ export class Pilot {
     this.made = false; // gets to the finish
     this.time = null; // how long that takes, in seconds
     this.spent = 0;
+    this.stuck = []; // where each try ended
     this.job = this.plan(sim.clone(), tries);
   }
 
@@ -52,13 +56,17 @@ export class Pilot {
 
   * plan(sim, tries) {
     for (this.tried = 0; this.tried < tries.length && !this.made; this.tried++) {
-      const { pace, back, steps } = tries[this.tried];
-      Object.assign(this, { pace, back, limit: this.spent + steps, seed: 1234567 + this.tried * 7919 });
+      const { pace, slow = Infinity, back, steps } = tries[this.tried];
+      Object.assign(this, { pace, slow, back, limit: this.spent + steps, seed: 1234567 + this.tried * 7919 });
       this.keys = []; // of this try
       this.marks = [{ sim: sim.clone(), at: 0, rest: 0 }];
       yield* this.whole();
+      this.stuck.push(this.marks.at(-1).at);
     }
   }
+
+  // How fast to go at a place, if nothing else is being tried there.
+  usual(at) { return this.slow === Infinity || this.stuck.some((s) => at > s - this.slow && at < s + PAST * 2) ? this.pace : Infinity; }
 
   // One try at the whole level.
   * whole() {
@@ -107,7 +115,7 @@ export class Pilot {
     let down = step; // when it was last on the snow, as falling off takes a while
     while (step < until && !sim.finished && !(bot.at >= goal && sim.grounded && sim.air === 0 && step % MARK === 0)) {
       const now = step < change ? way : USUAL;
-      bot.pace = now.pace || this.pace;
+      bot.pace = now.pace || this.usual(bot.at);
       bot.side = now.side || 0;
       const own = bot.think();
       const keys = now.keys || own;
@@ -137,20 +145,24 @@ export class Pilot {
     this.version++;
   }
 
-  // Another way past a fall, or null.
+  // Another way past a fall, or null. Of those that start as late as possible, the fastest one.
   * another(run) {
     const end = Math.min(this.marks.length, Math.floor(run.down / MARK) + 1);
     const goal = run.reach + PAST;
     for (const back of BACK) {
       const from = end - back;
       if (from < 0) break;
+      let best = null, least = Infinity;
       for (const way of WAYS) {
         for (const hold of [...HOLD.filter((h) => h < back), back]) {
-          if (this.spent > this.limit) return null;
-          const next = yield* this.ski(from, way, hold, goal, run.step + LATE);
-          if (!next.fall && (next.sim.finished || next.reach >= goal)) return next;
+          if (this.spent > this.limit) return best;
+          const next = yield* this.ski(from, way, hold, goal, best ? Math.min(run.step + LATE, best.step + MARK) : run.step + LATE);
+          if (next.fall || !(next.sim.finished || next.reach >= goal)) continue;
+          const cost = next.step * DT - (next.reach - goal) / Math.max(5, next.sim.speed) - next.sim.speed * SWIFT;
+          if (cost < least) { least = cost; best = next; }
         }
       }
+      if (best) return best;
     }
     return yield* this.explore(Math.max(0, end - this.back), end, goal);
   }
@@ -183,7 +195,7 @@ export class Pilot {
       // That way for a while and then the usual way, remembering every new situation it gets into.
       let before = node, codes = [], step = node.step, next = null;
       for (let i = 1; i <= way.steps + COAST; i++) {
-        if (i === way.steps + 1) Object.assign(bot, { pace: this.pace, side: 0 });
+        if (i > way.steps) Object.assign(bot, { pace: this.usual(bot.at), side: 0 });
         const own = bot.think();
         const keys = (i <= way.steps && way.keys) || own;
         codes.push(Tape.code(keys));
@@ -215,10 +227,11 @@ export class Pilot {
     const codes = parts.flat();
     const { from } = node;
     const sim = this.marks[from].sim.clone();
-    const bot = new Bot(sim, { pace: this.pace });
+    const bot = new Bot(sim);
     bot.at = this.marks[from].at;
     const marks = [];
     for (let i = 0; !sim.finished && (i < codes.length || i % MARK); i++) {
+      bot.pace = this.usual(bot.at);
       if (i < codes.length) bot.progress(); else codes.push(Tape.code(bot.think()));
       sim.step(Tape.keys(codes[i]));
       if (this.fell(sim, bot.at)) return null;
@@ -245,6 +258,7 @@ export class Pilot {
     // On to a mark once it is up, as plans only start from those
     while (sim.mode !== 'ski' || keys.length % MARK) {
       if (sim.mode === 'wiped') return false;
+      bot.pace = this.usual(bot.at);
       const code = sim.mode === 'ski' ? Tape.code(bot.think()) : 0;
       keys.push(code);
       sim.step(Tape.keys(code));

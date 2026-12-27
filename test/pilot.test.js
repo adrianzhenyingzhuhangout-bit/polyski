@@ -46,6 +46,35 @@ test('a plan gets down runs the plain bot falls on, and playing its keys gives t
   }
 });
 
+test('the planned run holds back only where it has to', () => {
+  for (const track of TRACKS) {
+    const { pilot, sim } = plan(track);
+    let braking = 0;
+    for (const code of pilot.codes) {
+      const keys = Tape.keys(code);
+      sim.step(keys);
+      if (sim.grounded && (keys.down || sim.brake > 0.15)) braking += DT;
+    }
+    assert.ok(braking < 2, `${track.name}: ${braking} s`);
+  }
+  // Too tight to take flat out: slows down for that, and not before or after
+  const track = cleanTrack({ pieces: [makePiece('straight', { len: 120, steep: 25 }), makePiece('straight', { len: 120, steep: 20 }), makePiece('turn', { angle: 170, radius: 14, bank: 0, walls: false, width: 6 }), makePiece('straight', { len: 120, steep: 20 })] });
+  const { pilot, sim } = plan(track);
+  const { samples } = sim.course;
+  const bend = samples.findIndex((s) => s.piece === 2), top = { before: 0, bend: 0, after: 0 };
+  assert.ok(pilot.made);
+  let first = null;
+  for (const code of pilot.codes) {
+    const keys = Tape.keys(code), { piece } = samples[sim.sample];
+    sim.step(keys);
+    const v = sim.speed;
+    if (piece === 2) top.bend = Math.max(top.bend, v); else if (sim.sample < bend) top.before = Math.max(top.before, v); else top.after = Math.max(top.after, v);
+    if (sim.grounded && (keys.down || sim.brake > 0.15)) first ??= sim.sample;
+  }
+  assert.ok(first > bend - 110, `brakes ${bend - first} m ahead`);
+  assert.ok(top.before > 28 && top.after > 24, JSON.stringify(top));
+});
+
 test('a copy of the simulation shares nothing with the original', () => {
   const { sim } = plan(TRACKS[0]);
   const copy = sim.clone();
@@ -85,7 +114,7 @@ test('levels are timed by a whole run, changed ones again, and impossible ones h
   for (let i = 0; i < 4000 && timer.of(cannot) === undefined; i++) timer.work(20);
   assert.deepEqual(seen, all.map((t) => t.name));
   assert.equal(timer.of(cannot), null);
-  for (const t of all.slice(0, 2)) assert.equal(timer.of(t), plan(t).pilot.time);
+  for (const t of all.slice(0, 2)) assert.equal(timer.of(t), plan(t, FEW).pilot.time);
   // Very short and very long ones, and a climb
   const times = [[], Array.from({ length: 60 }, () => makePiece('turn', { angle: 270, radius: 80 })), Array.from({ length: 4 }, () => makePiece('straight', { len: 120, steep: -15 }))]
     .map((pieces) => plan(cleanTrack({ pieces }), FEW).pilot.time);

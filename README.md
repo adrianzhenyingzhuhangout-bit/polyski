@@ -40,7 +40,7 @@ Levels carry the signs of a ski hill: green circle, blue square, single black di
 
 ## Length
 
-Every level gets a length label by itself: very short (under 10 s), short (under 30 s), medium (under 1 min), long (under 2 min), extra long (under 4 min) or marathon. The bot plans and skis the whole level in the background, and its time is the length. It gets five tries. If none of them reach the finish, no length is shown.
+Every level gets a length label by itself: very short (under 10 s), short (under 30 s), medium (under 1 min), long (under 2 min), extra long (under 4 min) or marathon. The bot plans and skis the whole level in the background, flat out except where it has to slow down, and its time is the length. It gets five tries. If none of them reach the finish, no length is shown.
 
 ## Editor
 
