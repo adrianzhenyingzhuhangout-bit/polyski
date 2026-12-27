@@ -160,7 +160,7 @@ body.ended #hud-buttons, body.ended #touch { display: none; }
 #ed-strip { padding-bottom: 8px; align-items: center; }
 #ed-strip span { flex: none; padding: 0 10px; font-weight: 700; }
 #ed-strip button { flex: none; width: 48px; min-height: 48px; padding: 8px; clip-path: none; }
-#ed-strip button.ice { background: #a9def5; }
+#ed-strip button.ice { background: #a9def5; } #ed-strip button.soil { background: #d3b08c; }
 #ed-strip button[aria-pressed=true] { background: var(--gold); }
 #ed-strip button.bad { background: var(--red); color: #fff; }
 #ed-add button { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; background: var(--ink); color: #fff; }
@@ -194,6 +194,8 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
   #menu { padding-top: 14px; gap: 6px; } h1 { font-size: 36px; } #run-info { min-height: 50px; } #run-info svg { width: 48px; height: 48px; }
   #runs button { min-height: 44px; }
 }
+
+@media (max-width: 1180px) and (min-width: 621px) { #ed-stats { left: 12px; right: auto; bottom: calc(100% + 62px); } } /* clear of the buttons */
 
 /* Everything slides in when it comes up, one thing after the other. src/motion.js puts .reveal on what
    just came up. Most of this needs no help, since a slide starts by itself when something is first shown. */
@@ -231,7 +233,7 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
   #card { --y: 70px; animation-name: slide; } #card > * { --y: 28px; } #card .diff > *, #card .row > * { --y: 28px; } #card .diff { --at: 3; } #card .row { --at: 4; }
   #editor header { --y: -100%; } #editor header > * { --y: -40px; }
   #editor footer { --y: 130%; } #editor footer * { --y: 0; } #ed-tools > *, #ed-add > *, #ed-strip > * { --x: -40px; } #ed-strip { --at: 2; } #ed-add { --at: 4; }
-  #ed-strip > .fresh { --y: -40px; --x: 0; --at: 0; --i: 0; } #ed-stats { --x: 100%; --i: 0; --at: 6; }
+  #ed-strip > .fresh { --y: -40px; --x: 0; --at: 0; --i: 0; } #ed-stats { --x: 100%; --i: 0; --at: 6; } @media (max-width: 1180px) and (min-width: 621px) { #ed-stats { --x: -100%; } }
   #ed-note { --y: -50px; --i: 0; }
   #ed-panel { --x: calc(100% + 12px); } #ed-panel * { --x: 50px; } #ed-params, #ed-panel .row { --at: 1; } #ed-from { --at: 4; --i: 0; }
   dialog[open] { --y: 60px; animation-name: slide; } dialog * { --x: -32px; --y: 0; } dialog .row { --at: 3; }

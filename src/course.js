@@ -1,7 +1,7 @@
 // Turns a track (a list of pieces) into a 3D course: a ribbon sampled every metre,
 // plus the queries the physics needs. No rendering in here.
 import { Vector3 } from '../vendor/three.module.min.js';
-import { CLEAR, PAINT, SNOW, unpackMoguls, unpackPaint } from './pieces.js';
+import { CLEAR, ICE_ON, PAINT, SNOW, SOIL_ON, groundIn, groundOf, unpackMoguls, unpackPaint } from './pieces.js';
 
 const RAD = Math.PI / 180;
 export const WALL_H = 1.1;
@@ -96,7 +96,7 @@ function layout(track) {
     for (let i = 0; i < n; i++) {
       spot.push([runs.length - 1, run.raw.length]);
       run.raw.push({
-        m: spot.length - 1, k: 0, pitch: 0, detail: 0, bank: 0, lat: 0, w: p.width, wall: !!p.walls, ice: !!p.ice, piece, kerb: false, guide: false,
+        m: spot.length - 1, k: 0, pitch: 0, detail: 0, bank: 0, lat: 0, w: p.width, wall: !!p.walls, ice: !!p.ice, soil: !!p.soil && !p.ice, piece, kerb: false, guide: false,
         ...fn(i, n),
       });
     }
@@ -229,7 +229,7 @@ export function buildCourse(track) {
       if (i > 0) pos.addScaledVector(samples.at(-1).t, 0.5).addScaledVector(dir, 0.5);
       samples.push({
         p: pos.clone(), t: dir.clone(), n: right.clone().cross(dir).normalize(), r: right,
-        w: w[i], wall: r.wall, ice: r.ice, kerb: r.kerb, guide: r.guide, piece: r.piece, m: r.m, run: ri, s: samples.length,
+        w: w[i], wall: r.wall, ice: r.ice, soil: r.soil, kerb: r.kerb, guide: r.guide, piece: r.piece, m: r.m, run: ri, s: samples.length,
       });
       yaw += k[i];
     });
@@ -239,6 +239,16 @@ export function buildCourse(track) {
 
   return new Course(track, samples, runs, gates, things);
 }
+
+// Soil lies in low clods, mostly flat with a bigger one here and there. This is how high they are at a
+// spot, in metres. They are there to be seen and felt, and do not change which way anyone goes.
+const CLOD = 0.075;
+const clod = (i, j) => { const v = Math.sin(i * 12.9898 + j * 78.233) * 43758.5; return CLOD * (v - Math.floor(v)) ** 2; };
+export function clods(s, x) {
+  const i = Math.floor(s), j = Math.floor(x), u = s - i, v = x - j;
+  return (clod(i, j) * (1 - v) + clod(i, j + 1) * v) * (1 - u) + (clod(i + 1, j) * (1 - v) + clod(i + 1, j + 1) * v) * u;
+}
+clods.most = CLOD;
 
 export class Course {
   constructor(track, samples, runs, gates, { cones, rocks, trees, signs, bears, ramps, lanes }) {
@@ -282,7 +292,7 @@ export class Course {
     this.bears = bears.map(place).filter(upright).map((o) => this.walk(o));
     this.lanes = lanes.map(place);
     this.paint = new Map(); // painted cells by piece
-    [track.start, ...track.pieces, track.finish].forEach((p, i) => { if (p?.paint) this.paint.set(i - 1, unpackPaint(p.paint)); });
+    [track.start, ...track.pieces, track.finish].forEach((p, i) => { if (p?.paint || p?.paint2) this.paint.set(i - 1, unpackPaint(p.paint, p.paint2)); });
     this.grid = new Map();
     const v = new Vector3();
     for (let i = 0; i < samples.length - 1; i++) {
@@ -358,7 +368,7 @@ export class Course {
   }
 
   static hit() {
-    return { i: -1, u: 0, x: 0, h: 0, w: 0, wall: false, ice: false, guide: false, lift: 0, ramp: false, block: null, depth: 0, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3() };
+    return { i: -1, u: 0, x: 0, h: 0, w: 0, wall: false, ice: false, soil: false, guide: false, lift: 0, ramp: false, block: null, depth: 0, n: new Vector3(), r: new Vector3(), t: new Vector3(), c: new Vector3() };
   }
 
   // Finds the piece of ribbon closest above or below a point. Returns false if there is none.
@@ -367,7 +377,12 @@ export class Course {
   query(p, out, margin = 0, lo = -1, hi = 3) {
     if (!this.nearest(p, out, margin, lo, hi + this.rise)) return false;
     const a = this.samples[out.i];
-    if (this.paint.size && this.painted(a.piece, a.m + out.u, out.x)) out.ice = !out.ice;
+    const cell = this.paint.size && this.painted(a.piece, a.m + out.u, out.x);
+    if (cell) {
+      const ground = groundIn(groundOf(a), cell);
+      out.ice = ground === ICE_ON;
+      out.soil = ground === SOIL_ON;
+    }
     if (this.rise) {
       const top = this.topAt(a.piece, out.i + out.u, out.x);
       if (top) this.onTop(top, out);
@@ -377,12 +392,12 @@ export class Course {
     if (out.wall && !out.ramp && !out.block && out.h + out.lift > CAP - 0.5 && Math.abs(Math.abs(out.x) - (out.w - WALL_W) / 2) <= WALL_W / 2) {
       out.h += out.lift - CAP;
       out.lift = CAP;
-      out.ice = false;
+      out.ice = out.soil = false;
     }
     return true;
   }
 
-  // The same for the bare ribbon, without the ramps, moguls and ice on it.
+  // The same for the bare ribbon, without the ramps, moguls and paint on it.
   nearest(p, out, margin, lo, hi) {
     const list = this.grid.get(cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL)));
     out.i = -1;
@@ -407,7 +422,7 @@ export class Course {
       const w = a.w + (b.w - a.w) * u;
       if (h < lo || h > hi || Math.abs(x) > w / 2 + margin || Math.abs(h) >= best) continue;
       best = Math.abs(h);
-      out.i = i; out.u = u; out.x = x; out.h = h; out.w = w; out.wall = a.wall; out.ice = a.ice; out.guide = a.guide;
+      out.i = i; out.u = u; out.x = x; out.h = h; out.w = w; out.wall = a.wall; out.ice = a.ice; out.soil = a.soil; out.guide = a.guide;
       out.n.copy(TMP.n); out.r.copy(TMP.r); out.c.copy(TMP.c);
       out.t.copy(a.t).lerp(b.t, u).normalize();
     }
@@ -417,11 +432,12 @@ export class Course {
   // Which side of the wall this is on, for something close to it.
   static inside(hit) { return Math.abs(hit.x) < (hit.w - WALL_W) / 2; }
 
+  // The paint on a spot: 0 for none.
   painted(piece, m, x) {
     const mask = this.paint.get(piece);
-    if (!mask) return false;
+    if (!mask) return 0;
     const col = Math.floor(x / PAINT.cell) + PAINT.cols / 2, row = Math.floor(m / PAINT.cell);
-    return col >= 0 && col < PAINT.cols && mask[row * PAINT.cols + col] === 1;
+    return col >= 0 && col < PAINT.cols ? mask[row * PAINT.cols + col] || 0 : 0;
   }
 
   // The highest ramp over a spot: its height there, its slope along and across the run, and where on
@@ -522,7 +538,7 @@ export class Course {
     out.r.crossVectors(out.t, out.n);
     out.lift = top.h;
     out.ramp = !!o;
-    if (o) out.ice = false;
+    if (o) out.ice = out.soil = false;
   }
 
   // Pieces that pass through another part of the run, for the editor to flag.

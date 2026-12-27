@@ -25,6 +25,7 @@ export const TUNE = {
   settleTurn: 2.4, // skis swing back in line when nothing is held
   grip: 25, // m/s^2 sideways at normal load
   iceGrip: 0.1, // skis barely bite: you go where you were already going
+  soilGrip: 0.5, // skis cut in, but it crumbles
   // Going forward
   pushSpeed: 11, // the up arrow pushes below this speed, and tucks above it
   push: 9,
@@ -38,6 +39,7 @@ export const TUNE = {
   softCost: 0.05, // and in a clean but heavy one, sinking into the snow
   cling: 14, // m/s^2: soft snow holds the skis down over small crests
   friction: 0.28,
+  soilFriction: 3.2, // bare ground drags at the skis: on less than about 9 degrees you come to a stop
   climb: 1.3, // extra speed lost going uphill, as a share of gravity
   coneCost: 0.1, // share of speed lost for each cone knocked over
   // Air: enough to line up a landing, and to flip only on the biggest jumps
@@ -71,16 +73,19 @@ export function skiQuat(f, n, out) {
   return out.setFromRotationMatrix(new Matrix4().makeBasis(r, n, b));
 }
 
-// How hard skis hold in a bend, in m/s^2. `bank` is the sine of its banking.
-export const cornerHold = (ice, bank) => TUNE.grip * (ice ? TUNE.iceGrip : 1) * 0.78 + Math.abs(bank) * 16;
+// How hard skis hold in a bend, in m/s^2. `on` says whether it is ice or soil, and `bank` is the sine of its banking.
+export const cornerHold = (on, bank) => TUNE.grip * bite(on) * 0.78 + Math.abs(bank) * 16;
 
-// The most speed a bend can be carved at from here on, going by how tight, banked and icy it is.
+// How well edges hold on a kind of ground, as a share of what they do on snow.
+const bite = (on) => (on.ice ? TUNE.iceGrip : on.soil ? TUNE.soilGrip : 1);
+
+// The most speed a bend can be carved at from here on, going by how tight and banked it is, and what is on it.
 export function cornerSpeed(samples, i) {
   const a = samples[i], b = samples[i + 8];
   if (!b || a.run !== b.run || a.guide || b.guide) return Infinity;
   const turn = Math.abs(Math.atan2(a.t.x * b.t.z - a.t.z * b.t.x, a.t.x * b.t.x + a.t.z * b.t.z)) / 8;
   if (turn < 0.004) return Infinity;
-  return Math.sqrt(cornerHold(a.ice, a.r.y) / turn);
+  return Math.sqrt(cornerHold(a, a.r.y) / turn);
 }
 
 export class SkierSim {
@@ -233,11 +238,10 @@ export class SkierSim {
     // Edge grip. Skis at a small angle turn you; skis across your path stop you.
     const side = D.crossVectors(f, n);
     const vs = vt.dot(side);
-    const surface = this.hit.ice ? TUNE.iceGrip : 1;
     const load = clamp(this.load / TUNE.gravity, 0.3, 1.8);
     const posture = 1 - 0.1 * Math.abs(this.leanF);
     const skid = 1 - 0.22 * smoothstep(20 * RAD, 70 * RAD, Math.abs(slip));
-    const grip = TUNE.grip * surface * load * posture * skid;
+    const grip = TUNE.grip * bite(this.hit) * load * posture * skid;
     const pull = Math.min(grip * dt, Math.abs(vs) * Math.min(1, 6.5 * dt));
     const hold = speed < 3 ? Math.min(grip * dt, Math.abs(vs)) : pull;
     this.v.addScaledVector(side, -Math.sign(vs) * hold);
@@ -268,7 +272,7 @@ export class SkierSim {
     // Leaning back digs both poles into the snow ahead.
     this.poling = !this.finished && speed > 0.4 ? Math.max(0, -this.leanF) : 0;
     if (this.poling) this.v.addScaledVector(vt, -Math.min(TUNE.poleBrake * this.poling * (this.hit.ice ? 0.4 : 1) * dt, speed) / speed);
-    const fr = Math.min(TUNE.friction * (this.hit.ice ? 0.15 : 1) * dt, speed);
+    const fr = Math.min((this.hit.soil ? TUNE.soilFriction : TUNE.friction * (this.hit.ice ? 0.15 : 1)) * dt, speed);
     if (speed > 0.01) this.v.addScaledVector(vt, -fr / speed);
 
     // Climbing costs more than gravity alone, so rises really bite. Ramps are for jumping, so not there.

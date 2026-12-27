@@ -79,7 +79,7 @@ export const MAX_PIECES = 120;
 //     run, ready to jump from, and 180 falls down the run, ready to land on. Tilt leans the lip over
 //     to the right, to roll whoever jumps from it.
 // "along" is measured from the start of the piece and "across" from its middle, to the right.
-// The start may hold all but ramps, and the start and finish may hold painted ice.
+// The start may hold all but ramps, and the start and finish may be painted on.
 export const MAX_ITEMS = 300;
 export const ROCK = { min: 0.5, max: 2, def: 1 };
 export const TREE = { min: 0.5, max: 1.6, def: 0.9 };
@@ -128,24 +128,33 @@ export function cleanItem(raw) {
   return null;
 }
 
-// Painted ice is a grid of half-metre cells over each piece, 40 to a row. A painted cell is the
-// opposite of the rest of its piece: ice on snow, or snow on ice. It is stored as the lengths of
-// the stretches that are not painted and painted, in turn.
+// What the run is covered with. Each piece is all one of these, and the other two can be painted on it:
+// the first of them is stored as `paint` and the second as `paint2`.
+export const SNOW_ON = 0, ICE_ON = 1, SOIL_ON = 2;
+const OTHERS = [[ICE_ON, SOIL_ON], [SNOW_ON, SOIL_ON], [SNOW_ON, ICE_ON]];
+export const groundOf = (o) => (o.ice ? ICE_ON : o.soil ? SOIL_ON : SNOW_ON);
+export const groundIn = (base, cell) => (cell ? OTHERS[base][cell - 1] : base); // what a painted cell stands for
+export const cellFor = (base, ground) => OTHERS[base].indexOf(ground) + 1; // and the other way round
+
+// Paint is a grid of half-metre cells over each piece, 40 to a row: 0 where there is none, 1 or 2. Both
+// kinds are stored as the lengths of the stretches that do not have it and that do, in turn.
 export const PAINT = { cols: 40, rows: 1400, cell: 0.5 };
 export const MAX_PAINT = 9000; // numbers in a level
 
-export function packPaint(mask) {
+export function packPaint(mask, cell = 1) {
   const out = [];
-  let now = 0, from = 0;
-  for (let i = 0; i < mask.length; i++) if (mask[i] !== now) { out.push(i - from); from = i; now = mask[i]; }
+  let now = false, from = 0;
+  for (let i = 0; i < mask.length; i++) if ((mask[i] === cell) !== now) { out.push(i - from); from = i; now = !now; }
   if (now) out.push(mask.length - from);
   return out;
 }
 
-export function unpackPaint(runs) {
+export function unpackPaint(...kinds) {
   const mask = new Uint8Array(PAINT.cols * PAINT.rows);
-  let i = 0;
-  runs?.forEach((n, k) => { if (k % 2) mask.fill(1, i, i + n); i += n; });
+  kinds.forEach((runs, c) => {
+    let i = 0;
+    runs?.forEach((n, k) => { if (k % 2) mask.fill(c + 1, i, i + n); i += n; });
+  });
   return mask;
 }
 
@@ -188,8 +197,10 @@ const cleanMoguls = (raw) => (typeof raw === 'string' && raw && raw.length <= MA
 function cleanLoad(raw, out, kinds) {
   const items = (Array.isArray(raw?.items) ? raw.items : []).slice(0, MAX_ITEMS).map(cleanItem).filter((o) => o && kinds.includes(o[0]));
   if (items.length) out.items = items;
-  const paint = cleanPaint(raw?.paint);
-  if (paint) out.paint = paint;
+  for (const k of ['paint', 'paint2']) {
+    const paint = cleanPaint(raw?.[k]);
+    if (paint) out[k] = paint;
+  }
   const moguls = kinds.length ? cleanMoguls(raw?.moguls) : '';
   if (moguls) out.moguls = moguls;
   return out;
@@ -216,6 +227,7 @@ function cleanPiece(raw) {
   }
   out.walls = typeof raw.walls === 'boolean' ? raw.walls : def.walls;
   out.ice = raw.ice === true;
+  if (raw.soil === true && !out.ice) out.soil = true; // only there when it is, so older levels stay just as they were
   if (raw.type === 'turn' && raw.signs === false) out.signs = false; // turns have signs unless told not to
   return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'sign', 'bear', 'ramp'] : ['cone', 'rock', 'tree', 'sign', 'bear']);
 }
@@ -303,7 +315,7 @@ export function cleanTrack(raw) {
   let bears = MAX_BEARS;
   for (const p of [start, ...pieces, finish]) {
     if (p.items) { p.items = p.items.filter((o) => (o[0] !== 'sign' || boards-- > 0) && (o[0] !== 'bear' || bears-- > 0)).slice(0, left); left -= p.items.length; if (!p.items.length) delete p.items; }
-    if (p.paint && (paint -= p.paint.length) < 0) delete p.paint;
+    for (const k of ['paint', 'paint2']) if (p[k] && (paint -= p[k].length) < 0) delete p[k];
     if (p.moguls && (snow -= p.moguls.length) < 0) delete p.moguls;
   }
   return {
@@ -328,16 +340,20 @@ export const newId = () => 'c' + Date.now().toString(36) + Math.floor(Math.rando
 // Share codes: base64url JSON of only the fields that differ from the defaults.
 const PREFIX = 'POLYSKI1.';
 
-const ends = ({ start, finish }) => ({ ...(start?.items || start?.paint || start?.moguls ? { start } : {}), ...(finish?.paint ? { finish } : {}) });
+const ends = ({ start, finish }) => ({
+  ...(start?.items || start?.paint || start?.paint2 || start?.moguls ? { start } : {}), ...(finish?.paint || finish?.paint2 ? { finish } : {}),
+});
 
 export function encodeTrack(track) {
   const pieces = track.pieces.map((p) => {
     const base = makePiece(p.type);
     const o = { type: p.type };
     for (const k in base) if (p[k] !== base[k]) o[k] = p[k];
+    if (p.soil) o.soil = true;
     if (p.signs === false) o.signs = false;
     if (p.items) o.items = p.items;
     if (p.paint) o.paint = p.paint;
+    if (p.paint2) o.paint2 = p.paint2;
     if (p.moguls) o.moguls = p.moguls;
     return o;
   });
@@ -369,7 +385,7 @@ export function trackKey(track) {
   if (track.key) return track.id + '-' + track.key;
   // In one set order, whichever was put on the piece first. Turn signs, and what is written on the
   // others, change nothing about the skiing.
-  const tidy = ({ items, paint, moguls, signs, ...rest }) => ({ ...rest, items: items?.map((o) => (o[0] === 'sign' ? o.slice(0, 5) : o)), paint, moguls });
+  const tidy = ({ items, paint, paint2, moguls, signs, ...rest }) => ({ ...rest, items: items?.map((o) => (o[0] === 'sign' ? o.slice(0, 5) : o)), paint, moguls, paint2 });
   const { start, finish } = ends(track);
   const extra = JSON.stringify({ start: start && tidy(start), finish: finish && tidy(finish) });
   return track.id + '-' + shapeKey(track.pieces.map(tidy), extra === '{}' ? '' : extra);

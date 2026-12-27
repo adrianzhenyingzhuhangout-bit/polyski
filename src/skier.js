@@ -120,7 +120,7 @@ export class Skier {
     ease('roll', room * (air ? sim.leanS * 0.3 : sim.leanS * lerp(0.2, 0.62, clamp(sim.speed / 24, 0, 1)) + Math.sin(clamp(sim.slip, -1.4, 1.4)) * 0.32), 10);
     ease('push', sim.pushing, 8);
     // Skis float higher with speed. Landings go in deep, and come back up slowly without a bounce.
-    const deep = air || sim.hit.ice || sim.mode !== 'ski' ? 0
+    const deep = air || sim.hit.ice || sim.hit.soil || sim.mode !== 'ski' ? 0
       : 0.025 + 0.055 * (1 - clamp(sim.speed / 8, 0, 1)) + 0.05 * Math.abs(Math.sin(sim.slip)) + sim.compress * 0.24;
     ease('sink', deep, deep > s.sink ? 26 : air ? 14 : 4);
     // Walking speed is gone in a moment on a slope, so always finish the strides that were begun.
@@ -465,7 +465,7 @@ export class Ragdoll {
       const into = -v.dot(normal);
       if (into * 120 > this.impact) {
         this.impact = into * 120;
-        this.struck = { kind, i: h.i, ice: h.ice };
+        this.struck = { kind, i: h.i, on: { ice: h.ice, soil: h.soil } };
       }
       o.p.addScaledVector(normal, depth);
       v.subVectors(o.p, o.q);

@@ -1,7 +1,7 @@
 // The track editor. A run is a chain of pieces: add one and it snaps onto the end of
 // the piece before it, change one and everything after it moves along.
 import * as T from '../vendor/three.module.min.js';
-import { PIECES, THEMES, MAX_PIECES, MAX_ITEMS, MAX_PAINT, MAX_SNOW, MAX_SIGNS, MAX_BEARS, MAX_STOPS, MAX_TEXT, ROCK, TREE, SIGN, BEAR, RAMP, PAINT, SNOW, CLEAR, cleanItem, makePiece, encodeTrack, packMoguls, packPaint, partOf } from './pieces.js';
+import { PIECES, THEMES, MAX_PIECES, MAX_ITEMS, MAX_PAINT, MAX_SNOW, MAX_SIGNS, MAX_BEARS, MAX_STOPS, MAX_TEXT, ROCK, TREE, SIGN, BEAR, RAMP, PAINT, SNOW, SNOW_ON, ICE_ON, SOIL_ON, cellFor, groundOf, CLEAR, cleanItem, makePiece, encodeTrack, packMoguls, packPaint, partOf } from './pieces.js';
 import { Course } from './course.js';
 import { dirOf } from './keys.js';
 import { Bears } from './bears.js';
@@ -16,16 +16,18 @@ const $ = (id) => document.getElementById(id);
 const FULL = `A level can have up to ${MAX_ITEMS} cones, rocks, trees, signs, bears and ramps.`;
 const CROWDED = `A level can have up to ${MAX_BEARS} bears.`;
 const POSTED = `A level can have up to ${MAX_SIGNS} signs.`;
-const DETAIL = 'This level has as much painted ice as it can hold.';
+const DETAIL = 'This level has as much paint as it can hold.';
 const LUMPY = 'This level has as many moguls as it can hold.';
-const TOOLS = ['cone', 'rock', 'tree', 'sign', 'bear', 'ramp', 'ice', 'mogul'];
+const TOOLS = ['cone', 'rock', 'tree', 'sign', 'bear', 'ramp', 'ice', 'soil', 'mogul'];
 const BRUSHES = {
   ice: { title: 'Ice brush', width: { label: 'Width', min: 1, max: 20, step: 0.5, unit: ' m' }, ways: ['Ice', 'Snow'], tip: 'Press and hold on the track to paint. Drag beside the track to look around.' },
+  soil: { title: 'Soil brush', width: { label: 'Width', min: 1, max: 20, step: 0.5, unit: ' m' }, ways: ['Soil', 'Snow'], tip: 'Press and hold on the track to paint. Drag beside the track to look around.' },
   mogul: { title: 'Mogul brush', width: { label: 'Width', min: 2, max: 8, step: 0.5, unit: ' m' }, ways: ['Raise', 'Flatten'], tip: 'Press and hold on the track. The longer you hold, the higher the snow. Drag beside the track to look around.' },
 };
 const PILE = 1.1; // metres a second under a held brush
 const START = { label: 'Start speed', min: 0, max: 200, step: 5, def: 65, unit: ' km/h' };
 const TALL = 0.3; // how high a mogul can get, as a share of its width
+const painted = (p) => (p.paint?.length || 0) + (p.paint2?.length || 0);
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
 export class Editor {
@@ -43,7 +45,7 @@ export class Editor {
     this.laying = false; // clicking adds stops to the picked bear's path
     this.clock = 0; // for bears out walking
     this.tool = null; // one of TOOLS while placing or painting
-    this.brushes = { ice: { width: 3, on: true }, mogul: { width: 4, on: true } };
+    this.brushes = { ice: { width: 3, on: true }, soil: { width: 3, on: true }, mogul: { width: 4, on: true } };
     this.stroke = null; // the brush stroke being painted
     this.hit = Course.hit();
 
@@ -154,7 +156,7 @@ export class Editor {
     if (pieces.length >= MAX_PIECES) return this.say(`A level can have up to ${MAX_PIECES} pieces.`);
     const no = this.noRoom(p.items || []);
     if (no) return this.say(no);
-    if (p.paint && this.paintCount() + p.paint.length > MAX_PAINT) return this.say(DETAIL);
+    if (this.paintCount() + painted(p) > MAX_PAINT) return this.say(DETAIL);
     if (p.moguls && this.snowCount() + p.moguls.length > MAX_SNOW) return this.say(LUMPY);
     this.remember();
     this.sel = Math.min(this.sel + 1, pieces.length);
@@ -247,7 +249,7 @@ export class Editor {
 
   parts() { return [this.track.start, ...this.track.pieces, this.track.finish].filter(Boolean); }
   itemCount() { return this.parts().reduce((n, p) => n + (p.items?.length || 0), 0); }
-  paintCount() { return this.parts().reduce((n, p) => n + (p.paint?.length || 0), 0); }
+  paintCount() { return this.parts().reduce((n, p) => n + painted(p), 0); }
   countOf(kind) { return this.parts().reduce((n, p) => n + (p.items || []).filter((o) => o[0] === kind).length, 0); }
   snowCount() { return this.parts().reduce((n, p) => n + (p.moguls?.length || 0), 0); }
   itemsOf(piece) { return (partOf(this.track, piece).items ??= []); }
@@ -476,6 +478,7 @@ export class Editor {
   dab(s, x, radius, run) {
     const { samples, paint } = this.stage.course;
     const { cols, rows, cell } = PAINT;
+    const ground = !this.brush.on ? SNOW_ON : this.tool === 'ice' ? ICE_ON : SOIL_ON;
     for (let row = Math.max(0, Math.floor((s - radius) / cell)); row * cell <= s + radius; row++) {
       const a = samples[row >> 1];
       if (!a || a.run !== run) continue;
@@ -484,7 +487,7 @@ export class Editor {
       for (let col = 0; col < cols; col++) {
         const across = (col + 0.5) * cell - 10;
         if ((across - x) ** 2 > half || Math.abs(across) > a.w / 2) continue;
-        const on = this.brush.on !== a.ice ? 1 : 0;
+        const on = cellFor(groundOf(a), ground);
         let mask = paint.get(a.piece);
         if (!mask) {
           if (!on) continue;
@@ -513,8 +516,10 @@ export class Editor {
         if (!part.moguls) delete part.moguls;
         continue;
       }
-      part.paint = packPaint(this.stage.course.paint.get(id));
-      if (!part.paint.length) delete part.paint;
+      for (const [k, cell] of [['paint', 1], ['paint2', 2]]) {
+        part[k] = packPaint(this.stage.course.paint.get(id), cell);
+        if (!part[k].length) delete part[k];
+      }
     }
     const full = piles ? this.snowCount() > MAX_SNOW : this.paintCount() > MAX_PAINT;
     if (full || !keep) {
@@ -619,6 +624,7 @@ export class Editor {
       b.setAttribute('aria-pressed', String(i === this.sel));
       b.classList.toggle('bad', !!this.bad?.has(i));
       b.classList.toggle('ice', p.ice);
+      b.classList.toggle('soil', !!p.soil);
       b.classList.toggle('fresh', p === this.fresh);
       b.onclick = () => this.select(i);
       return b;
@@ -670,14 +676,20 @@ export class Editor {
       }
       return this.slider(id, d, p[k], (v) => { p[k] = v; this.changed(false); });
     });
-    for (const [k, text] of [['walls', 'Side walls'], ['ice', 'All ice']]) {
+    for (const [k, text] of [['walls', 'Side walls'], ['ice', 'All ice'], ['soil', 'All soil']]) {
       const row = document.createElement('label');
       row.className = 'check';
-      const c = Object.assign(document.createElement('input'), { type: 'checkbox', id: 'param-' + k, checked: p[k] });
+      const c = Object.assign(document.createElement('input'), { type: 'checkbox', id: 'param-' + k, checked: !!p[k] });
       c.onchange = () => {
         this.remember();
-        p[k] = c.checked;
-        if (k === 'ice') delete p.paint; // the box covers the whole piece
+        if (k === 'walls') p.walls = c.checked;
+        else {
+          // The boxes cover the whole piece, and it can only be one of them
+          p.ice = k === 'ice' && c.checked;
+          if (k === 'soil' && c.checked) p.soil = true; else delete p.soil;
+          delete p.paint;
+          delete p.paint2;
+        }
         this.changed(true);
       };
       row.append(c, text);

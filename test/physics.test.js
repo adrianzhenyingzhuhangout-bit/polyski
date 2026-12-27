@@ -552,3 +552,17 @@ test('a ramp can stand across the joint of two straights', () => {
   const [before] = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 60 }), items: [['ramp', 60, 0, 2, 12, 6, 0]] }, makePiece('turn')] })).ramps;
   assert.ok(Math.abs(before.m - 54) < 0.01, 'but not onto a turn');
 });
+
+test('soil holds less than snow and more than ice, and drags the most', () => {
+  const lane = (on, steep = 0) => buildCourse({ pieces: Array.from({ length: 4 }, () => makePiece('straight', { len: 120, steep, width: 20, ...on })) });
+  const [snow, soil, ice] = [{}, { soil: true }, { ice: true }].map((on) => run(skier(lane(on), 25), 0.8, { right: true }));
+  assert.ok(soil.v.x < snow.v.x * 0.8 && soil.v.x > ice.v.x * 2, `${snow.v.x} ${soil.v.x} ${ice.v.x}`);
+  const coast = (on, steep) => run(skier(lane(on, steep), 15), 3, {}).speed;
+  assert.ok(coast({ soil: true }) < coast({}) - 5);
+  assert.ok(coast({ soil: true }, 5) < 10 && coast({ soil: true }, 25) > 15, 'stops on a gentle slope, runs on a steep one');
+  const off = run(skier(lane({ soil: true }), 0), 3, { up: true });
+  assert.ok(off.speed > 5, 'and can always be left again ' + off.speed);
+  const hit = off.course.constructor.hit();
+  off.course.query(off.p, hit);
+  assert.ok(hit.soil && !hit.ice);
+});

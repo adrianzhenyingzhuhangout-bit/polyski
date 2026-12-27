@@ -1,14 +1,15 @@
 // Ski tracks pressed into the snow, and the spray thrown up by edges and falls.
 import * as T from '../vendor/three.module.min.js';
-import { Matter, pick } from './matter.js';
+import { Matter, pick, SOIL } from './matter.js';
 
 // On snow, each stretch of track is a groove with a ridge of pushed-up snow on either side.
 // Where a new groove runs over older tracks, or the two skis plough the same snow, the ridges in
 // between are pressed flat, so they read as one trail.
+// Soil is cut the same way, only shallower.
 // On ice nothing gives way: the edges only leave fine, broken scratches.
 const POINTS = 5 * 2 * 3;
 const CELL = 1.5;
-const FLOOR = 0.028; // just clear of the snow, and of any painted ice
+const FLOOR = 0.028; // just clear of the snow, and of anything painted on it
 export class Trails {
   constructor(look, max = 1800) {
     this.max = max;
@@ -21,6 +22,8 @@ export class Trails {
     this.snow = new T.Color(look.snow);
     this.ridge = new T.Color(look.snow).lerp(new T.Color(look.snowLow), 0.35);
     this.groove = new T.Color(look.snowLow).lerp(new T.Color(look.slab), 0.3);
+    this.onSnow = [this.snow, this.ridge, this.groove]; // from the outside in
+    this.onSoil = [SOIL[0], SOIL[1], SOIL[3]].map((c) => new T.Color(c));
     this.ice = new T.Color(look.snow).lerp(new T.Color(0x3cb0ea), 0.75);
     this.frost = new T.Color(look.snow);
     this.tint = new T.Color();
@@ -78,7 +81,7 @@ export class Trails {
   // ---- Snow ----
 
   // Both skis at once. Skis in line leave two thin tracks; skis across the travel plough one wide band.
-  plough(mid, travel, n, slip, deep = 0) {
+  plough(mid, travel, n, slip, deep = 0, soil = false) {
     this.cuts = [null, null];
     const old = this.last;
     if (old && old.c.distanceTo(mid) < 0.45) return;
@@ -86,7 +89,7 @@ export class Trails {
     const now = {
       c: mid.clone(), n: n.clone(), side: new T.Vector3().crossVectors(travel, n).normalize(),
       half: 0.07 + 0.7 * across + 0.16 * deep, gap: 0.16 * Math.abs(Math.cos(slip)),
-      high: 0.1 + 0.17 * across + 0.16 * deep + Math.random() * 0.04,
+      high: (0.1 + 0.17 * across + 0.16 * deep + Math.random() * 0.04) * (soil ? 0.6 : 1), tones: soil ? this.onSoil : this.onSnow,
     };
     this.last = now;
     if (!old || old.c.distanceTo(mid) > 4) return;
@@ -105,9 +108,9 @@ export class Trails {
     const seg = this.slot();
     const born = this.born[seg];
     const v0 = seg * POINTS;
-    const edges = [a, b].map((r) => r.points.map((p, i) => ({ seg, born, at: [], low: r.low[i], ridge: i !== 2 && i !== 3 })));
+    const edges = [a, b].map((r) => r.points.map((p, i) => ({ seg, born, at: [], low: r.low[i], floor: now.tones[2], ridge: i !== 2 && i !== 3 })));
     for (let i = 0; i < 5; i++) {
-      const c = i === 2 ? this.groove : i === 1 || i === 3 ? this.ridge : this.snow;
+      const c = now.tones[i === 2 ? 2 : i % 2];
       [[0, i], [0, i + 1], [1, i + 1], [0, i], [1, i + 1], [1, i]].forEach(([r, e], q) => {
         const v = v0 + i * 6 + q;
         this.put(v, (r ? b : a).points[e], c);
@@ -151,7 +154,7 @@ export class Trails {
   }
 
   flatten(e) {
-    for (const v of e.at) { this.put(v, e.low, this.groove); this.dirty(v * 3, 3); }
+    for (const v of e.at) { this.put(v, e.low, e.floor); this.dirty(v * 3, 3); }
     return true;
   }
 

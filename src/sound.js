@@ -56,16 +56,17 @@ export class Sound {
     const down = live && sim.grounded ? 1 : 0;
     const fade = (p, x) => p.setTargetAtTime(x, t, down ? 0.05 : 0.02);
     const snow = Math.min(0.6, v * 0.3 + v * v * 0.5);
-    const pitch = 260 + v * 700; // skis hiss higher the faster they run
+    const soil = !!sim?.hit.soil;
+    const pitch = soil ? 130 + v * 260 : 260 + v * 700; // skis hiss higher the faster they run, and grind over soil
     set(this.glide.f.frequency, pitch);
-    fade(this.glide.g.gain, (down * LEVEL * snow) / Math.sqrt(pitch));
+    fade(this.glide.g.gain, (down * LEVEL * snow * (soil ? 1.15 + 0.35 * Math.sin(t * (30 + v * 40)) : 1)) / Math.sqrt(pitch));
     // The wind is 40% as loud as skis on snow at the same speed, and carries on just the same in the air.
     // LEVEL makes up for the two filters letting through different amounts of noise.
     const gust = 1 + 0.12 * Math.sin(t * 1.7) + 0.08 * Math.sin(t * 4.3 + 1);
     set(this.wind.g.gain, WIND * snow * gust);
     const bite = Math.min(1, Math.abs(Math.sin(sim?.slip || 0)) * 1.5) * Math.min(1, v * 2.2);
     fade(this.edge.g.gain, down * (bite * 0.42 + (sim?.mode === 'tumble' ? 0.25 : 0) + (sim?.poling || 0) * Math.min(1, v * 2.2) * 0.16));
-    set(this.edge.f.frequency, sim?.hit.ice ? 4300 : 1700 + bite * 900);
+    set(this.edge.f.frequency, sim?.hit.ice ? 4300 : soil ? 900 + bite * 500 : 1700 + bite * 900);
   }
 
   tone(freq, at = 0, len = 0.16, gain = 0.16, type = 'triangle') {
@@ -137,15 +138,15 @@ export class Sound {
     for (const s of [shake, breath]) { s.start(t); s.stop(t + len); }
   }
 
-  // A boot pressing into snow, or tapping on ice.
-  crunch(ice) {
+  // A boot pressing into snow or soil, or tapping on ice.
+  crunch(ice, soil) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const s = this.ctx.createBufferSource();
     s.buffer = this.noise;
     const f = this.ctx.createBiquadFilter();
     f.type = 'bandpass';
-    f.frequency.value = (ice ? 3200 : 1300) + Math.random() * 400;
+    f.frequency.value = (ice ? 3200 : soil ? 620 : 1300) + Math.random() * 400;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(ice ? 0.16 : 0.3, t + 0.015);
@@ -156,7 +157,7 @@ export class Sound {
   }
 
   event(e) {
-    if (e.type === 'step') return this.crunch(e.ice);
+    if (e.type === 'step') return this.crunch(e.ice, e.soil);
     if (e.type === 'land' && e.air > 0.25) this.thump(Math.min(0.8, e.impact / 18));
     else if (e.type === 'crash') this.thump(0.9);
     else if (e.type === 'wipe') { this.thump(1); this.tone(110, 0.02, 0.5, 0.2, 'sawtooth'); }

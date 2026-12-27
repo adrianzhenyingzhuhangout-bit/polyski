@@ -1,8 +1,9 @@
 // Draws a course: snow ribbon, kerbs, walls, gates, rocks and supports.
 import * as T from '../vendor/three.module.min.js';
-import { WALL_H, WALL_W, SLAB, BOARD, EDGE, rampTop } from './course.js';
-import { PAINT, SNOW } from './pieces.js';
+import { WALL_H, WALL_W, SLAB, BOARD, EDGE, clods, rampTop } from './course.js';
+import { ICE_ON, PAINT, SNOW, SNOW_ON, SOIL_ON, groundIn, groundOf } from './pieces.js';
 import { merge, paint, treeGeometry } from './scenery.js';
+import { SOIL } from './matter.js';
 import { messages, signs } from './signs.js';
 
 const DEPTH = 0.65; // how deep the snow lies on the board
@@ -16,6 +17,7 @@ export function courseMesh(course, look, height) {
   const slab = col(look.slab), under = col(look.slab).multiplyScalar(0.7);
 
   const snowSide = col(look.snowLow).lerp(col(look.slab), 0.12);
+  const soil = col(SOIL[0]), soilSide = col(SOIL[3]);
   const iceSide = col(0x4aa8d8).lerp(col(look.slab), 0.2);
   const builder = () => {
     const pos = [], colour = [], faceSample = [];
@@ -76,11 +78,12 @@ export function courseMesh(course, look, height) {
     const stripe = Math.floor(i / 3) % 2;
     const edge = s.kerb ? (stripe ? accent : white) : second;
     if (s.ice) ice.quad(a.l.flat, a.r.flat, b.r.flat, b.l.flat, Math.floor(i / 5) % 2 ? iceA : iceB, i);
-    else base.quad(a.l.flat, a.r.flat, b.r.flat, b.l.flat, band ? snowA : snowB, i);
+    else base.quad(a.l.flat, a.r.flat, b.r.flat, b.l.flat, s.soil ? soil : band ? snowA : snowB, i);
+    const top = s.soil ? soil : snowA, side = s.ice ? iceSide : s.soil ? soilSide : snowSide;
     for (const k of ['l', 'r']) {
       const p = a[k], q = b[k];
-      if (!s.ice) base.quad(p.flat, p.lip, q.lip, q.flat, snowA, i);
-      if (!s.wall || s.ice) base.quad(p.lip, p.foot, q.foot, q.lip, s.ice ? iceSide : snowSide, i);
+      if (!s.ice) base.quad(p.flat, p.lip, q.lip, q.flat, top, i);
+      if (!s.wall || s.ice) base.quad(p.lip, p.foot, q.foot, q.lip, side, i);
       if (s.wall) {
         base.quad(p.foot, p.out, q.out, q.foot, edge, i);
         base.quad(p.out, p.low, q.low, q.out, slab, i);
@@ -98,14 +101,14 @@ export function courseMesh(course, look, height) {
         for (const e of ends) {
           base.quad(e.wall[0], e.wall[1], e.wall[2], e.wall[3], c, i);
           base.quad(e.cap[0], e.cap[1], e.cap[2], e.cap[3], snowSide, i);
-          if (!s.ice) base.quad(e.flat, e.lip, e.wall[3], e.wall[3], snowSide, i);
+          if (!s.ice) base.quad(e.flat, e.lip, e.wall[3], e.wall[3], side, i);
         }
       }
     }
     const low = (e) => (s.wall ? e.low : e.kerb[3]);
     base.quad(low(a.r), low(a.l), low(b.l), low(b.r), under, i);
     const face = (e) => {
-      base.quad(e.l.flat, e.r.flat, e.r.foot, e.l.foot, s.ice ? iceSide : snowSide, i);
+      base.quad(e.l.flat, e.r.flat, e.r.foot, e.l.foot, side, i);
       const [l, r] = s.wall ? [e.l.out, e.r.out] : [e.l.kerb[1], e.r.kerb[1]];
       base.quad(l, r, low(e.r), low(e.l), accent, i);
     };
@@ -240,20 +243,26 @@ function rampMesh(course, o, look) {
   return m;
 }
 
-// Moguls, painted ice, and snow painted on icy pieces, as thin sheets over the run. Built in blocks, so
+// Moguls, soil, and whatever is painted on a piece, as thin sheets over the run. Built in blocks, so
 // that a brush stroke only has to redraw what it touches.
 const BLOCK = 32; // metres
+const speck = (i, j) => { const v = Math.sin(i * 41.3 + j * 289.1) * 9301.7; return v - Math.floor(v); };
 export class PaintMesh {
   constructor(course, look) {
     this.course = course;
     const col = (hex) => new T.Color(hex);
-    this.iceTone = [col(look.snow).lerp(col(0x4fbdf0), 0.72), col(look.snow).lerp(col(0x2c9fe0), 0.82)];
-    this.snowTone = [col(look.snow), col(look.snow).lerp(col(look.snowLow), 0.62)];
+    this.tones = {
+      [ICE_ON]: [col(look.snow).lerp(col(0x2c9fe0), 0.82), col(look.snow).lerp(col(0x4fbdf0), 0.72)],
+      [SNOW_ON]: [col(look.snow), col(look.snow).lerp(col(look.snowLow), 0.62)],
+      [SOIL_ON]: SOIL.slice(0, 3).map(col),
+    };
     const both = { vertexColors: true, flatShading: true, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
-    this.material = { ice: new T.MeshPhongMaterial({ ...both, specular: 0xffffff, shininess: 60 }), snow: new T.MeshLambertMaterial(both) };
+    const dull = new T.MeshLambertMaterial(both);
+    this.material = { [ICE_ON]: new T.MeshPhongMaterial({ ...both, specular: 0xffffff, shininess: 60 }), [SNOW_ON]: dull, [SOIL_ON]: dull };
+    this.shade = new T.Color();
     this.group = new T.Group();
     this.blocks = new Map();
-    if (course.paint.size || course.bumps) for (let b = 0; b * BLOCK < course.samples.length; b++) this.draw(b);
+    if (course.paint.size || course.bumps || course.samples.some((s) => s.soil)) for (let b = 0; b * BLOCK < course.samples.length; b++) this.draw(b);
   }
 
   // Redraws the blocks around these metres of the course.
@@ -261,12 +270,41 @@ export class PaintMesh {
     for (let b = Math.max(0, Math.floor((from - 1) / BLOCK)); b <= Math.floor((to + 1) / BLOCK); b++) this.draw(b);
   }
 
+  // A metre of soil with nothing on it, in lumps twice the size.
+  plain(i, s, { pos, colour }) {
+    const lim = s.w / 2 - (s.wall ? 0.7 : 0.55);
+    const xs = [-lim];
+    for (let x = Math.ceil(0.4 - lim); x < lim - 0.3; x++) xs.push(x);
+    xs.push(lim);
+    const line = (j) => xs.map((x, k) => {
+      const end = k === 0 || k === xs.length - 1;
+      const v = onSnow(this.course, j + 0.25 + (j > i ? 0.01 : 0), x, 0.014 + (end ? 0 : clods(j + 0.25, x)));
+      return end ? v : v.addScaledVector(s.r, (speck(j, k) - 0.5) * 0.6).addScaledVector(s.t, (speck(k, j + 0.5) - 0.5) * 0.6);
+    });
+    const a = line(i), b = line(i + 1);
+    for (let k = 0; k < xs.length - 1; k++) {
+      const q = (i + k) % 2 ? [a[k], a[k + 1], b[k + 1], b[k]] : [a[k + 1], b[k + 1], b[k], a[k]];
+      [[0, 1, 2], [0, 2, 3]].forEach((face, n) => {
+        const c = this.earth(i * 2, (xs[k] + 10) * 2, n);
+        for (const f of face) { pos.push(q[f].x, q[f].y, q[f].z); colour.push(c.r, c.g, c.b); }
+      });
+    }
+  }
+
+  // Soil goes from light to dark in broad patches, with a little difference from one lump to the next.
+  earth(row, c, i) {
+    const [mid, dark, light] = this.tones[SOIL_ON];
+    const patch = clods(row / 9 + 400, c / 9) / clods.most;
+    const k = Math.min(1, patch * 1.5) + (speck(row * 2 + i, c) - 0.5) * 0.5;
+    return this.shade.copy(mid).lerp(k > 0.4 ? dark : light, Math.min(1, Math.abs(k - 0.4) * 1.3));
+  }
+
   draw(b) {
     const old = this.blocks.get(b);
     for (const m of old || []) { this.group.remove(m); m.geometry.dispose(); }
     this.blocks.delete(b);
     const { samples, paint, bumps } = this.course;
-    const sheets = { ice: { pos: [], colour: [] }, snow: { pos: [], colour: [] } };
+    const sheets = [SNOW_ON, ICE_ON, SOIL_ON].map(() => ({ pos: [], colour: [] }));
     const n = PAINT.cols;
     for (let row = b * BLOCK * 2; row < (b + 1) * BLOCK * 2; row++) {
       const s = samples[row >> 1], t = samples[(row + 1) >> 1];
@@ -274,48 +312,70 @@ export class PaintMesh {
       const ma = paint.get(s.piece), mb = paint.get(t.piece);
       const from = Math.max(0, ((row >> 1) - 1) * SNOW.cols);
       const hilly = !!bumps && bumps.subarray(from, ((row >> 1) + 3) * SNOW.cols).some((h) => h > 0);
-      if (!ma && !mb && !hilly) continue;
+      if (!ma && !mb && !hilly && !s.soil && !t.soil) continue;
+      const next = samples[(row >> 1) + 1];
+      if (s.soil && !ma && !hilly && row % 2 === 0 && next?.run === s.run && next.soil && !paint.has(next.piece)) {
+        this.plain(row >> 1, s, sheets[SOIL_ON]);
+        row++;
+        continue;
+      }
       const lim = s.w / 2 - (s.ice ? 0.02 : s.wall ? 0.7 : 0.55);
-      const icy = (o, mask, r, c) => o.ice !== (mask?.[(o.m * 2 + (r & 1)) * n + c] === 1);
+      const on = (o, mask, r, c) => groundIn(groundOf(o), mask?.[(o.m * 2 + (r & 1)) * n + c]);
       // Middles of the cells across this row, with the outer ones stretched to the edge.
       const cells = [];
-      for (let c = 0; c < n; c++) { const x = (c + 0.5) * PAINT.cell - 10; if (Math.abs(x) < lim) cells.push([x, icy(s, ma, row, c), icy(t, mb, row + 1, c)]); }
+      for (let c = 0; c < n; c++) { const x = (c + 0.5) * PAINT.cell - 10; if (Math.abs(x) < lim) cells.push([x, on(s, ma, row, c), on(t, mb, row + 1, c)]); }
       if (!cells.length) continue;
       cells.unshift([-lim, cells[0][1], cells[0][2]]);
       cells.push([lim, cells.at(-1)[1], cells.at(-1)[2]]);
-      const at = (r, x) => onSnow(this.course, (r + 0.5) / 2 + (r > row ? 0.02 : 0), x, 0.014 + hill(r, x)); // overlapping, so no seams show
       const hill = (r, x) => (hilly ? this.course.bumpAt((r + 0.5) / 2, x).h : 0);
+      const at = (r, x, more = 0) => onSnow(this.course, (r + 0.5) / 2 + (r > row ? 0.02 : 0), x, 0.014 + hill(r, x) + more); // overlapping, so no seams show
+      // The same for soil, with its clods, and the corners pushed about so that it does not look tiled.
+      const dirt = (r, k) => {
+        const [x] = cells[k];
+        if (k === 0 || k === last) return at(r, x);
+        const s0 = (r + 0.5) / 2;
+        const v = at(r, x, clods(s0, x));
+        return v.addScaledVector(s.r, (speck(r, k) - 0.5) * 0.34).addScaledVector(s.t, (speck(k, r + 0.5) - 0.5) * 0.34);
+      };
+      const last = cells.length - 1;
       const up = cells.map(([x]) => hill(row, x) + hill(row + 1, x) > 0);
-      for (const ice of [true, false]) {
-        const same = ice ? s.ice && t.ice : !s.ice && !t.ice; // the run already looks like that
-        if (same && !hilly) continue;
-        const { pos, colour } = sheets[ice ? 'ice' : 'snow'];
-        const tone = (ice ? this.iceTone : this.snowTone)[Math.floor((row >> 1) / (ice ? 5 : 8)) % 2 ^ (ice ? 1 : 0)];
-        const fan = (p) => {
-          for (let i = 1; i < p.length - 1; i++) for (const v of [p[0], p[i], p[i + 1]]) { pos.push(v.x, v.y, v.z); colour.push(tone.r, tone.g, tone.b); }
+      sheets.forEach(({ pos, colour }, ground) => {
+        const same = groundOf(s) === ground && groundOf(t) === ground; // the run already looks like that
+        const rough = ground === SOIL_ON; // but does not have the clods
+        if (same && !hilly && !rough) return;
+        if (!cells.some((k) => k[1] === ground || k[2] === ground)) return;
+        const tones = this.tones[ground];
+        const fan = (p, tone, c) => {
+          for (let i = 1; i < p.length - 1; i++) {
+            const k = rough ? this.earth(row, c, i) : tone;
+            for (const v of [p[0], p[i], p[i + 1]]) { pos.push(v.x, v.y, v.z); colour.push(k.r, k.g, k.b); }
+          }
         };
-        for (let c = 0; c < cells.length - 1; c++) {
-          const on = (k) => cells[k][1] === ice && cells[k][2] === ice && !up[k];
-          if (same && !up[c] && !up[c + 1]) continue;
-          if (on(c) && on(c + 1)) { // a whole stretch at once
+        const band = tones[Math.floor((row >> 1) / (ground === ICE_ON ? 5 : 8)) % 2];
+        const clear = (k) => cells[k][1] === ground && cells[k][2] === ground && !up[k];
+        for (let c = 0; c < last; c++) {
+          if (same && !rough && !up[c] && !up[c + 1]) continue;
+          if (!rough && clear(c) && clear(c + 1)) { // a whole stretch at once
             let e = c + 1;
-            while (e + 1 < cells.length && on(e + 1)) e++;
-            fan([at(row, cells[c][0]), at(row, cells[e][0]), at(row + 1, cells[e][0]), at(row + 1, cells[c][0])]);
+            while (e < last && clear(e + 1)) e++;
+            fan([at(row, cells[c][0]), at(row, cells[e][0]), at(row + 1, cells[e][0]), at(row + 1, cells[c][0])], band);
             c = e - 1;
             continue;
           }
           // Corners in or out: the edge runs through the middles of the sides between them.
-          const q = [[row, c, 1], [row, c + 1, 1], [row + 1, c + 1, 2], [row + 1, c, 2]].map(([r, k, j]) => ({ v: at(r, cells[k][0]), in: cells[k][j] === ice }));
+          const q = [[row, c, 1], [row, c + 1, 1], [row + 1, c + 1, 2], [row + 1, c, 2]].map(([r, k, j]) => ({ r, k, in: cells[k][j] === ground }));
           if (!q.some((o) => o.in)) continue;
           const p = [];
           q.forEach((o, i) => {
             const next = q[(i + 1) % 4];
-            if (o.in) p.push(o.v);
-            if (o.in !== next.in) p.push(o.v.clone().lerp(next.v, 0.5));
+            const x = cells[o.k][0];
+            if (o.in) p.push(rough ? dirt(o.r, o.k) : at(o.r, x));
+            if (o.in !== next.in) p.push(at(o.r, x).lerp(at(next.r, cells[next.k][0]), 0.5));
           });
-          fan(p);
+          if (rough && (row + c) % 2) p.push(p.shift()); // cut the other way every other time
+          fan(p, band, c);
         }
-      }
+      });
     }
     const made = [];
     for (const kind in sheets) {
@@ -348,7 +408,7 @@ export function pieceHighlight(course, piece) {
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  return new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xffb800, transparent: true, opacity: 0.55, side: T.DoubleSide, depthWrite: false }));
+  return new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xffb800, transparent: true, opacity: 0.55, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }));
 }
 
 // A ring on the snow around a picked cone, rock or ramp.
@@ -385,7 +445,7 @@ export function pathMarks(course, o) {
   return g;
 }
 
-// Shows how much the ice brush will cover.
+// Shows how much a brush will cover.
 export function brushRing(radius, { right, n, t, p }) { return ring(1 + 0.12 / radius, radius, radius, 0, right, n, t, p); }
 
 function ring(outer, x, z, turn, right, n, t, p) {

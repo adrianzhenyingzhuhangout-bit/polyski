@@ -167,6 +167,28 @@ test('painted ice is only where it was painted, and survives a share code', () =
   for (const bad of [[1], [-1, 5], [0.5, 2], ['a', 2], [3, 0], [0, 1e9], [NaN, 1], 'x']) assert.ok(!cleanTrack({ pieces: [{ type: 'straight', paint: bad }] }).pieces[0].paint);
 });
 
+test('snow, ice and soil can each be painted on the others', () => {
+  const mask = new Uint8Array(PAINT.cols * PAINT.rows);
+  for (let row = 20; row < 40; row++) { mask.fill(1, row * PAINT.cols + 20, row * PAINT.cols + 24); mask.fill(2, row * PAINT.cols + 24, row * PAINT.cols + 28); }
+  const load = { paint: packPaint(mask), paint2: packPaint(mask, 2) };
+  assert.deepEqual(unpackPaint(load.paint, load.paint2), mask);
+  const track = cleanTrack({ name: 'All', pieces: [{}, { ice: true }, { soil: true }].map((o) => ({ ...makePiece('straight', o), ...load })), start: { paint2: load.paint2 } });
+  assert.deepEqual({ ...decodeTrack(encodeTrack(track)), id: track.id }, track);
+  assert.notEqual(trackKey(track), trackKey({ ...track, pieces: track.pieces.map(({ paint2, ...p }) => p) }));
+  const course = buildCourse(track);
+  const under = (piece, x) => {
+    const s = course.samples.find((a) => a.piece === piece && a.m === 15);
+    const out = course.constructor.hit();
+    assert.ok(course.query(s.p.clone().addScaledVector(s.r, x).addScaledVector(s.t, 0.3), out));
+    return out.ice ? 'ice' : out.soil ? 'soil' : 'snow';
+  };
+  assert.deepEqual([-1, 1, 3].map((x) => under(0, x)), ['snow', 'ice', 'soil']);
+  assert.deepEqual([-1, 1, 3].map((x) => under(1, x)), ['ice', 'snow', 'soil']);
+  assert.deepEqual([-1, 1, 3].map((x) => under(2, x)), ['soil', 'snow', 'ice']);
+  assert.ok(!('soil' in makePiece('straight')), 'so that times on older levels stay');
+  assert.ok(!cleanTrack({ pieces: [{ type: 'turn', ice: true, soil: true }] }).pieces[0].soil, 'never both');
+});
+
 test('moguls survive a share code, and keep off edges, gaps, the finish and the start', () => {
   const all = 'z'.repeat(21 * 60);
   const track = cleanTrack({ name: 'Bumpy', start: { moguls: all }, pieces: [{ ...makePiece('straight', { len: 60, width: 14 }), moguls: all }, { ...makePiece('jump'), moguls: all }], finish: { moguls: all } });
