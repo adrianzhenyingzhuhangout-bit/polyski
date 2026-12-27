@@ -82,6 +82,7 @@ h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 /* Racing */
 #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; }
 #hud button { pointer-events: auto; }
+#hud-hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(farthest-corner, rgb(214 18 18 / .45), rgb(160 0 0 / .95)); }
 #hud-gates, #hud-time, #hud-speed { background: rgb(18 38 61 / .84); }
 #hud-gates { padding: 2px 14px; } #hud-gates:empty { display: none; }
 #hud-top { position: absolute; left: 20px; top: 16px; display: flex; gap: 14px; align-items: baseline; font-size: 20px; font-weight: 700; }

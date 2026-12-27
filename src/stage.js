@@ -16,6 +16,7 @@ export class Stage {
     this.high = true;
     this.blur = new SpeedBlur();
     this.snowfall = new Snowfall();
+    this.clock = 0; // seconds of snowfall
     this.scene.add(this.snowfall.mesh);
     this.focus = new T.Vector3();
     this.resize();
@@ -85,7 +86,7 @@ export class Stage {
   // Give a velocity to draw with speed blur.
   render(velocity = null) {
     this.backdrop.follow(this.camera, this.focus);
-    this.snowfall.draw(this.camera, performance.now() / 1000, this.renderer.domElement.height);
+    this.snowfall.draw(this.camera, this.clock, this.renderer.domElement.height);
     if (velocity) this.blur.render(this.renderer, this.scene, this.camera, velocity, this.high ? 4 : 0);
     else this.renderer.render(this.scene, this.camera);
   }

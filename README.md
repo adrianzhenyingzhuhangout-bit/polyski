@@ -21,7 +21,7 @@ Then go to http://localhost:8080.
 | Down | Lean back and dig both poles into the snow ahead, which slows you to a stop. Weaker on ice | Tip back |
 | R | Back to the last checkpoint at a standstill, clock still running. You wait there until you press an arrow. Press R again before moving to start over | |
 | T | Restart | |
-| C | First or third person. In first person the view leans, rolls and falls with the skier | |
+| C | First or third person, also while paused. In first person the view leans, rolls and falls with the skier | |
 | Esc | Pause | |
 
 Every arrow leans the skier, on the snow and off it.

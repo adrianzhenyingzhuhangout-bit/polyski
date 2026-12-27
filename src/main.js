@@ -633,7 +633,8 @@ for (const b of $('touch').children) {
 }
 
 function changeView() {
-  settings.first = race.first = !race.first;
+  settings.first = !race.first;
+  if (paused) { race.view(settings.first); hurt(); } else race.first = settings.first;
   saveSettings();
 }
 $('hud-view').onclick = (e) => { e.currentTarget.blur(); changeView(); };
@@ -732,8 +733,12 @@ for (const [id, key] of [['set-sound', 'sound'], ['set-ghost', 'ghost'], ['set-h
 
 // ---- Frame loop ----
 
+// Red all over when a bear hits you, seen through your own eyes.
+function hurt() { $('hud-hurt').style.opacity = race.first ? race.hurt : 0; }
+
 function hud() {
   const { sim } = race;
+  hurt();
   $('hud-time').textContent = clock(sim.time);
   $('hud-speed').firstElementChild.textContent = Math.round(sim.speed * 3.6);
   const active = sim.grounded && sim.mode === 'ski' && !sim.finished;
@@ -769,6 +774,7 @@ function frame(now) {
     }
     sound.update(screen === 'race' && !paused ? race.sim : null);
   }
+  if (!paused) stage.clock += dt;
   // Levels get timed while there is time to spare. The skier on the menu comes first, and its plan will do.
   if (screen === 'menu' && race?.isBot && !race.pilot.timed) {
     if (race.pilot.done) { race.pilot.timed = true; timer.note(stage.track, race.pilot); }

@@ -105,6 +105,7 @@ export class Race {
     this.trails.clear();
     this.prevQ.copy(sim.q);
     this.righting = 0;
+    this.hurt = 0; // from 1 down to 0 after every blow from a bear
     this.snapCamera();
   }
 
@@ -125,6 +126,7 @@ export class Race {
     this.trails.lift();
     this.prevQ.copy(sim.q);
     this.righting = 0;
+    this.hurt = 0; // from 1 down to 0 after every blow from a bear
     this.snapCamera();
     return true;
   }
@@ -158,6 +160,18 @@ export class Race {
 
     this.skier.animate(sim, dt);
     if (this.skier.stepped && !this.waiting) this.onEvent({ type: 'step', ice: sim.hit.ice });
+    this.drawSkier();
+    this.hurt = Math.max(0, this.hurt - dt * 1.8);
+    this.bears.draw(sim.time + this.extra, dt);
+    this.marks(dt);
+    this.spray.update(dt);
+    this.powder.update(dt);
+    this.playGhost();
+    this.moveCamera(dt);
+  }
+
+  drawSkier() {
+    const { sim } = this;
     if (sim.mode === 'wiped' || sim.mode === 'tumble') {
       this.ragdoll?.copyTo(this.skier.joints);
       this.skier.draw(true);
@@ -170,12 +184,15 @@ export class Race {
         this.skier.draw(t < 0.5);
       }
     }
-    this.bears.draw(sim.time + this.extra, dt);
-    this.marks(dt);
-    this.spray.update(dt);
-    this.powder.update(dt);
-    this.playGhost();
-    this.moveCamera(dt);
+  }
+
+  // Changes over to the first or third person at once, for when nothing else moves.
+  view(first) {
+    this.first = first;
+    this.skier.setFirst(first && !this.isBot);
+    this.drawSkier();
+    this.fov = null;
+    this.moveCamera(0);
   }
 
   // One step of the plan. If a better one has turned up, changes over to it unless it is too late for that.
@@ -250,6 +267,7 @@ export class Race {
     const did = this.bears.tick();
     if (!did) return;
     const at = this.ragdoll.centre;
+    this.hurt = 0.85;
     this.onEvent({ type: 'maul', what: did });
     if (did === 'throw') return;
     this.debris(at, ZERO, 60, 7, 26, 4, this.stuff('ground'));
@@ -270,6 +288,7 @@ export class Race {
       this.debris(sim.p, v.multiplyScalar(0.35), e.type === 'wipe' ? 130 : 70, 5 + speed * 0.12, 36, 4 + speed * 0.08, this.stuff(e.cause === 'off' ? 'mountain' : e.cause));
       this.over = 0;
     } else if (e.type === 'bear') {
+      this.hurt = 1;
       if (this.ragdoll) this.bears.attack(e.index, this.ragdoll);
     } else if (e.type === 'cone') {
       this.cones.knock(e.index, e.v, e.away);
@@ -447,7 +466,7 @@ export class Race {
 
   lens(fov, k) {
     const { camera } = this.stage;
-    this.fov += (fov - this.fov) * k(4);
+    this.fov = this.fov === null ? fov : this.fov + (fov - this.fov) * k(4);
     camera.fov = this.fov;
     // Narrow windows still need to see the sides of the run.
     if (camera.aspect < 1) camera.fov = Math.min(95, this.fov * (1 + (1 - camera.aspect) * 0.35));
