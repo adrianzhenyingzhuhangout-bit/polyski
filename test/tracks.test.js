@@ -21,7 +21,7 @@ for (const track of TRACKS) {
     assert.equal(course.overlaps().size, 0, 'pieces overlap');
     const sim = new SkierSim(course, new Mountain(course).height);
     sim.startRun();
-    const pilot = new Pilot(sim);
+    const pilot = new Pilot(sim, { known: track.run });
     while (!pilot.done) pilot.work(50);
     const falls = [];
     for (const code of pilot.codes) {

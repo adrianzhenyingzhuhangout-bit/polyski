@@ -26,7 +26,7 @@ function plan(track, options) {
   const course = buildCourse(track);
   const sim = new SkierSim(course, new Mountain(course).height);
   sim.startRun();
-  const pilot = new Pilot(sim, options);
+  const pilot = new Pilot(sim, { known: track.run, ...options });
   while (!pilot.done) pilot.work(50);
   return { pilot, sim };
 }
@@ -47,7 +47,7 @@ test('a plan gets down runs the plain bot falls on, and playing its keys gives t
 });
 
 test('the planned run holds back only where it has to', () => {
-  for (const track of TRACKS) {
+  for (const track of TRACKS.filter((t) => !t.run)) {
     const { pilot, sim } = plan(track);
     let braking = 0;
     for (const code of pilot.codes) {
@@ -73,6 +73,19 @@ test('the planned run holds back only where it has to', () => {
   }
   assert.ok(first > bend - 110, `brakes ${bend - first} m ahead`);
   assert.ok(top.before > 28 && top.after > 24, JSON.stringify(top));
+});
+
+test('the hardest levels come with a finished run, and one that no longer works is planned again', () => {
+  const hard = TRACKS.filter((t) => t.run);
+  assert.ok(hard.some((t) => t.grade === 'single') && hard.some((t) => t.grade === 'double'));
+  for (const track of hard) {
+    assert.ok(Tape.valid(track.run), track.name);
+    const { pilot } = plan(track);
+    assert.ok(pilot.made && pilot.spent < 120 * 90, `${track.name} planned for ${pilot.spent} steps`);
+  }
+  const stale = plan({ ...TRACKS[0], run: [1, 200, 4, 300] }).pilot, fresh = plan(TRACKS[0]).pilot;
+  assert.ok(stale.made);
+  assert.equal(stale.time, fresh.time);
 });
 
 test('a copy of the simulation shares nothing with the original', () => {

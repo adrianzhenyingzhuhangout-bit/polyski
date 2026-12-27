@@ -86,7 +86,7 @@ export class Race {
     sim.startRun(course.gates.filter((g) => g.i < at).length);
     this.practice = at > 4;
     if (this.isBot) {
-      this.pilot ??= new Pilot(sim);
+      this.pilot ??= new Pilot(sim, { known: course.track.run });
       this.patience = 2.5; // seconds to stand there planning, at most
       this.plan = null;
     }

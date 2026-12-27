@@ -44,7 +44,7 @@ export class Timer {
       const course = buildCourse(copy);
       const sim = new SkierSim(course, new Mountain(course).height);
       sim.startRun();
-      this.now = { track: copy, key: trackKey(track), pilot: new Pilot(sim, this.options) };
+      this.now = { track: copy, key: trackKey(track), pilot: new Pilot(sim, { ...this.options, known: track.run }) };
       return; // that was enough for one frame
     }
     if (!this.now) return;

@@ -36,7 +36,8 @@ const DEEP = 30; // metres below the course is not coming back
 
 export class Pilot {
   // `sim` stands at the start of the run, with the clock started. It is copied, not moved.
-  constructor(sim, { tries = TRIES } = {}) {
+  // `known` is a run that got down before, as a tape: if it still does, that is the plan.
+  constructor(sim, { tries = TRIES, known = null } = {}) {
     this.codes = []; // the keys for every step of the best plan so far
     this.version = 0; // of those
     this.reach = -1;
@@ -45,7 +46,7 @@ export class Pilot {
     this.time = null; // how long that takes, in seconds
     this.spent = 0;
     this.stuck = []; // where each try ended
-    this.job = this.plan(sim.clone(), tries);
+    this.job = this.plan(sim.clone(), tries, known);
   }
 
   // Plans for a few milliseconds.
@@ -54,8 +55,10 @@ export class Pilot {
     while (!this.done && performance.now() < until) if (this.job.next().done) this.done = true;
   }
 
-  * plan(sim, tries) {
-    for (this.tried = 0; this.tried < tries.length && !this.made; this.tried++) {
+  * plan(sim, tries, known) {
+    this.tried = 0;
+    if (known && (yield* this.check(sim.clone(), new Tape(known)))) return;
+    for (; this.tried < tries.length && !this.made; this.tried++) {
       const { pace, slow = Infinity, back, steps } = tries[this.tried];
       Object.assign(this, { pace, slow, back, limit: this.spent + steps, seed: 1234567 + this.tried * 7919 });
       this.keys = []; // of this try
@@ -63,6 +66,21 @@ export class Pilot {
       yield* this.whole();
       this.stuck.push(this.marks.at(-1).at);
     }
+  }
+
+  // Whether a known run still gets to the finish without a fall.
+  * check(sim, tape) {
+    const codes = [];
+    while (!tape.done && !sim.finished) {
+      codes.push(tape.next());
+      sim.step(Tape.keys(codes.at(-1)));
+      if (this.fell(sim, 0)) return false;
+      if (++this.spent % 100 === 0) yield;
+    }
+    if (!sim.finished) return false;
+    Object.assign(this, { codes, reach: sim.course.samples.length - 1, version: 1 });
+    this.finish({ sim });
+    return true;
   }
 
   // How fast to go at a place, if nothing else is being tried there.
