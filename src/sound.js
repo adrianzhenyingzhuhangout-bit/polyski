@@ -1,9 +1,10 @@
 // All sound is made here from noise and simple tones, so there is nothing to download.
 const WIND = 0.4;
 const LEVEL = 26;
+const FULL = 0.55;
 
 export class Sound {
-  constructor() { this.on = true; this.ctx = null; }
+  constructor() { this.volume = 1; this.ctx = null; }
 
   // Browsers only allow audio after a click or key press.
   wake() {
@@ -13,7 +14,7 @@ export class Sound {
     try {
       const ctx = this.ctx = new AC();
       this.out = ctx.createGain();
-      this.out.gain.value = this.on ? 0.55 : 0;
+      this.out.gain.value = this.gain;
       this.out.connect(ctx.destination);
       const buf = this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -36,9 +37,13 @@ export class Sound {
     } catch { this.ctx = null; }
   }
 
-  toggle(on) {
-    this.on = on;
-    if (this.ctx) this.out.gain.setTargetAtTime(on ? 0.55 : 0, this.ctx.currentTime, 0.05);
+  // Ears hear steps in loudness more evenly when the numbers go up in a curve.
+  get gain() { return FULL * this.volume ** 1.7; }
+
+  // From 0, silent, to 1.
+  set(volume) {
+    this.volume = volume;
+    if (this.ctx) this.out.gain.setTargetAtTime(this.gain, this.ctx.currentTime, 0.02);
   }
 
   update(sim) {

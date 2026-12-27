@@ -10,6 +10,7 @@ import { Wardrobe } from './wardrobe.js';
 import { CHOICES, COLOURS, EXTRAS, cleanLook, randomLook } from './looks.js';
 import { Online } from './online.js';
 import { pinBoxes } from './admin.js';
+import { dirOf } from './keys.js';
 import { Confetti } from './confetti.js';
 import { remade, reveal } from './motion.js';
 import { Tape } from './replay.js';
@@ -22,7 +23,6 @@ const sound = new Sound();
 const wardrobe = new Wardrobe(stage);
 const confetti = new Confetti($('confetti'));
 const keys = { left: false, right: false, up: false, down: false };
-const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
 
 let screen = 'menu';
 let selected = TRACKS[0];
@@ -427,7 +427,7 @@ function leaveRace() {
 
 function resetHud() {
   $('hint').hidden = false;
-  $('hint').lastElementChild.textContent = 'Press any arrow to go';
+  $('hint').lastElementChild.textContent = 'Press an arrow or WASD to go';
   $('hint').querySelector('dl').hidden = hintDone;
   $('hint').querySelector('.keys').hidden = hintDone;
   $('hud-split').hidden = true;
@@ -456,7 +456,7 @@ function backToCheckpoint() {
   clearKeys();
   $('hint').hidden = false;
   $('hint').querySelector('dl').hidden = $('hint').querySelector('.keys').hidden = true;
-  $('hint').lastElementChild.textContent = 'Press any arrow to go, or R again to start over';
+  $('hint').lastElementChild.textContent = 'Press an arrow or WASD to go, R to start over';
   $('card').hidden = true;
   paused = false;
   setEnded(false);
@@ -560,6 +560,7 @@ function pause(on) {
   clearKeys();
   if (on) {
     card({ title: 'Paused', text: '', buttons: [['Resume', () => pause(false), true], ...(race.saved && !race.replay ? [['Last checkpoint', backToCheckpoint]] : []), [race.replay ? 'Watch from the start' : 'Restart', restart], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
+    $('card-sound').hidden = false;
   } else $('card').hidden = true;
 }
 
@@ -573,6 +574,7 @@ function card({ title, big = '', text = '', diff = [], buttons, low = false }) {
     if (main) b.className = 'main';
     return b;
   }));
+  $('card-sound').hidden = true;
   $('card').classList.toggle('low', low);
   $('card').hidden = false;
 }
@@ -584,7 +586,8 @@ addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
   const typing = e.target.matches?.('input:not([type=checkbox], [type=range]), textarea, select');
   if (!typing && boxKey(e)) return;
-  const k = KEYS[e.key] || KEYS[e.key.toLowerCase()];
+  const k = dirOf(e);
+  if (k && e.target.matches?.('input[type=range]')) return; // moves the slider
   if (screen === 'race') {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k) { if (!paused && !e.repeat) keys[k] = true; e.preventDefault(); return; }
@@ -604,22 +607,22 @@ addEventListener('keydown', (e) => {
     if (editor.key(e)) e.preventDefault();
   } else if (screen === 'menu' && $('menu').dataset.view === 'skier') {
     if (e.key === 'Escape') goHome();
-  } else if (screen === 'menu' && !typing) {
+  } else if (screen === 'menu' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const levels = $('menu').dataset.view === 'levels';
-    if (levels && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    if (levels && (k === 'down' || k === 'up')) {
       const all = levelsIn(tab);
-      const to = all[all.findIndex((t) => t.id === selected.id) + (e.key === 'ArrowDown' ? 1 : -1)];
+      const to = all[all.findIndex((t) => t.id === selected.id) + (k === 'down' ? 1 : -1)];
       if (to) pick(to);
       e.preventDefault();
-    } else if (levels && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-      pickTab(TABS[TABS.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : -1)] || tab);
+    } else if (levels && (k === 'left' || k === 'right')) {
+      pickTab(TABS[TABS.indexOf(tab) + (k === 'right' ? 1 : -1)] || tab);
       e.preventDefault();
     } else if (levels && e.key === 'Escape') goHome();
     else if (e.key === 'Enter' && !e.target.closest?.('button, input') && !$('menu').classList.contains('none')) play();
   }
 });
 addEventListener('keyup', (e) => {
-  const k = KEYS[e.key] || KEYS[e.key.toLowerCase()];
+  const k = dirOf(e);
   if (k) keys[k] = false;
 });
 addEventListener('blur', clearKeys);
@@ -725,10 +728,27 @@ for (const [id, key] of [['set-sound', 'sound'], ['set-ghost', 'ghost'], ['set-h
   $(id).checked = settings[key];
   $(id).onchange = () => {
     settings[key] = $(id).checked;
+    if (key === 'sound') loud(settings.sound ? settings.volume || 1 : settings.volume, settings.sound);
     saveSettings();
-    if (key === 'sound') sound.toggle(settings.sound);
     if (key === 'high') { stage.setQuality(settings.high); preview(); }
   };
+}
+
+// How loud everything is, from 0 to 1. There is a slider on the menu and one on the pause card.
+const VOLUMES = [$('set-volume'), $('card-volume')];
+function loud(volume, on = volume > 0) {
+  Object.assign(settings, { volume, sound: on });
+  sound.set(on ? volume : 0);
+  $('set-sound').checked = on;
+  for (const el of VOLUMES) {
+    el.value = on ? Math.round(volume * 100) : 0;
+    el.setAttribute('aria-valuetext', `${el.value}%`);
+    el.nextElementSibling.textContent = `${el.value}%`;
+  }
+}
+for (const el of VOLUMES) {
+  el.oninput = () => loud(el.value / 100);
+  el.onchange = () => { saveSettings(); sound.wake(); sound.tone(660); }; // to hear how loud that is
 }
 
 // ---- Frame loop ----
@@ -782,7 +802,7 @@ function frame(now) {
   stage.render(settings.blur && race && screen !== 'editor' ? race.motion : null);
 }
 
-sound.on = settings.sound;
+loud(settings.volume, settings.sound);
 stage.setQuality(settings.high);
 showMenu();
 $('loading').remove();

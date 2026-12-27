@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PolySki</title>
-<meta name="claude:search" content="PolySki is a low poly 3D downhill skiing time trial game with a track editor, similar in style to PolyTrack. Ski official and community levels with the arrow keys, carving, sliding, jumping, dodging rocks and knocking over cones against the clock and your own ghost. Build your own levels from snap-together pieces, share them as codes, or submit them to the community tab.">
+<meta name="claude:search" content="PolySki is a low poly 3D downhill skiing time trial game with a track editor, similar in style to PolyTrack. Ski official and community levels with the arrow keys or WASD, carving, sliding, jumping, dodging rocks and knocking over cones against the clock and your own ghost. Build your own levels from snap-together pieces, share them as codes, or submit them to the community tab.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@500;700;800&display=swap">
@@ -45,6 +45,7 @@
   </div>
   <div class="row toggles home">
     <label class="check"><input type="checkbox" id="set-sound"> Sound</label>
+    <label class="volume">Volume <input type="range" id="set-volume" min="0" max="100" step="5"><output></output></label>
     <label class="check"><input type="checkbox" id="set-ghost"> Ghost</label>
     <label class="check"><input type="checkbox" id="set-high"> High detail</label>
     <label class="check"><input type="checkbox" id="set-blur"> Speed blur</label>
@@ -62,7 +63,7 @@
     <div id="slide" role="img" aria-label="How hard you are sliding"><i id="slide-l"></i><i id="slide-r"></i></div>
   </div>
   <div id="hint">
-    <div class="keys" aria-hidden="true"><kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd></div>
+    <div class="keys" aria-hidden="true"><kbd>&uarr;<i>W</i></kbd><kbd>&larr;<i>A</i></kbd><kbd>&darr;<i>S</i></kbd><kbd>&rarr;<i>D</i></kbd></div>
     <dl>
       <dt>Left, right</dt><dd>Tap to carve. Hold to slide and brake. In the air, roll.</dd>
       <dt>Up</dt><dd>Walk and push off, then tuck for speed. In the air, tip forward to match the landing.</dd>
@@ -70,7 +71,7 @@
       <dt>R, T</dt><dd>R goes back to the last checkpoint, at a standstill. T starts over.</dd>
       <dt>C</dt><dd>First person, or back again.</dd>
     </dl>
-    <p>Press any arrow to go</p>
+    <p>Press an arrow or WASD to go</p>
   </div>
   <div id="touch" aria-hidden="true">
     <button data-key="left" type="button" tabindex="-1">&larr;</button><button data-key="right" type="button" tabindex="-1">&rarr;</button>
@@ -86,6 +87,7 @@
   <div id="card-diff" class="diff"></div>
   <p id="card-text"></p>
   <div class="row" id="card-actions"></div>
+  <label id="card-sound" class="volume" hidden>Volume <input type="range" id="card-volume" min="0" max="100" step="5"><output></output></label>
 </section>
 
 <div id="editor">

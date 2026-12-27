@@ -26,6 +26,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px solid var(--line); background: #fff; font-size: 16px; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.volume { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; } .volume[hidden] { display: none; }
+.volume input { flex: 1; width: 110px; min-width: 0; height: 24px; margin: 0; accent-color: var(--red); cursor: pointer; }
+.volume output { width: 2.8em; text-align: right; font-variant-numeric: tabular-nums; }
 .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--red); }
 
 /* Menu */
@@ -111,7 +114,8 @@ h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 #hint dt { font-weight: 700; }
 #hint p { grid-column: 1 / -1; text-align: center; font-size: 22px; font-weight: 800; color: var(--red); }
 .keys { display: grid; grid-template-columns: repeat(3, 40px); gap: 4px; }
-.keys kbd { height: 40px; display: grid; place-items: center; background: var(--ink); color: #fff; font: 700 20px Arial, sans-serif; }
+.keys kbd { position: relative; height: 40px; display: grid; place-items: center; background: var(--ink); color: #fff; font: 700 20px Arial, sans-serif; }
+.keys i { position: absolute; right: 4px; bottom: 2px; font: 700 11px Arial, sans-serif; opacity: .75; }
 .keys kbd:first-child { grid-column: 2; } .keys kbd:nth-child(2) { grid-column: 1; }
 #touch { display: none; }
 #touch button { width: 74px; height: 74px; padding: 0; font-size: 30px; clip-path: none; background: rgb(255 255 255 / .72); color: var(--ink); touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -131,6 +135,7 @@ body.ended #hud-buttons, body.ended #touch { display: none; }
 #card-big:empty, #card-text:empty { display: none; }
 #card-text { margin: 4px 0 14px; color: var(--soft); white-space: pre-line; }
 #card .row { justify-content: center; margin-top: 12px; }
+#card-sound { justify-content: center; margin-top: 10px; } #card-sound input { flex: 0 1 180px; }
 
 /* Editor */
 #editor header { position: fixed; inset: 0 0 auto; display: flex; gap: 6px; padding: 8px 12px; background: rgb(255 255 255 / .97); overflow-x: auto; }

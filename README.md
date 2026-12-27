@@ -24,6 +24,8 @@ Then go to http://localhost:8080.
 | C | First or third person, also while paused. In first person the view leans, rolls and falls with the skier | |
 | Esc | Pause | |
 
+WASD does the same as the arrows everywhere, by where the keys are on the keyboard. The volume can be set on the menu and on the pause card.
+
 Every arrow leans the skier, on the snow and off it.
 
 In the air the arrows are for lining up the landing: holding one for a second turns you about 60 degrees. Let go and the spin dies down. A full flip takes a very long fall.
@@ -90,6 +92,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/confetti.js` | Confetti for a new personal best |
 | `src/replay.js` | Records the keys held on each step, to play a best run back exactly |
 | `src/editor.js` | Track editor |
+| `src/keys.js` | Arrows and WASD |
 | `src/bot.js` | Skis runs with the same four keys. Used on the menu and by the tests |
 | `src/pilot.js` | Plans the menu skier's run ahead of time, trying other ways past every fall |
 

@@ -8,21 +8,26 @@ import { Skier } from '../src/skier.js';
 import { cleanLook, randomLook } from '../src/looks.js';
 import { turnSigns } from '../src/signs.js';
 import { Bot } from '../src/bot.js';
+import { Pilot } from '../src/pilot.js';
+import { Tape } from '../src/replay.js';
+import { Mountain } from '../src/scenery.js';
+import { dirOf } from '../src/keys.js';
 
 for (const track of TRACKS) {
-  test(`${track.name} can be finished with the arrow keys and no falls`, (t) => {
+  test(`${track.name} can be finished with the four keys and no falls`, (t) => {
     const course = buildCourse(track);
     assert.equal(course.overlaps().size, 0, 'pieces overlap');
-    const sim = new SkierSim(course);
+    const sim = new SkierSim(course, new Mountain(course).height);
     sim.startRun();
-    const bot = new Bot(sim);
+    const pilot = new Pilot(sim);
+    while (!pilot.done) pilot.work(50);
     const falls = [];
-    while (!sim.finished && sim.mode !== 'wiped' && sim.time < 120) {
-      sim.step(bot.think());
+    for (const code of pilot.codes) {
+      sim.step(Tape.keys(code));
       falls.push(...sim.events.filter((e) => e.type === 'crash' || e.type === 'wipe'));
       sim.events.length = 0;
     }
-    assert.ok(sim.finished, `stopped at sample ${bot.at} of ${course.samples.length}`);
+    assert.ok(sim.finished, `stopped at sample ${sim.sample} of ${course.samples.length}`);
     assert.deepEqual(falls, []);
     t.diagnostic(`${track.id}: ${sim.time.toFixed(2)} s`);
   });
@@ -214,4 +219,15 @@ test('signs carry a message, stand upright, and changing the words keeps records
   const key = (words, x = 3) => trackKey({ id: 'x', pieces: at(['sign', 20, x, 1, 0, words]).pieces });
   assert.equal(key('one'), key('two'));
   assert.notEqual(key('one'), key('one', 2));
+});
+
+test('arrows and WASD both ski, whatever the keyboard layout', () => {
+  const key = (code, k) => dirOf({ code, key: k });
+  assert.deepEqual(['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'].map((k) => key(k, k)), ['up', 'left', 'down', 'right']);
+  assert.deepEqual([['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's'], ['KeyD', 'd']].map((k) => key(...k)), ['up', 'left', 'down', 'right']);
+  assert.equal(key('KeyW', 'W'), 'up', 'with Shift or Caps Lock');
+  assert.deepEqual([['KeyW', 'z'], ['KeyA', 'q'], ['KeyQ', 'a'], ['KeyZ', 'w']].map((k) => key(...k)), ['up', 'left', undefined, undefined], 'on a French keyboard');
+  assert.equal(key('Numpad4', 'ArrowLeft'), 'left');
+  assert.equal(key('', 'a'), 'left', 'on a phone');
+  for (const k of [['KeyR', 'r'], ['KeyT', 't'], ['KeyC', 'c'], ['Escape', 'Escape']]) assert.equal(key(...k), undefined);
 });

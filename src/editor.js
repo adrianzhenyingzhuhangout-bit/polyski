@@ -3,6 +3,7 @@
 import * as T from '../vendor/three.module.min.js';
 import { PIECES, THEMES, MAX_PIECES, MAX_ITEMS, MAX_PAINT, MAX_SNOW, MAX_SIGNS, MAX_BEARS, MAX_STOPS, MAX_TEXT, ROCK, TREE, SIGN, BEAR, RAMP, PAINT, SNOW, CLEAR, cleanItem, makePiece, encodeTrack, packMoguls, packPaint, partOf } from './pieces.js';
 import { Course } from './course.js';
+import { dirOf } from './keys.js';
 import { Bears } from './bears.js';
 import { Cones } from './cones.js';
 import { pieceHighlight, itemRing, brushRing, pathMarks, dispose } from './course-mesh.js';
@@ -1020,7 +1021,8 @@ export class Editor {
     if (e.key === 'Delete' || e.key === 'Backspace') { if (!this.brush) this.remove(); return true; }
     if (e.key === 'Escape' && this.laying) { this.laying = false; this.panel(); return true; }
     if (e.key === 'Escape') { if (this.item) this.select(this.sel, false); else this.setTool(null); return true; }
-    const nudge = this.item && { ArrowLeft: [0, -0.25], ArrowRight: [0, 0.25], ArrowUp: [0.5, 0], ArrowDown: [-0.5, 0] }[e.key];
+    const dir = e.altKey ? null : dirOf(e);
+    const nudge = this.item && { left: [0, -0.25], right: [0, 0.25], up: [0.5, 0], down: [-0.5, 0] }[dir];
     if (nudge) {
       const o = this.found();
       const end = this.stage.course.samples.findLast((s) => s.piece === o.piece);
@@ -1030,8 +1032,8 @@ export class Editor {
       this.moveItem({ piece: o.piece, m: Math.min(end.m, Math.max(low, o.m + nudge[0])), x: Math.min(half, Math.max(-half, o.x + nudge[1])) });
       return true;
     }
-    if (e.key === 'ArrowLeft' && this.sel > 0) { this.select(this.sel - 1); return true; }
-    if (e.key === 'ArrowRight' && this.sel < this.track.pieces.length - 1) { this.select(this.sel + 1); return true; }
+    if (dir === 'left' && this.sel > 0) { this.select(this.sel - 1); return true; }
+    if (dir === 'right' && this.sel < this.track.pieces.length - 1) { this.select(this.sel + 1); return true; }
     if (e.key === 't' || e.key === 'T') { this.onTest(null); return true; }
     return false;
   }

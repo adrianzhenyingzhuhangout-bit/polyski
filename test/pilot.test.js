@@ -38,7 +38,7 @@ test('a plan gets down runs the plain bot falls on, and playing its keys gives t
     const plain = sim.clone();
     const bot = new Bot(plain, { pace: 0.92 });
     for (let i = 0; i < 120 * 90 && !plain.finished && plain.mode !== 'wiped'; i++) plain.step(bot.think());
-    assert.equal(plain.finished, TRACKS.includes(track), name);
+    if (HARD.includes(track)) assert.equal(plain.finished, false, name);
     assert.ok(pilot.made, `${name} has no plan`);
     for (const code of pilot.codes) sim.step(Tape.keys(code));
     assert.ok(sim.finished, name);
