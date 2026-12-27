@@ -39,7 +39,12 @@ export const TUNE = {
   softCost: 0.05, // and in a clean but heavy one, sinking into the snow
   cling: 14, // m/s^2: soft snow holds the skis down over small crests
   friction: 0.28,
-  soilFriction: 3.2, // bare ground drags at the skis: on less than about 9 degrees you come to a stop
+  // Bare ground drags at the skis, and more and more the longer they are in it, until they are stuck
+  soilFriction: 6, // m/s^2 to begin with
+  mireFriction: 30, // and when stuck, which no slope can beat
+  mireTime: 2.5, // seconds on soil until then
+  mireFree: 0.8, // and off it again to shake that off
+  wade: 2.8, // m/s, 10 km/h: as fast as anyone gets out of there on foot
   climb: 1.3, // extra speed lost going uphill, as a share of gravity
   coneCost: 0.1, // share of speed lost for each cone knocked over
   // Air: enough to line up a landing, and to flip only on the biggest jumps
@@ -129,6 +134,7 @@ export class SkierSim {
     this.wobble = 0;
     this.pushing = 0;
     this.poling = 0; // how hard the poles are dug in, 0 to 1
+    this.mire = 0; // how stuck in soil, 0 to 1
     this.walking = false;
     this.sample = 0;
     this.scrape = 0;
@@ -174,6 +180,8 @@ export class SkierSim {
     this.walking = false;
     this.poling = 0;
     this.readInput(active ? input : NONE, dt);
+    const muddy = this.grounded && this.hit.soil;
+    this.mire = clamp(this.mire + (muddy ? dt / TUNE.mireTime : -dt / TUNE.mireFree), 0, 1);
 
     // Slightly lighter inside loops, so an honest run-up is enough to get round.
     this.v.y -= TUNE.gravity * (this.grounded && this.hit.guide ? 0.5 : 1) * dt;
@@ -272,7 +280,7 @@ export class SkierSim {
     // Leaning back digs both poles into the snow ahead.
     this.poling = !this.finished && speed > 0.4 ? Math.max(0, -this.leanF) : 0;
     if (this.poling) this.v.addScaledVector(vt, -Math.min(TUNE.poleBrake * this.poling * (this.hit.ice ? 0.4 : 1) * dt, speed) / speed);
-    const fr = Math.min((this.hit.soil ? TUNE.soilFriction : TUNE.friction * (this.hit.ice ? 0.15 : 1)) * dt, speed);
+    const fr = Math.min((this.hit.soil ? this.soilDrag(input, speed) : TUNE.friction * (this.hit.ice ? 0.15 : 1)) * dt, speed);
     if (speed > 0.01) this.v.addScaledVector(vt, -fr / speed);
 
     // Climbing costs more than gravity alone, so rises really bite. Ramps are for jumping, so not there.
@@ -286,6 +294,12 @@ export class SkierSim {
 
     skiQuat(f, n, Q);
     this.q.copy(Q);
+  }
+
+  // Feet can still be lifted out of soil that has hold of the skis.
+  soilDrag(input, speed) {
+    const onFoot = input.up ? 1 - smoothstep(TUNE.wade * 0.6, TUNE.wade, speed) : 0;
+    return lerp(TUNE.soilFriction, TUNE.mireFriction, this.mire) * (1 - 0.8 * onFoot);
   }
 
   // Past the line: ski straight, drift to the middle, and stop before the run-out ends.

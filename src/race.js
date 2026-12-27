@@ -161,7 +161,7 @@ export class Race {
 
     this.skier.animate(sim, dt);
     if (this.skier.stepped && !this.waiting) this.onEvent({ type: 'step', ice: sim.hit.ice, soil: sim.hit.soil });
-    this.jolt += ((this.onSoil ? this.clods() : 0) - this.jolt) * Math.min(1, 35 * dt);
+    this.jolt += ((this.onSoil ? this.clods() - this.sim.mire * 0.14 : 0) - this.jolt) * Math.min(1, 35 * dt);
     this.drawSkier();
     this.hurt = Math.max(0, this.hurt - dt * 1.8);
     this.bears.draw(sim.time + this.extra, dt);

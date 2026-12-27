@@ -559,9 +559,17 @@ test('soil holds less than snow and more than ice, and drags the most', () => {
   assert.ok(soil.v.x < snow.v.x * 0.8 && soil.v.x > ice.v.x * 2, `${snow.v.x} ${soil.v.x} ${ice.v.x}`);
   const coast = (on, steep) => run(skier(lane(on, steep), 15), 3, {}).speed;
   assert.ok(coast({ soil: true }) < coast({}) - 5);
-  assert.ok(coast({ soil: true }, 5) < 10 && coast({ soil: true }, 25) > 15, 'stops on a gentle slope, runs on a steep one');
+  for (const steep of [0, 20, 40]) assert.ok(run(skier(lane({ soil: true }, steep), 25), 5, {}).speed < 0.3, 'nobody slides on for long, whatever the slope');
+  // Stuck, whether the up arrow is held or not. All that is left is to walk out, uphill as well.
+  for (const steep of [-15, 0, 20, 40]) {
+    const off = run(skier(lane({ soil: true }, steep), 25), 6, { up: true });
+    assert.ok(off.walking && off.speed > 1 && off.speed < 15 / 3.6, `on foot at ${steep}: ${off.speed}`);
+  }
+  // A short stretch only costs some speed, and on snow it is all forgotten.
+  const patch = buildCourse({ pieces: [makePiece('straight', { len: 20, steep: 15 }), makePiece('straight', { len: 12, steep: 15, soil: true }), makePiece('straight', { len: 120, steep: 15 })] });
+  const over = run(skier(patch, 20), 3, {});
+  assert.ok(over.speed > 14 && over.mire === 0, `${over.speed}`);
   const off = run(skier(lane({ soil: true }), 0), 3, { up: true });
-  assert.ok(off.speed > 5, 'and can always be left again ' + off.speed);
   const hit = off.course.constructor.hit();
   off.course.query(off.p, hit);
   assert.ok(hit.soil && !hit.ice);

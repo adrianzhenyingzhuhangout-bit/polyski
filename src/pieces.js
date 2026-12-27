@@ -385,7 +385,7 @@ export function trackKey(track) {
   if (track.key) return track.id + '-' + track.key;
   // In one set order, whichever was put on the piece first. Turn signs, and what is written on the
   // others, change nothing about the skiing.
-  const tidy = ({ items, paint, paint2, moguls, signs, ...rest }) => ({ ...rest, items: items?.map((o) => (o[0] === 'sign' ? o.slice(0, 5) : o)), paint, moguls, paint2 });
+  const tidy = ({ items, paint, paint2, moguls, signs, ...rest }) => ({ ...rest, items: items?.map((o) => (o[0] === 'sign' ? o.slice(0, 5) : o)), paint, moguls, paint2, ...((rest.soil || paint2) && { mire: 1 }) }); // soil once had less drag
   const { start, finish } = ends(track);
   const extra = JSON.stringify({ start: start && tidy(start), finish: finish && tidy(finish) });
   return track.id + '-' + shapeKey(track.pieces.map(tidy), extra === '{}' ? '' : extra);
