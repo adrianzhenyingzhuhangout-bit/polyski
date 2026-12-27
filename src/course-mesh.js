@@ -52,11 +52,13 @@ export function courseMesh(course, look, height) {
       const j = Math.floor(i / 2);
       const soft = lump(j, d) * 0.3;
       o[k] = {
-        out: at(d * (w + 0.4), -DEPTH), low: at(d * (w + 0.05), -SLAB - 0.15),
-        // Snow is flat, then rounds over and drops to the kerb, or drifts up against a wall.
+        out: at(d * (w + 0.4), -DEPTH),
+        // The edge of the board where there is no wall: a square kerb, straight whatever the snow does
+        kerb: [at(d * (w - 0.2), -0.09), at(d * (w + 0.4), -0.09), at(d * (w + 0.4), -DEPTH), at(d * (w + 0.4), -SLAB - 0.15)], low: at(d * (w + 0.05), -SLAB - 0.15),
+        // Snow is flat, then rounds over and ends in soft lumps short of the kerb, or drifts up against a wall.
         flat: icy ? at(d * w, 0) : at(d * (w - (wall ? 1 : 0.5) - soft), 0),
-        lip: icy ? at(d * w, 0) : wall ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.1 - soft * 0.5), -0.2),
-        foot: wall && !icy ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w + 0.02), -DEPTH),
+        lip: icy ? at(d * w, 0) : wall ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.16 - soft * 0.5), -0.05),
+        foot: wall && !icy ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.02 - soft * 0.4), -0.12),
         wall: [at(d * w, -DEPTH), at(d * w, WALL_H), at(d * (w - 0.28), WALL_H), at(d * (w - 0.28), -DEPTH)],
         cap: [at(d * (w + 0.05), WALL_H), at(d * (w - 0.02), WALL_H + 0.14 + soft * 0.2), at(d * (w - 0.26), WALL_H + 0.14 + soft * 0.2), at(d * (w - 0.33), WALL_H)],
       };
@@ -76,10 +78,14 @@ export function courseMesh(course, look, height) {
     else base.quad(a.l.flat, a.r.flat, b.r.flat, b.l.flat, band ? snowA : snowB, i);
     for (const k of ['l', 'r']) {
       const p = a[k], q = b[k];
-      if (!s.ice) base.quad(p.flat, p.lip, q.lip, q.flat, s.wall ? snowA : edge, i); // dyed snow marks an open edge
+      if (!s.ice) base.quad(p.flat, p.lip, q.lip, q.flat, snowA, i);
       if (!s.wall || s.ice) base.quad(p.lip, p.foot, q.foot, q.lip, s.ice ? iceSide : snowSide, i);
-      base.quad(p.foot, p.out, q.out, q.foot, edge, i);
-      base.quad(p.out, p.low, q.low, q.out, slab, i);
+      if (s.wall) {
+        base.quad(p.foot, p.out, q.out, q.foot, edge, i);
+        base.quad(p.out, p.low, q.low, q.out, slab, i);
+      } else {
+        for (const [n, c] of [[0, edge], [1, edge], [2, slab]]) base.quad(p.kerb[n], p.kerb[n + 1], q.kerb[n + 1], q.kerb[n], c, i);
+      }
       if (s.wall) {
         const c = s.kerb ? (stripe ? accent : white) : second;
         for (const n of [0, 1, 2]) base.quad(p.wall[n], p.wall[n + 1], q.wall[n + 1], q.wall[n], c, i);
@@ -95,10 +101,12 @@ export function courseMesh(course, look, height) {
         }
       }
     }
-    base.quad(a.r.low, a.l.low, b.l.low, b.r.low, under, i);
+    const low = (e) => (s.wall ? e.low : e.kerb[3]);
+    base.quad(low(a.r), low(a.l), low(b.l), low(b.r), under, i);
     const face = (e) => {
       base.quad(e.l.flat, e.r.flat, e.r.foot, e.l.foot, s.ice ? iceSide : snowSide, i);
-      base.quad(e.l.out, e.r.out, e.r.low, e.l.low, accent, i);
+      const [l, r] = s.wall ? [e.l.out, e.r.out] : [e.l.kerb[1], e.r.kerb[1]];
+      base.quad(l, r, low(e.r), low(e.l), accent, i);
     };
     if (!same(i, i - 1)) face(a);
     if (!same(i + 1, i + 2)) face(b);

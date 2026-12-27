@@ -404,6 +404,7 @@ export class Ragdoll {
   step(dt, tether = null) {
     const d = V();
     this.impact = 0;
+    this.struck = null; // what it hit hardest in this step
     if (tether) {
       for (const n of ['pelvis', 'chest']) {
         const { p, q } = this.pt[n];
@@ -455,10 +456,13 @@ export class Ragdoll {
   touch(o) {
     const h = this.hit;
     const v = V().subVectors(o.p, o.q);
-    const land = (normal, depth, rub, soft = false) => {
+    const land = (kind, normal, depth, rub, soft = false) => {
       const drag = this.dead ? Math.min(0.5, rub * 5) : rub;
       const into = -v.dot(normal);
-      this.impact = Math.max(this.impact, into * 120);
+      if (into * 120 > this.impact) {
+        this.impact = into * 120;
+        this.struck = { kind, i: h.i, ice: h.ice };
+      }
       o.p.addScaledVector(normal, depth);
       v.subVectors(o.p, o.q);
       const vn = v.dot(normal);
@@ -467,19 +471,21 @@ export class Ragdoll {
     };
     // From behind or below, the back of the run is as solid as the front. What starts out behind it
     // stays there until it is well clear.
-    const near = this.course.nearest(o.p, h, 0.1, -SLAB - 0.6, o.back ? 0.8 : 0);
-    o.back = near && (o.back || h.h - v.dot(h.n) < -0.15);
+    // The other way round as well: what was on top is only being pulled through for a moment.
+    const near = this.course.nearest(o.p, h, 0.1, -SLAB - 0.6, 0.8);
+    o.back = near && !o.top && (o.back || h.h - v.dot(h.n) < -0.15);
+    o.top = near && !o.back;
     if (o.back) {
       const deep = h.h + SLAB + o.r;
-      if (deep > 0) land(h.n.clone().negate(), deep, 0.05);
+      if (deep > 0) land('under', h.n.clone().negate(), deep, 0.05);
     } else if (this.course.query(o.p, h, 0.1, -1, 2)) {
       const r = h.ice ? o.r : o.r * 0.55; // the body presses into the snow
-      if (h.block) land(h.block, h.depth + 0.02, 0.05);
-      else if (h.h < r) land(h.n, r - h.h, h.ice ? 0.036 : 0.1, !h.ice);
+      if (h.block) land('ramp', h.block, h.depth + 0.02, 0.05);
+      else if (h.h < r) land('ground', h.n, r - h.h, h.ice ? 0.036 : 0.1, !h.ice);
       const edge = h.w / 2 - 0.35;
       if (h.wall && h.h < WALL_H && Math.abs(h.x) > edge) {
         const side = Math.sign(h.x);
-        land(h.r.clone().multiplyScalar(-side), Math.abs(h.x) - edge, 0.05);
+        land('wall', h.r.clone().multiplyScalar(-side), Math.abs(h.x) - edge, 0.05);
       }
     }
     for (const s of this.near) {
@@ -488,10 +494,10 @@ export class Ragdoll {
       if (h < -0.3 || h > s.h) continue;
       const away = d2.addScaledVector(s.up, -h).length();
       const min = s.r + o.r * 0.6;
-      if (away < min && away > 1e-4) land(d2.divideScalar(away).clone(), min - away, 0.05);
+      if (away < min && away > 1e-4) land(s.kind, d2.divideScalar(away).clone(), min - away, 0.05);
     }
     const y = this.ground(o.p.x, o.p.z) + o.r;
-    if (o.p.y < y) land(UP, y - o.p.y, 0.2, true);
+    if (o.p.y < y) land('mountain', UP, y - o.p.y, 0.2, true);
   }
 
   copyTo(joints) { for (const n of JOINTS) joints[n].copy(this.pt[n].p); }

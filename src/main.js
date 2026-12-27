@@ -13,7 +13,7 @@ import { pinBoxes } from './admin.js';
 import { Confetti } from './confetti.js';
 import { Tape } from './replay.js';
 import { GRADES, cleanTrack, decodeTrack, encodeTrack, makePiece, newId, trackKey } from './pieces.js';
-import { bestFor, customTracks, deleteCustom, saveBest, saveCustom, saveSettings, settings } from './store.js';
+import { bestFor, customTracks, deleteCustom, dropTape, saveBest, saveCustom, saveSettings, settings } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('view'));
@@ -744,8 +744,11 @@ function frame(now) {
   if (screen === 'editor') editor.update(dt);
   else if (screen === 'menu' && wardrobe.skier) wardrobe.update(dt);
   else if (race) {
-    if (!paused) {
-      race.update(dt, keys);
+    if (!paused) race.update(dt, keys);
+    if (!paused && race.replay?.done && !race.sim.finished) {
+      dropTape(trackKey(stage.track));
+      if (screen === 'race') { showMenu(); say('That run was recorded in an older version and cannot be watched any more. Your time still counts.'); } else { list(); preview(); }
+    } else if (!paused) {
       if (screen === 'race') {
         hud();
         if (race.sim.mode === 'wiped' && !race.replay && !ended && !race.sim.finished && race.over > race.cardAt) wiped();

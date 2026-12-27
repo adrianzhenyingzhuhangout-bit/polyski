@@ -31,7 +31,7 @@ export function saveCustom(track) {
 export const deleteCustom = (id) => write('tracks', customTracks().filter((t) => t.id !== id));
 
 // How long levels take the bot, or null for never. The number goes up when the bot changes.
-const TIMES = 'times.1';
+const TIMES = 'times.2';
 const MOST_TIMES = 400;
 export function timeFor(key) {
   const t = read(TIMES, {})?.[key];
@@ -61,6 +61,12 @@ function speedsFrom(frames, splits) {
     const a = frames[i - 1], b = frames[i + 1];
     return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / (2 * gap);
   });
+}
+
+// For a recorded run that no longer gets to the finish, because the game has changed. The time stands.
+export function dropTape(key) {
+  const b = read('best.' + key, null);
+  if (b) write('best.' + key, { ...b, tape: null });
 }
 
 export function saveBest(key, best) {

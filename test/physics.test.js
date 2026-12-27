@@ -194,6 +194,15 @@ test('cones fall over and slow you a little; rocks knock you down, or worse at s
   assert.ok(obstacle('rocks', 'rocks', 45).seen.includes('wipe'));
 });
 
+test('running into a rock slowly only costs speed', () => {
+  for (const speed of [7, 9, 11]) {
+    const { sim, seen } = obstacle('rocks', 'rocks', speed);
+    assert.ok(seen.includes('rock') && !seen.includes('crash') && !seen.includes('wipe'), `at ${speed}: ${seen}`);
+    assert.equal(sim.mode, 'ski');
+    assert.ok(sim.speed < speed * 0.6, `${speed} to ${sim.speed}`);
+  }
+});
+
 test('there is always a way through the rocks and cones', () => {
   for (const type of ['rocks', 'slalom']) {
     for (const width of [8, 12, 16, 20]) {

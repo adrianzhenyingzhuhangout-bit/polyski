@@ -50,6 +50,8 @@ export const TUNE = {
   airStill: 2.2, // with nothing held
   airFollow: 1.5, // body slowly follows the flight path
   // Crashes
+  rockHit: 12.5, // m/s, 45 km/h, straight into a rock before it knocks you down
+  rockCost: 0.6, // share of what speed is left after slower knocks
   speedHurt: 0.12, // share of forward speed into the snow that counts when landing. What hurts is the drop
   crashImpact: 21,
   wipeImpact: 33,
@@ -501,7 +503,7 @@ export class SkierSim {
     this.p.addScaledVector(hit.block, hit.depth + 0.05);
     if (into <= 0) return;
     this.v.addScaledVector(hit.block, into * 1.15);
-    if (into > 1.5) this.events.push({ type: 'wall', impact: into });
+    if (into > 1.5) this.events.push({ type: 'wall', impact: into, of: 'ramp' });
     if (this.over(into, 7)) this.crash(into * 0.95, 'ramp');
   }
 
@@ -519,7 +521,7 @@ export class SkierSim {
     const s = this.v.length();
     if (s > 0.1) this.v.multiplyScalar(Math.max(0, 1 - (3 * dt) / s));
     this.scrape = 1;
-    if (out > 1.5) this.events.push({ type: 'wall', impact: out });
+    if (out > 1.5) this.events.push({ type: 'wall', impact: out, of: 'wall' });
     if (this.over(out, 11)) this.crash(out * 1.15, 'wall');
   }
 
@@ -538,7 +540,12 @@ export class SkierSim {
       if (into <= 0) continue;
       this.v.addScaledVector(d, into * 1.3);
       if (into > (this.mode === 'wiped' ? 2 : 1)) this.events.push({ type: o.kind, impact: into, at: o });
-      if (this.over(into, 6)) this.crash(into * 0.85, o.kind);
+      if (this.over(into, o.kind === 'rock' ? TUNE.rockHit : 6)) this.crash(into * 0.85, o.kind);
+      else if (o.kind === 'rock' && this.mode === 'ski') {
+        // Only a bump. It still takes most of the speed when hit squarely, and little in passing.
+        this.v.multiplyScalar(1 - TUNE.rockCost * Math.min(1, into / Math.max(this.v.length(), into)));
+        this.wobble = Math.min(0.6, this.wobble + into * 0.05);
+      }
     }
     if (!this.down) return;
     this.course.cones.forEach((o, i) => {
@@ -598,7 +605,7 @@ export class SkierSim {
       if (deep <= 0 || front - into * DT > -0.1) continue;
       this.p.addScaledVector(n, -deep);
       v.addScaledVector(n, -into * 1.3);
-      if (into > 1.5) this.events.push({ type: 'wall', impact: into });
+      if (into > 1.5) this.events.push({ type: 'wall', impact: into, of: 'under' });
       if (this.over(into, 6)) this.crash(into * 0.85, 'under');
       return true;
     }

@@ -1,5 +1,6 @@
 // Ski tracks pressed into the snow, and the spray thrown up by edges and falls.
 import * as T from '../vendor/three.module.min.js';
+import { Matter, pick } from './matter.js';
 
 // On snow, each stretch of track is a groove with a ridge of pushed-up snow on either side.
 // Where a new groove runs over older tracks, or the two skis plough the same snow, the ridges in
@@ -194,12 +195,15 @@ export class Trails {
 
 const A = new T.Vector3();
 const B = new T.Vector3();
+const TINT = new T.Color();
 
 // Lumps of snow. They fly, land, and lie where they fell for a while.
 export class Spray {
   constructor(look, max = 620) {
     this.max = max;
-    this.mesh = new T.InstancedMesh(new T.TetrahedronGeometry(1, 0), new T.MeshLambertMaterial({ color: new T.Color(look.snow), flatShading: true }), max);
+    this.mesh = new T.InstancedMesh(new T.TetrahedronGeometry(1, 0), new T.MeshLambertMaterial({ flatShading: true }), max);
+    this.snow = new Matter(look).of.snow;
+    for (let i = 0; i < max; i++) this.mesh.setColorAt(i, this.snow[0]);
     this.mesh.frustumCulled = false;
     this.p = Array.from({ length: max }, () => ({ p: new T.Vector3(), v: new T.Vector3(), n: new T.Vector3(), floor: 0, life: 0, max: 1, size: 0, spin: 0, turn: 0, down: false }));
     this.at = 0;
@@ -208,9 +212,11 @@ export class Spray {
     this.update(0);
   }
 
-  // With a surface point and its normal, the lump lands on the snow there.
-  emit(p, v, spread, size = 0.09, life = 0.6, ground = null) {
+  // With a surface point and its normal, the lump lands on the snow there. Snow unless given other colours.
+  emit(p, v, spread, size = 0.09, life = 0.6, ground = null, colours = this.snow) {
     const q = this.p[this.at];
+    this.mesh.setColorAt(this.at, pick(colours));
+    this.mesh.instanceColor.needsUpdate = true;
     this.at = (this.at + 1) % this.max;
     q.p.copy(p);
     q.v.copy(v).add(A.set(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(spread));
@@ -222,8 +228,8 @@ export class Spray {
     if (ground) { q.n.copy(ground.n); q.floor = ground.p.dot(ground.n); } else q.floor = -Infinity;
   }
 
-  burst(p, v, n, power, ground = null) {
-    for (let i = 0; i < n; i++) this.emit(p, v, power, i % 4 ? 0.1 : 0.2, ground ? 2.2 : 0.9, ground);
+  burst(p, v, n, power, ground = null, colours = this.snow) {
+    for (let i = 0; i < n; i++) this.emit(p, v, power, i % 4 ? 0.1 : 0.2, ground ? 2.2 : 0.9, ground, colours);
   }
 
   update(dt) {
@@ -270,10 +276,13 @@ export class Powder {
     this.max = max;
     this.pos = new Float32Array(max * 3);
     this.look = new Float32Array(max * 2); // size and strength
+    this.col = new Float32Array(max * 3);
+    this.snow = [new T.Color(look.snow).lerp(new T.Color(look.snowLow), 0.15)];
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(this.pos, 3).setUsage(T.DynamicDrawUsage));
     g.setAttribute('puff', new T.BufferAttribute(this.look, 2).setUsage(T.DynamicDrawUsage));
-    const m = new T.PointsMaterial({ color: new T.Color(look.snow).lerp(new T.Color(look.snowLow), 0.15), map: PUFF, transparent: true, depthWrite: false, size: 1 });
+    g.setAttribute('color', new T.BufferAttribute(this.col, 3).setUsage(T.DynamicDrawUsage));
+    const m = new T.PointsMaterial({ vertexColors: true, map: PUFF, transparent: true, depthWrite: false, size: 1 });
     m.onBeforeCompile = (s) => {
       s.vertexShader = 'attribute vec2 puff;\nvarying float strength;\n' + s.vertexShader
         .replace('gl_PointSize = size;', 'gl_PointSize = size * puff.x;')
@@ -289,19 +298,22 @@ export class Powder {
     this.due = 0;
   }
 
-  emit(p, v, spread, size, thick, life) {
+  emit(p, v, spread, size, thick, life, colours = this.snow) {
     const i = this.at;
     const q = this.p[i];
     this.at = (i + 1) % this.max;
     p.toArray(this.pos, i * 3);
+    // Dust is a little paler than what it came off
+    TINT.copy(pick(colours)).lerp(this.snow[0], 0.18).toArray(this.col, i * 3);
+    this.mesh.geometry.attributes.color.needsUpdate = true;
     q.v.copy(v).add(A.set(Math.random() - 0.5, Math.random() * 0.7, Math.random() - 0.5).multiplyScalar(spread));
     q.life = q.max = life * (0.7 + Math.random() * 0.6);
     q.size = size * (0.7 + Math.random() * 0.6);
     q.thick = thick;
   }
 
-  burst(p, v, n, power) {
-    for (let i = 0; i < n; i++) this.emit(p, v, power, 0.9, 0.5, 1.1);
+  burst(p, v, n, power, colours = this.snow) {
+    for (let i = 0; i < n; i++) this.emit(p, v, power, 0.9, 0.5, 1.1, colours);
   }
 
   update(dt) {

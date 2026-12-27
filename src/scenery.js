@@ -156,6 +156,22 @@ export class Mountain {
 
   height(x, z) { return this.sample(this.h, x, z); }
 
+  // How much rock shows in a cell, by how steep it is all around. Going by each triangle would leave a
+  // checkerboard wherever the slope is close to the limit.
+  bare(ix, iz) {
+    const { h, nx, nz, cell } = this;
+    const l = Math.max(0, ix - 1), r = Math.min(nx - 1, ix + 2), f = Math.max(0, iz - 1), b = Math.min(nz - 1, iz + 2);
+    const gx = (h[iz * nx + r] + h[(iz + 1) * nx + r] - h[iz * nx + l] - h[(iz + 1) * nx + l]) / (2 * (r - l) * cell);
+    const gz = (h[b * nx + ix] + h[b * nx + ix + 1] - h[f * nx + ix] - h[f * nx + ix + 1]) / (2 * (b - f) * cell);
+    return T.MathUtils.smoothstep(Math.hypot(gx, gz), 0.95, 1.3);
+  }
+
+  // Whether it is more rock than snow at some place.
+  rocky(x, z) {
+    const at = (v, from, n) => Math.min(n - 2, Math.max(0, Math.floor((v - from) / this.cell)));
+    return this.bare(at(x, this.x0, this.nx), at(z, this.z0, this.nz)) > 0.5;
+  }
+
   mesh(look) {
     const { nx, nz, cell } = this;
     const count = (nx - 1) * (nz - 1) * 6;
@@ -168,15 +184,6 @@ export class Mountain {
     const rand = rng(5);
     let k = 0;
     let bare = 0;
-    // How much rock shows, by how steep it is all around. Going by each triangle would leave a
-    // checkerboard wherever the slope is close to the limit.
-    const rocky = (ix, iz) => {
-      const l = Math.max(0, ix - 1), r = Math.min(nx - 1, ix + 2), f = Math.max(0, iz - 1), b = Math.min(nz - 1, iz + 2);
-      const { h } = this;
-      const gx = (h[iz * nx + r] + h[(iz + 1) * nx + r] - h[iz * nx + l] - h[(iz + 1) * nx + l]) / (2 * (r - l) * cell);
-      const gz = (h[b * nx + ix] + h[b * nx + ix + 1] - h[f * nx + ix] - h[f * nx + ix + 1]) / (2 * (b - f) * cell);
-      return T.MathUtils.smoothstep(Math.hypot(gx, gz), 0.95, 1.3);
-    };
     const tri = () => {
       n.subVectors(B, A).cross(e.subVectors(C, A)).normalize();
       c.copy(low).lerp(snow, Math.min(1, Math.max(0, (n.y - 0.7) / 0.24))).lerp(rock, bare);
@@ -189,7 +196,7 @@ export class Mountain {
     };
     for (let iz = 0; iz < nz - 1; iz++) {
       for (let ix = 0; ix < nx - 1; ix++) {
-        bare = rocky(ix, iz);
+        bare = this.bare(ix, iz);
         at(A, ix, iz); at(B, ix, iz + 1); at(C, ix + 1, iz); tri();
         at(A, ix + 1, iz + 1); at(B, ix + 1, iz); at(C, ix, iz + 1); tri();
       }

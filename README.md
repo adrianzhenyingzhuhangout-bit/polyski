@@ -28,7 +28,7 @@ Every arrow leans the skier, on the snow and off it.
 
 In the air the arrows are for lining up the landing: holding one for a second turns you about 60 degrees. Let go and the spin dies down. A full flip takes a very long fall.
 
-On landing it is the height you fall that hurts, not how fast you are going forward. Hard landings, walls, rocks and trees knock you down, which costs speed and a second or two. Hit anything else before you are back on your skis and the run is over. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running, and the body still hits whatever is in its way, checkpoints and the finish included. It stops almost where it lands, though. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
+On landing it is the height you fall that hurts, not how fast you are going forward. Running into a rock below about 45 km/h only takes most of your speed. Hard landings, walls, trees and rocks at speed knock you down, which costs speed and a second or two. Hit anything else before you are back on your skis and the run is over. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running, and the body still hits whatever is in its way, checkpoints and the finish included. It stops almost where it lands, though. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
 
 ## Skier
 
@@ -80,6 +80,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/bears.js` | Bears: looks, walk and attack |
 | `src/length.js` | Times levels in the background, and their length labels |
 | `src/snowfall.js` | Snow falling around the camera |
+| `src/matter.js` | What things are made of: the colours of the bits that fly off them |
 | `src/blur.js` | Speed blur above 70 km/h |
 | `src/race.js` | One attempt: camera, effects, ghost, checkpoints |
 | `src/effects.js` | Trails that merge where they overlap, lumps of snow, and powder |

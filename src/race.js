@@ -7,6 +7,7 @@ import { Skier, Ragdoll, newJoints, JOINTS } from './skier.js';
 import { Trails, Spray, Powder } from './effects.js';
 import { Cones } from './cones.js';
 import { Bears } from './bears.js';
+import { Matter } from './matter.js';
 import { Pilot } from './pilot.js';
 import { dispose } from './course-mesh.js';
 import { Tape, WAIT, BACK } from './replay.js';
@@ -40,6 +41,7 @@ export class Race {
     this.trails = new Trails(stage.look);
     this.spray = new Spray(stage.look);
     this.powder = new Powder(stage.look);
+    this.matter = new Matter(stage.look);
     this.fine = stage.high === false ? 0.4 : 1; // less powder on low detail
     this.cones = new Cones(stage.course, stage.look, stage.mountain.height);
     // The skier on the menu follows a plan made without the cones that knock each other over.
@@ -215,8 +217,8 @@ export class Race {
       this.ragdoll.dead = sim.mode === 'wiped';
       this.ragdoll.step(DT, !this.bears.attacker && (sim.mode === 'tumble' || sim.mode === 'wiped') ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null);
       if (this.ragdoll.impact > 6) {
-        this.spray.burst(this.ragdoll.centre, ZERO, 10, 4, this.ground());
-        this.powder.burst(this.ragdoll.centre, ZERO, 5 * this.fine, 2.5);
+        const { kind, i, ice } = this.ragdoll.struck;
+        this.debris(this.ragdoll.centre, ZERO, 10, 4, 5, 2.5, this.stuff(kind, i, ice, this.ragdoll.centre));
         this.onEvent({ type: 'bounce', impact: this.ragdoll.impact });
       }
     }
@@ -233,8 +235,7 @@ export class Race {
     const at = this.ragdoll.centre;
     this.onEvent({ type: 'maul', what: did });
     if (did === 'throw') return;
-    this.spray.burst(at, ZERO, 60, 7, this.ground());
-    this.powder.burst(at, ZERO, 26 * this.fine, 4);
+    this.debris(at, ZERO, 60, 7, 26, 4, this.stuff('ground'));
   }
 
   ragTether() { return (this.tether ??= new T.Vector3()); }
@@ -249,22 +250,23 @@ export class Race {
         this.skier.pose(sim.p, sim.q);
         this.ragdoll = new Ragdoll(this.skier.joints, v, this.stage.course, this.stage.mountain.height, { loseSkis: e.type === 'wipe' });
       } else if (e.type === 'wipe') this.ragdoll.sticks = this.ragdoll.sticks.filter((s) => !isSki(this.ragdoll, s));
-      this.spray.burst(sim.p, v.multiplyScalar(0.35), e.type === 'wipe' ? 130 : 70, 5 + speed * 0.12, this.ground());
-      this.powder.burst(sim.p, v, 36 * this.fine, 4 + speed * 0.08);
+      this.debris(sim.p, v.multiplyScalar(0.35), e.type === 'wipe' ? 130 : 70, 5 + speed * 0.12, 36, 4 + speed * 0.08, this.stuff(e.cause === 'off' ? 'mountain' : e.cause));
       this.over = 0;
     } else if (e.type === 'bear') {
       if (this.ragdoll) this.bears.attack(e.index, this.ragdoll);
     } else if (e.type === 'cone') {
       this.cones.knock(e.index, e.v, e.away);
-      this.spray.burst(this.stage.course.cones[e.index].p, e.v.clone().multiplyScalar(0.4), 9, 3.5, this.ground());
-      this.powder.burst(sim.p, e.v.clone().multiplyScalar(0.3), 4 * this.fine, 2);
+      this.debris(this.stage.course.cones[e.index].p, e.v.clone().multiplyScalar(0.35), 11, 3.5, 4, 2, this.stuff('cone'));
     } else if (e.type === 'tree') {
-      // Snow shaken out of the branches
+      // Snow and needles shaken out of the branches
       const top = e.at.p.clone();
       top.y += e.at.size * 3;
       const load = Math.min(1, e.impact / 12);
-      this.powder.burst(top, ZERO, 26 * load * this.fine, 3);
-      this.spray.burst(top, ZERO, 40 * load, 3, this.ground());
+      this.debris(top, ZERO, 40 * load, 3, 26 * load, 3, this.stuff('tree'));
+    } else if (e.type === 'rock' || e.type === 'sign' || e.type === 'wall') {
+      // A knock that may be nothing worse
+      const hard = Math.min(1, e.impact / 12);
+      this.debris(sim.p, sim.v.clone().multiplyScalar(0.3), 6 + 24 * hard, 3 + 2 * hard, 10 * hard, 2.5, this.stuff(e.of || e.type));
     } else if (e.type === 'rise') {
       this.ragdoll?.copyTo(this.from);
       this.ragdoll = null;
@@ -285,6 +287,18 @@ export class Race {
     this.onEvent(e);
   }
 
+  // Lumps and dust at once, in the colours of what they come off.
+  debris(p, v, lumps, power, dust, spread, colours) {
+    this.spray.burst(p, v, lumps, power, this.ground(), colours);
+    this.powder.burst(p, v, dust * this.fine, spread, colours);
+  }
+
+  // The colours of something hit, here or at a sample of the course.
+  stuff(kind, i = this.sim.hit.i, ice = this.sim.hit.ice, at = this.sim.p) {
+    if (kind === 'mountain') kind = this.stage.mountain.rocky?.(at.x, at.z) ? 'rock' : 'snow';
+    return this.matter.find(kind, this.stage.course.samples[i], ice);
+  }
+
   // The surface underfoot, for lumps of snow to land on.
   ground() { return { p: this.sim.p, n: this.sim.lastN }; }
 
@@ -301,6 +315,7 @@ export class Race {
     else this.trails.plough(this.p, travel, n, sim.slip, sim.compress);
     const bite = Math.abs(Math.sin(sim.slip)) * Math.min(1, sim.speed / 14) * (sim.hit.ice ? 0.15 : 1);
     const { ice } = sim.hit;
+    const chips = this.matter.of.ice;
     const ground = this.ground();
     // Ice gives off a little fine dust when scraped, and nothing at all in a glide.
     const due = (this.spray.due += dt * (ice ? (bite > 0.04 ? bite * 700 : 0) : bite > 0.1 ? 20 + bite * 330 : sim.speed * 0.9));
@@ -308,7 +323,7 @@ export class Race {
     for (let i = 0; i < Math.min(14, Math.floor(due)); i++) {
       const s = spots[i % 2].clone().addScaledVector(sim.fwd(new T.Vector3()), Math.random() * 1.6 - 0.8);
       const v = sim.v.clone().multiplyScalar(0.55).addScaledVector(out, bite * sim.speed * 0.3).addScaledVector(n, 0.6 + bite * 3.6);
-      if (ice) this.spray.emit(s, v.addScaledVector(n, 0.5), 1.4, 0.03, 0.3);
+      if (ice) this.spray.emit(s, v.addScaledVector(n, 0.5), 1.4, 0.03, 0.3, null, chips);
       else if (Math.random() < 0.18) this.spray.emit(s, v, 1.6 + bite * 2, 0.08 + bite * 0.09, 1.8, ground); // a clod
       else this.spray.emit(s, v, 1.2 + bite * 2.4, 0.05 + bite * 0.085, 0.45 + bite * 0.5, ground);
     }
@@ -319,7 +334,7 @@ export class Race {
       const k = Math.floor(this.digs) % 2 ? 'L' : 'R';
       const tip = this.skier.joints['ha' + k].clone().addScaledVector(this.skier.poleDir[k], 0.98);
       const v = sim.v.clone().multiplyScalar(0.75).addScaledVector(n, 0.8 + Math.random() * 1.6);
-      if (ice) this.spray.emit(tip, v, 1.1, 0.03, 0.3);
+      if (ice) this.spray.emit(tip, v, 1.1, 0.03, 0.3, null, chips);
       else this.spray.emit(tip, v, 1.3, 0.05 + Math.random() * 0.05, 0.6, ground);
     }
     if (ice) return;
