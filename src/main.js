@@ -492,6 +492,7 @@ const CAUSES = {
   tree: 'Hit a tree at full speed.',
   sign: 'Hit a sign at full speed.',
   ramp: 'Hit the side of a ramp at full speed.',
+  under: 'Hit the back of the track at full speed.',
   edge: 'Came up short and hit the landing.',
   off: 'Fell from the run.',
 };

@@ -261,7 +261,7 @@ export class Course {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const s of [a, b]) {
         for (const side of [-1, 1]) {
-          for (const h of [-1.5, 3]) {
+          for (const h of [-SLAB - 0.8, 3]) {
             v.copy(s.p).addScaledVector(s.r, side * (s.w / 2 + 1)).addScaledVector(s.n, h);
             x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
             z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
@@ -285,6 +285,19 @@ export class Course {
   // Finds the piece of ribbon closest above or below a point. Returns false if there is none.
   // x is the sideways offset from the centre line, h the height above the surface.
   query(p, out, margin = 0, lo = -1, hi = 3) {
+    if (!this.nearest(p, out, margin, lo, hi + this.rise)) return false;
+    const a = this.samples[out.i];
+    if (this.paint.size && this.painted(a.piece, a.m + out.u, out.x)) out.ice = !out.ice;
+    if (this.rise) {
+      const top = this.topAt(a.piece, a.m + out.u, out.i + out.u, out.x);
+      if (top) this.onTop(top, out);
+      if (out.h > hi) { out.i = -1; return false; }
+    }
+    return true;
+  }
+
+  // The same for the bare ribbon, without the ramps, moguls and ice on it.
+  nearest(p, out, margin, lo, hi) {
     const list = this.grid.get(cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL)));
     out.i = -1;
     out.lift = 0;
@@ -306,21 +319,13 @@ export class Course {
       const h = TMP.d.dot(TMP.n);
       const x = TMP.d.dot(TMP.r);
       const w = a.w + (b.w - a.w) * u;
-      if (h < lo || h > hi + this.rise || Math.abs(x) > w / 2 + margin || Math.abs(h) >= best) continue;
+      if (h < lo || h > hi || Math.abs(x) > w / 2 + margin || Math.abs(h) >= best) continue;
       best = Math.abs(h);
       out.i = i; out.u = u; out.x = x; out.h = h; out.w = w; out.wall = a.wall; out.ice = a.ice; out.guide = a.guide;
       out.n.copy(TMP.n); out.r.copy(TMP.r); out.c.copy(TMP.c);
       out.t.copy(a.t).lerp(b.t, u).normalize();
     }
-    if (out.i < 0) return false;
-    const a = this.samples[out.i];
-    if (this.paint.size && this.painted(a.piece, a.m + out.u, out.x)) out.ice = !out.ice;
-    if (this.rise) {
-      const top = this.topAt(a.piece, a.m + out.u, out.i + out.u, out.x);
-      if (top) this.onTop(top, out);
-      if (out.h > hi) { out.i = -1; return false; }
-    }
-    return true;
+    return out.i >= 0;
   }
 
   painted(piece, m, x) {

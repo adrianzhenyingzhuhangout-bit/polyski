@@ -344,6 +344,30 @@ test('trees stop you, and moguls throw you up', () => {
   assert.ok(!over.types.includes('crash'));
 });
 
+test('the outside of a loop is solid, whichever way up and however fast you hit it', () => {
+  const course = buildCourse(cleanTrack({ pieces: [makePiece('straight', { len: 40 }), makePiece('loop', { radius: 10 }), makePiece('straight', { len: 60 })] }));
+  const loop = course.samples.filter((s) => s.guide);
+  for (const speed of [1, 3, 15, 50]) {
+    for (const mode of ['ski', 'tumble', 'wiped']) {
+      for (let j = 5; j < loop.length - 5; j += 7) {
+        for (const turned of [0, 90, 180]) {
+          const s = loop[j];
+          const sim = new SkierSim(course);
+          sim.reset({ p: s.p.clone().addScaledVector(s.n, -4), f: s.n.clone(), n: s.t.clone().applyAxisAngle(s.n, turned / DEG) }, speed);
+          Object.assign(sim, { mode, timer: 9, grounded: false, air: 1 });
+          for (let i = 0; i < 4.5 / speed / DT + 40; i++) {
+            sim.v.y += TUNE.gravity * DT; // straight at it
+            sim.step({});
+            const d = sim.p.clone().sub(s.p);
+            assert.ok(d.dot(s.n) < 0 || d.length() > 6, `went through at ${speed} m/s, ${mode}, ${j}, ${turned}`);
+          }
+          if (speed === 50) assert.equal(sim.mode, 'wiped');
+        }
+      }
+    }
+  }
+});
+
 test('after a wipeout the clock runs on, and the body still hits cones and gates', () => {
   const course = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 60, steep: 20, width: 20 }), items: [['cone', 52, 0], ['cone', 52.6, 0]] }, makePiece('checkpoint')] }));
   const go = (from, up, speed) => {

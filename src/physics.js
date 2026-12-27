@@ -87,6 +87,7 @@ export class SkierSim {
     this.q = new Quaternion();
     this.w = new Vector3(); // spin, world space
     this.hit = Course.hit();
+    this.under = Course.hit();
     this.prev = new Vector3();
     this.reset(course.spawnAt(4));
   }
@@ -386,7 +387,7 @@ export class SkierSim {
   collide(dt) {
     const hit = this.hit;
     const { course } = this;
-    const on = course.query(this.p, hit, 0.15, -1, 3);
+    const on = !this.backs() && course.query(this.p, hit, 0.15, -1, 3);
     let contact = false;
     if (on) {
       this.sample = hit.i;
@@ -540,6 +541,30 @@ export class SkierSim {
     });
   }
 
+  // Hitting the run from behind or below, such as the outside of a loop. True if that happened.
+  backs() {
+    const { under, v } = this;
+    const u = this.up(A);
+    const tall = this.mode === 'ski' ? BODY : BODY.slice(0, 1); // someone who is down is as good as flat
+    for (const at of tall) {
+      if (!this.course.nearest(B.copy(this.p).addScaledVector(u, at), under, 0.3, -SLAB - 0.6, 0)) continue;
+      const { n } = under;
+      const into = v.dot(n);
+      if (into <= 0) continue;
+      // How far the foremost part of the body is from the snow on the other side. All of it has to
+      // have been behind that until now, or this is someone landing on it.
+      const front = Math.max(...tall.map((h) => C.copy(this.p).addScaledVector(u, h).sub(under.c).dot(n)));
+      const deep = front + SLAB + 0.2;
+      if (deep <= 0 || front - into * DT > -0.1) continue;
+      this.p.addScaledVector(n, -deep);
+      v.addScaledVector(n, -into * 1.3);
+      if (into > 1.5) this.events.push({ type: 'wall', impact: into });
+      if (this.over(into, 6)) this.crash(into * 0.85, 'under');
+      return true;
+    }
+    return false;
+  }
+
   // Flying into the front of a landing.
   faces() {
     for (const run of this.course.runs) {
@@ -590,6 +615,7 @@ function spin(q, w, dt) {
 }
 
 const NONE = {};
+const BODY = [0, 0.9, 1.7]; // feet, middle and head, in metres up from the skis
 const A = new Vector3();
 const B = new Vector3();
 const C = new Vector3();

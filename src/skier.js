@@ -1,6 +1,6 @@
 // The skier you see: joints posed from the simulation, or handed over to a ragdoll.
 import * as T from '../vendor/three.module.min.js';
-import { Course, WALL_H } from './course.js';
+import { Course, SLAB, WALL_H } from './course.js';
 import { markSkier } from './blur.js';
 import { merge, paint } from './scenery.js';
 import { cleanLook } from './looks.js';
@@ -391,6 +391,9 @@ export class Ragdoll {
         stick('fo' + s, 'pelvis', 0.4, 'min'), stick('kn' + s, 'chest', 0.4, 'min'), stick('tip' + s, 'tal' + s, 1.7));
       if (!loseSkis) this.sticks.push(stick('fo' + s, 'tip' + s, 0.955), stick('fo' + s, 'tal' + s, 0.755), stick('kn' + s, 'tip' + s, 0.75, 'min'));
     }
+    // Knocked down by the back of the run: the ski tips may be in it already
+    const back = course.nearest(this.centre, this.hit, 0.1, -SLAB - 0.8, -SLAB * 0.8);
+    for (const n in this.pt) this.pt[n].back = back;
     this.impact = 0;
     this.dead = false; // digs into the snow far more once the run is over
   }
@@ -442,7 +445,14 @@ export class Ragdoll {
       const slide = v.clone().addScaledVector(normal, -vn);
       o.q.copy(o.p).addScaledVector(slide, -(1 - drag)).addScaledVector(normal, -Math.min(vn, soft ? 0.002 : 0.012));
     };
-    if (this.course.query(o.p, h, 0.1, -1, 2)) {
+    // From behind or below, the back of the run is as solid as the front. What starts out behind it
+    // stays there until it is well clear.
+    const near = this.course.nearest(o.p, h, 0.1, -SLAB - 0.6, o.back ? 0.8 : 0);
+    o.back = near && (o.back || h.h - v.dot(h.n) < -0.15);
+    if (o.back) {
+      const deep = h.h + SLAB + o.r;
+      if (deep > 0) land(h.n.clone().negate(), deep, 0.05);
+    } else if (this.course.query(o.p, h, 0.1, -1, 2)) {
       const r = h.ice ? o.r : o.r * 0.55; // the body presses into the snow
       if (h.block) land(h.block, h.depth + 0.02, 0.05);
       else if (h.h < r) land(h.n, r - h.h, h.ice ? 0.036 : 0.1, !h.ice);
