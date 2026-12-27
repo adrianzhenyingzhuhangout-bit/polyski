@@ -83,6 +83,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/length.js` | Times levels in the background, and their length labels |
 | `src/snowfall.js` | Snow falling around the camera |
 | `src/matter.js` | What things are made of: the colours of the bits that fly off them |
+| `src/motion.js` | When things on screen slide in. The slides themselves are at the end of `style.css` |
 | `src/blur.js` | Speed blur above 70 km/h |
 | `src/race.js` | One attempt: camera, effects, ghost, checkpoints |
 | `src/effects.js` | Trails that merge where they overlap, lumps of snow, and powder |

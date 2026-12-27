@@ -9,6 +9,7 @@ import { pieceHighlight, itemRing, brushRing, pathMarks, dispose } from './cours
 import { saveCustom } from './store.js';
 import { pieceIcon } from './icons.js';
 import { lengthOf } from './length.js';
+import { remade, reveal } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const FULL = `A level can have up to ${MAX_ITEMS} cones, rocks, trees, signs, bears and ramps.`;
@@ -81,6 +82,8 @@ export class Editor {
     this.setTool(null);
     $('ed-name').value = track.name;
     $('ed-theme').value = track.theme;
+    this.shown = '';
+    reveal($('ed-strip'));
     this.changed(true);
     if (!keepView) this.lookAtPiece(true);
   }
@@ -133,6 +136,7 @@ export class Editor {
       over.width = Math.min(w.max, Math.max(w.min, near.width));
     }
     pieces.splice(++this.sel, 0, makePiece(type, over));
+    this.fresh = pieces[this.sel];
     this.changed(true);
     this.lookAtPiece();
   }
@@ -154,6 +158,7 @@ export class Editor {
     this.remember();
     this.sel = Math.min(this.sel + 1, pieces.length);
     pieces.splice(this.sel, 0, copy(p));
+    this.fresh = pieces[this.sel];
     this.changed(true);
     this.lookAtPiece();
   }
@@ -613,10 +618,13 @@ export class Editor {
       b.setAttribute('aria-pressed', String(i === this.sel));
       b.classList.toggle('bad', !!this.bad?.has(i));
       b.classList.toggle('ice', p.ice);
+      b.classList.toggle('fresh', p === this.fresh);
       b.onclick = () => this.select(i);
       return b;
     });
+    this.fresh = null;
     box.replaceChildren(label('Start'), ...items, label('Finish'));
+    remade(box);
     const on = items[this.sel];
     if (on) box.scrollLeft = on.offsetLeft - box.clientWidth / 2 + 24;
   }
@@ -629,6 +637,16 @@ export class Editor {
     for (const id of ['ed-left', 'ed-right', 'ed-copy']) $(id).hidden = !!this.item || ice;
     $('ed-delete').hidden = ice;
     $('ed-from').hidden = !!this.item || ice || !p;
+    // Slides in for something else than before, not while sliders or the mouse change what is there.
+    const now = this.tool && ice ? this.tool : this.item ? `${this.item.piece} ${this.item.k}` : p ? `${this.sel} ${p.type}` : '';
+    if (now !== this.shown && now && !this.drag?.moved) reveal($('ed-panel'));
+    this.shown = now;
+    this.fill(p, ice);
+    remade($('ed-params'));
+    remade($('ed-speed'));
+  }
+
+  fill(p, ice) {
     if (ice) return this.brushPanel();
     if (this.item) return this.itemPanel();
     if (!p) return;

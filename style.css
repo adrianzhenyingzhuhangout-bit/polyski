@@ -54,7 +54,7 @@ select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px soli
 #admin-bar b { margin-right: auto; } #admin-bar button { padding: 0 10px; background: none; }
 #admin-actions select { font-size: 16px; }
 h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
-#menu #runs { flex: 1 1 140px; min-height: 140px; overflow-y: auto; margin-left: -26px; }
+#menu #runs { flex: 1 1 140px; min-height: 140px; overflow: hidden auto; margin-left: -26px; }
 #runs button {
   display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 14px 0 26px;
   background: none; text-align: left; clip-path: none; font-size: 19px;
@@ -136,7 +136,7 @@ body.ended #hud-buttons, body.ended #touch { display: none; }
 #editor header > * { flex: none; }
 #editor #ed-name { flex: 1 0 130px; width: 130px; font-weight: 700; }
 #ed-note { position: fixed; left: 50%; top: 72px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 8px 18px; background: var(--ink); color: #fff; }
-#ed-panel { position: fixed; right: 12px; top: 72px; width: 270px; max-height: calc(100% - 230px); overflow-y: auto; padding: 14px 16px; background: #fff; }
+#ed-panel { position: fixed; right: 12px; top: 72px; width: 270px; max-height: calc(100% - 230px); overflow: hidden auto; padding: 14px 16px; background: #fff; }
 #ed-params { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 6px 0; }
 #ed-params label:not(.check), #ed-speed label { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: center; font-size: 15px; }
 #ed-params textarea { grid-column: 1 / -1; width: 100%; margin: 4px 0; padding: 8px 10px; border: 2px solid var(--line); background: #fff; font: inherit; line-height: 1.3; resize: none; }
@@ -187,4 +187,51 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
 @media (max-height: 640px) and (min-width: 621px) {
   #menu { padding-top: 14px; gap: 6px; } h1 { font-size: 36px; } #run-info { min-height: 50px; } #run-info svg { width: 48px; height: 48px; }
   #runs button { min-height: 44px; }
+}
+
+/* Everything slides in when it comes up, one thing after the other. src/motion.js puts .reveal on what
+   just came up. Most of this needs no help, since a slide starts by itself when something is first shown. */
+#menu:has(> #loading) > :not(h1, #loading) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes slide { from { translate: var(--x, 0) var(--y, 0); opacity: 0; } }
+  @keyframes slide-again { from { translate: var(--x, 0) var(--y, 0); opacity: 0; } }
+  @keyframes slide-panel { from { translate: var(--x, 0) var(--y, 0); } }
+  @keyframes fade { from { opacity: 0; } }
+  .reveal { --step: 35ms; }
+  * { --i: 9; }
+  :nth-child(1) { --i: 0; } :nth-child(2) { --i: 1; } :nth-child(3) { --i: 2; } :nth-child(4) { --i: 3; } :nth-child(5) { --i: 4; }
+  :nth-child(6) { --i: 5; } :nth-child(7) { --i: 6; } :nth-child(8) { --i: 7; } :nth-child(9) { --i: 8; }
+
+  #menu > :not(#run-info, #run-actions, #runs, #look, #tabs, #custom-actions, .toggles),
+  #tabs > *, #run-actions > *, #admin-actions > *, #custom-actions > *, .toggles > *, .reveal:is(#runs, #look, #run-info) > *,
+  #hud-gates, #hud-buttons > *, #hud-time, #hud-speed, #hud-split > *, #hint, #hint > *, #touch > *,
+  #card > :not(.row, .diff), #card .row > *, #card .diff > *,
+  #editor header > *, #ed-tools > *, #ed-add > *, #ed-stats, #ed-note, #ed-strip.reveal > *, #ed-strip > .fresh,
+  #ed-panel.reveal :is(h2, #ed-params > *, .row > *, #ed-from),
+  dialog[open] :is(h2, p, textarea, .row > *, #pin-text) {
+    animation: slide .42s cubic-bezier(.16, 1, .3, 1) backwards;
+    animation-delay: calc((var(--at, 0) + var(--i)) * var(--step, 0ms) - var(--late, 0ms));
+  }
+  #menu, #card, #editor header, #editor footer, #ed-panel, dialog[open] { animation: slide-panel .45s cubic-bezier(.16, 1, .3, 1) backwards; }
+
+  /* Where from. Boxes that scroll only get things from the left or above, which never makes them scroll. */
+  #menu { --x: -100%; } #menu > *, #menu > * > * { --x: -56px; }
+  #menu > * { --i: 0; } #levels-note { --at: 3; } #picked, #run-info { --at: 2; }
+  #tabs { --at: 1; } #runs { --at: 2; } #look { --at: 1; } #run-actions { --at: 4; } #admin-actions, #custom-actions, .toggles { --at: 6; }
+  #look + .outfit { --at: 8; }
+  [data-view=levels] #run-actions > * { animation-name: slide-again; }
+  #hud-gates { --x: -120%; } #hud-buttons > * { --x: 120px; } #hud-time { --y: 90px; } #hud-speed { --x: 120%; }
+  #hud-split > * { --y: -60px; } #hint { --y: -60px; } #hint > * { --x: -40px; --y: 0; --at: 2; } #touch > * { --y: 90px; }
+  #card { --y: 70px; animation-name: slide; } #card > * { --y: 28px; } #card .diff > *, #card .row > * { --y: 28px; } #card .diff { --at: 3; } #card .row { --at: 4; }
+  #editor header { --y: -100%; } #editor header > * { --y: -40px; }
+  #editor footer { --y: 130%; } #editor footer * { --y: 0; } #ed-tools > *, #ed-add > *, #ed-strip > * { --x: -40px; } #ed-strip { --at: 2; } #ed-add { --at: 4; }
+  #ed-strip > .fresh { --y: -40px; --x: 0; --at: 0; --i: 0; } #ed-stats { --x: 100%; --i: 0; --at: 6; }
+  #ed-note { --y: -50px; --i: 0; }
+  #ed-panel { --x: calc(100% + 12px); } #ed-panel * { --x: 50px; } #ed-params, #ed-panel .row { --at: 1; } #ed-from { --at: 4; --i: 0; }
+  dialog[open] { --y: 60px; animation-name: slide; } dialog * { --x: -32px; --y: 0; } dialog .row { --at: 3; }
+  dialog[open]::backdrop { animation: fade .3s; }
+  @media (max-width: 620px) {
+    #menu { --x: 0; --y: 100%; } #menu * { --y: 0; }
+    #ed-panel { --x: 0; --y: 60px; } #ed-panel * { --y: 0; }
+  }
 }

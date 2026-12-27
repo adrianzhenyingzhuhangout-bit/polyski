@@ -11,6 +11,7 @@ import { CHOICES, COLOURS, EXTRAS, cleanLook, randomLook } from './looks.js';
 import { Online } from './online.js';
 import { pinBoxes } from './admin.js';
 import { Confetti } from './confetti.js';
+import { remade, reveal } from './motion.js';
 import { Tape } from './replay.js';
 import { GRADES, cleanTrack, decodeTrack, encodeTrack, makePiece, newId, trackKey } from './pieces.js';
 import { bestFor, customTracks, deleteCustom, dropTape, saveBest, saveCustom, saveSettings, settings } from './store.js';
@@ -56,6 +57,7 @@ function setEnded(on) {
 function show(name) {
   screen = name;
   document.body.dataset.screen = name;
+  reveal(document.body);
   $('card').hidden = true;
   paused = false;
   setEnded(false);
@@ -84,6 +86,7 @@ function showMenu() {
   editor.close();
   testing = false;
   show('menu');
+  reveal($('runs'));
   list();
   preview();
 }
@@ -99,6 +102,7 @@ const sameLevel = (a, b) => a === b || (trackKey(a) === trackKey(b) && a.theme =
 
 function openLevels(name = tab) {
   $('menu').dataset.view = 'levels';
+  for (const id of ['menu', 'runs', 'run-info']) reveal($(id));
   undress();
   tab = name;
   say('');
@@ -112,6 +116,7 @@ settings.look = cleanLook(settings.look);
 
 function openWardrobe() {
   $('menu').dataset.view = 'skier';
+  for (const id of ['menu', 'look']) reveal($(id));
   setRace(null);
   dress(settings.look);
   frameView();
@@ -167,6 +172,7 @@ function dress(look) {
 
 function goHome() {
   $('menu').dataset.view = 'home';
+  for (const id of ['menu', 'run-info']) reveal($(id));
   undress();
   list();
   frameView();
@@ -175,6 +181,7 @@ function goHome() {
 function pickTab(name) {
   if (name === tab) return;
   tab = name;
+  reveal($('runs'));
   say('');
   const [first] = levelsIn(name);
   if (first && tabOf(selected) !== name) { selected = first; preview(); }
@@ -233,6 +240,7 @@ function list() {
     return b;
   });
   $('runs').replaceChildren(...rows);
+  remade($('runs'));
   showLengths();
   timer.want([selected, ...levels]);
   const on = $('runs').querySelector('[aria-selected=true]');
@@ -361,6 +369,7 @@ function preview() {
   line('Length', '').id = 'run-length';
   line('Distance', `${course.finish.i - 8} m`);
   line('Drop', `${Math.round(course.samples[8].p.y - course.finish.s.p.y)} m`);
+  reveal($('run-info'));
   $('run-info').innerHTML = runOutline(course);
   $('run-info').append(info);
   showLengths();
@@ -771,6 +780,7 @@ sound.on = settings.sound;
 stage.setQuality(settings.high);
 showMenu();
 $('loading').remove();
+frameView();
 online.start();
 requestAnimationFrame(frame);
 
