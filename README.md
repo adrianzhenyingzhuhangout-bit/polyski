@@ -40,11 +40,11 @@ Levels carry the signs of a ski hill: green circle, blue square, single black di
 
 ## Length
 
-Every level gets a length label by itself, from how long it should take to ski well: very short (under 10 s), short (under 30 s), medium (under 1 min), long (under 2 min), extra long (under 4 min) or marathon. The time is worked out from the slope, bends, gaps and obstacles of its pieces.
+Every level gets a length label by itself: very short (under 10 s), short (under 30 s), medium (under 1 min), long (under 2 min), extra long (under 4 min) or marathon. The bot plans and skis the whole level in the background, and its time is the length. It gets five tries. If none of them reach the finish, no length is shown.
 
 ## Editor
 
-A level is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it. "Test from here" starts at the selected piece with some speed. Levels save in the browser as you work. Share gives a code to send to others.
+A level is a chain of pieces. New pieces snap onto the end of the selected one, and everything after a change moves with it. Click a piece in the view or the strip to edit it.. Levels save in the browser as you work. Share gives a code to send to others.
 
 Turns come with signs: a board at the start with the way round, the speed good skis can hold through it and its slope, and arrows along the outside. They stand clear of the run. "Turn signs" switches them off for one turn, and "On all turns" for the whole level.
 
@@ -52,6 +52,7 @@ The buttons above the strip put things on the track:
 
 - Cone, Rock, Tree and Sign go wherever you click, on every part except the finish, the upside down part of a loop, and the spot where the skier starts. Drag them, nudge them with the arrow keys, or use the sliders.
 - A sign shows any message you type, up to 80 letters, and can be turned and resized. Its post is solid. A level can have 40.
+- "Test from here" starts at the picked piece, at the start speed set above it (0 to 200 km/h).
 - Bear walks a path you set. "Add stops" lets you click the track to lengthen the path, and stops can be dragged. It goes there and back, or round, at the speed you pick, and carries on into the pieces next to its own. It keeps off gaps, loops and the finish. Touch one at any speed and it mauls you, which ends the run. A level can have 20.
 - Ramp goes on straights only. Its rotation is free: "Jump" points it up the way you ski, "Landing" turns it to slope down. Side tilt leans it over, which throws you into a roll as you leave it. Its back and sides are solid.
 - Mogul brush heaps up snow where you press and hold: the longer you hold, the higher it gets, up to about a third of its width. Its Flatten setting takes snow away again.
@@ -77,7 +78,8 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/signs.js` | Signs beside turns |
 | `src/cones.js` | Cones that tumble when hit |
 | `src/bears.js` | Bears: looks, walk and attack |
-| `src/length.js` | How long a level takes, and its length label |
+| `src/length.js` | Times levels in the background, and their length labels |
+| `src/snowfall.js` | Snow falling around the camera |
 | `src/blur.js` | Speed blur above 70 km/h |
 | `src/race.js` | One attempt: camera, effects, ghost, checkpoints |
 | `src/effects.js` | Trails that merge where they overlap, lumps of snow, and powder |

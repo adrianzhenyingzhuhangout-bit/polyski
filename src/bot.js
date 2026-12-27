@@ -3,8 +3,8 @@
 import { Vector3 } from '../vendor/three.module.min.js';
 import { TUNE, cornerSpeed } from './physics.js';
 
-export const ROWS = 27; // m/s through cones and rocks
-export const ICY = 23; // and when they stand on ice
+const ROWS = 27; // m/s through cones and rocks
+const ICY = 23; // and when they stand on ice
 
 const A = new Vector3();
 const B = new Vector3();

@@ -30,6 +30,18 @@ export function saveCustom(track) {
 }
 export const deleteCustom = (id) => write('tracks', customTracks().filter((t) => t.id !== id));
 
+// How long levels take the bot, or null for never. The number goes up when the bot changes.
+const TIMES = 'times.1';
+const MOST_TIMES = 400;
+export function timeFor(key) {
+  const t = read(TIMES, {})?.[key];
+  return t === null || Number.isFinite(t) ? t : undefined;
+}
+export function keepTime(key, seconds) {
+  const all = Object.entries({ ...read(TIMES, {}), [key]: seconds });
+  write(TIMES, Object.fromEntries(all.slice(-MOST_TIMES)));
+}
+
 const finite = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
 
 export function bestFor(key) {

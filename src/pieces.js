@@ -4,7 +4,7 @@
 
 const P = {
   steep: { label: 'Steepness', min: -15, max: 40, step: 1, unit: '°' },
-  width: { label: 'Width', min: 6, max: 20, step: 1, unit: ' m' },
+  width: { label: 'Width', min: 3, max: 20, step: 1, unit: ' m' },
   len: { label: 'Length', min: 10, max: 120, step: 2, unit: ' m' },
 };
 
@@ -53,7 +53,7 @@ export const PIECES = {
       dir: { label: 'Exit side', choice: [[-1, 'Left'], [1, 'Right']], def: 1 },
       radius: { label: 'Radius', min: 7, max: 14, step: 1, def: 8, unit: ' m' },
       steep: { ...P.steep, def: 12 },
-      width: { ...P.width, min: 6, max: 12, def: 10 },
+      width: { ...P.width, max: 12, def: 10 },
     },
     walls: true,
   },

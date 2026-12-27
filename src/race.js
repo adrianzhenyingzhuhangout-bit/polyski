@@ -22,12 +22,16 @@ function facing(look, up, out) {
   return out.setFromRotationMatrix(EM.makeBasis(right, new T.Vector3().crossVectors(right, look), look.clone().negate()));
 }
 
+// Milliseconds to spend on planning in a frame: about a third of the time.
+export const slice = (dt) => Math.min(30, Math.max(5, dt * 300));
+
 export class Race {
-  constructor(stage, { bot = false, startPiece = null, ghost = null, tape = null, look = null, onEvent = () => {} } = {}) {
+  constructor(stage, { bot = false, startPiece = null, startSpeed = 18, ghost = null, tape = null, look = null, onEvent = () => {} } = {}) {
     this.stage = stage;
     this.onEvent = onEvent;
     this.ghostData = ghost;
     this.startPiece = startPiece;
+    this.startSpeed = startSpeed; // m/s, from a piece other than the start
     this.sim = new SkierSim(stage.course, stage.mountain.height);
     this.isBot = bot;
     this.replay = tape; // a recorded run to play back instead of reading the keys
@@ -71,14 +75,15 @@ export class Race {
     let speed = 0;
     if (this.startPiece !== null) {
       at = Math.max(4, course.samples.findIndex((s) => s.piece === this.startPiece));
-      if (at > 4) speed = 18;
+      if (at > 4) speed = this.startSpeed;
     }
     sim.reset(course.spawnAt(at), speed);
     sim.startRun(course.gates.filter((g) => g.i < at).length);
     this.practice = at > 4;
     if (this.isBot) {
-      if (this.pilot) this.pilot.rewind(); else this.pilot = new Pilot(sim);
+      this.pilot ??= new Pilot(sim);
       this.patience = 2.5; // seconds to stand there planning, at most
+      this.plan = null;
     }
     this.waiting = !this.isBot && !this.replay;
     this.tape = new Tape();
@@ -120,7 +125,7 @@ export class Race {
 
   update(dt, keys) {
     const { sim } = this;
-    if (this.isBot) this.pilot.work(PLANNING);
+    if (this.isBot) this.pilot.work(slice(dt));
     if (this.waiting && !this.replay) {
       if (keys.up || keys.left || keys.right || keys.down) {
         this.waiting = this.held = false;
@@ -163,17 +168,20 @@ export class Race {
     this.moveCamera(dt);
   }
 
-  // One step of the plan, once there is enough of it.
+  // One step of the plan. If a better one has turned up, changes over to it unless it is too late for that.
   followPlan() {
     const { pilot, steps } = this;
-    if (!steps && !pilot.ready(0) && (this.patience -= DT) > 0) return;
-    if (!pilot.ready(steps || 1)) return;
-    pilot.floor = steps + 60;
-    this.tick(Tape.keys(pilot.codes[steps] || 0));
+    if (!steps && !pilot.done && ((this.patience -= DT) > 0 || !pilot.version)) return;
+    if (this.version !== pilot.version || !this.plan) {
+      this.version = pilot.version;
+      const { codes } = pilot;
+      if (!this.plan || (codes.length > steps && this.plan.every((c, i) => i >= steps || c === codes[i]))) this.plan = codes;
+    }
+    this.tick(Tape.keys(this.plan[steps] || 0));
   }
 
   // The plan ran out short of the finish.
-  get stranded() { return this.isBot && this.pilot.done && this.steps >= this.pilot.codes.length && !this.sim.finished; }
+  get stranded() { return this.isBot && !!this.plan && this.steps >= this.plan.length && !this.sim.finished; }
 
   // One step of a recorded run.
   playTape() {
@@ -467,7 +475,6 @@ export class Race {
 const isSki = (rag, s) => ['tipL', 'tipR', 'talL', 'talR'].some((n) => rag.pt[n] === s.a || rag.pt[n] === s.b)
   && !(['tipL', 'tipR'].some((n) => rag.pt[n] === s.a) && ['talL', 'talR'].some((n) => rag.pt[n] === s.b));
 const COAST = {};
-const PLANNING = 5; // milliseconds a frame
 const ZERO = new T.Vector3();
 const GP = new T.Vector3();
 const GB = new T.Vector3();

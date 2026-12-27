@@ -1,10 +1,10 @@
 // Screens, keys and the frame loop.
 import { Stage } from './stage.js';
-import { Race } from './race.js';
+import { Race, slice } from './race.js';
 import { Editor } from './editor.js';
 import { Sound } from './sound.js';
 import { TRACKS } from './tracks.js';
-import { estimate, lengthOf } from './length.js';
+import { Timer, lengthOf } from './length.js';
 import { gradeIcon, runOutline } from './icons.js';
 import { Wardrobe } from './wardrobe.js';
 import { CHOICES, COLOURS, EXTRAS, cleanLook, randomLook } from './looks.js';
@@ -36,7 +36,8 @@ let admin = false;
 let asking = false; // the PIN was right, but the admin still has to sign in
 let note = '';
 
-const editor = new Editor(stage, { onTest: testRun, onExit: () => { selected = editor.track; tab = 'custom'; note = ''; $('menu').dataset.view = 'levels'; showMenu(); } });
+const timer = new Timer(() => { if (screen === 'menu') showLengths(); else if (screen === 'editor') editor.stats(); });
+const editor = new Editor(stage, { timer, onTest: testRun, onExit: () => { selected = editor.track; tab = 'custom'; note = ''; $('menu').dataset.view = 'levels'; showMenu(); } });
 const online = new Online(() => { if (screen === 'menu') list(); });
 
 const clock = (t) => {
@@ -209,6 +210,7 @@ function list() {
   selected = everywhere.find((t) => t.id === selected.id) || levels[0] || TRACKS[0];
   for (const name of TABS) $('tab-' + name).setAttribute('aria-selected', String(name === tab));
   const focused = $('runs').contains(document.activeElement);
+  bylines = [];
   const rows = levels.map((t) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -219,7 +221,9 @@ function list() {
     dot.title = GRADES[t.grade] || '';
     const name = document.createElement('span');
     name.textContent = t.name;
-    name.append(Object.assign(document.createElement('small'), { className: 'by', textContent: lengthOf(estimate(t)) + (t.by ? `, by ${t.by}` : '') }));
+    const by = Object.assign(document.createElement('small'), { className: 'by' });
+    name.append(by);
+    bylines.push([by, t]);
     const time = document.createElement('small');
     const best = bestFor(trackKey(t));
     time.textContent = t.review ? 'To review' : best ? clock(best.time) : '';
@@ -229,6 +233,8 @@ function list() {
     return b;
   });
   $('runs').replaceChildren(...rows);
+  showLengths();
+  timer.want([selected, ...levels]);
   const on = $('runs').querySelector('[aria-selected=true]');
   on?.scrollIntoView({ block: 'nearest' });
   if (focused) on?.focus();
@@ -244,6 +250,21 @@ function list() {
   $('levels-note').textContent = note || (tab === 'custom' && here === tab && STATUS[online.statusOf(selected)]) || emptyNote();
   adminActions();
   if (screen === 'menu' && race && !sameLevel(before, selected)) preview();
+}
+
+// Under the names, and with the picked level. Levels that are still being timed, or cannot be finished,
+// go without.
+let bylines = [];
+function showLengths() {
+  for (const [el, t] of bylines) {
+    const time = timer.of(t);
+    el.textContent = [time ? lengthOf(time) : '', t.by ? `by ${t.by}` : ''].filter(Boolean).join(', ');
+  }
+  const time = timer.of(selected);
+  const line = $('run-length');
+  if (!line) return;
+  line.hidden = time === null;
+  line.lastElementChild.textContent = time ? `${lengthOf(time)}, about ${roughly(time)}` : 'Timing it';
 }
 
 const STATUS = {
@@ -329,14 +350,20 @@ function preview() {
   race.first = false;
   const { course } = stage;
   const info = document.createElement('p');
-  const line = (k, v) => { const b = document.createElement('b'); b.textContent = v; info.append(k + ' ', b, document.createElement('br')); };
+  const line = (k, v) => {
+    const row = document.createElement('span'), b = document.createElement('b');
+    b.textContent = v;
+    row.append(k + ' ', b);
+    info.append(row);
+    return row;
+  };
   if (GRADES[selected.grade]) line('Difficulty', GRADES[selected.grade]);
-  const takes = estimate(selected);
-  line('Length', `${lengthOf(takes)}, about ${roughly(takes)}`);
+  line('Length', '').id = 'run-length';
   line('Distance', `${course.finish.i - 8} m`);
   line('Drop', `${Math.round(course.samples[8].p.y - course.finish.s.p.y)} m`);
   $('run-info').innerHTML = runOutline(course);
   $('run-info').append(info);
+  showLengths();
 }
 
 const roughly = (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`);
@@ -348,9 +375,9 @@ function play() {
   startRace(selected, null);
 }
 
-function startRace(track, startPiece) {
+function startRace(track, startPiece, startSpeed) {
   const best = bestFor(trackKey(track));
-  setRace({ onEvent: raceEvent, startPiece, ghost: settings.ghost && startPiece === null ? best?.frames : null });
+  setRace({ onEvent: raceEvent, startPiece, startSpeed, ghost: settings.ghost && startPiece === null ? best?.frames : null });
   race.best = best;
   show('race');
   resetHud();
@@ -370,12 +397,12 @@ function watch(track) {
   $('hint').hidden = true;
 }
 
-function testRun(startPiece) {
+function testRun(startPiece, startSpeed) {
   sound.wake();
   editor.close();
   testing = true;
   stage.load(editor.track);
-  startRace(editor.track, startPiece);
+  startRace(editor.track, startPiece, startSpeed);
 }
 
 function leaveRace() {
@@ -410,7 +437,7 @@ function restart() {
   paused = false;
   setEnded(false);
   if (race.replay) { race.restart(); clearKeys(); gates(); $('hud-split').hidden = true; }
-  else if (race.beaten) startRace(track, race.startPiece);
+  else if (race.beaten) startRace(track, race.startPiece, race.startSpeed);
   else { race.restart(); clearKeys(); resetHud(); }
 }
 
@@ -730,6 +757,10 @@ function frame(now) {
     }
     sound.update(screen === 'race' && !paused ? race.sim : null);
   }
+  // Levels get timed while there is time to spare. The skier on the menu comes first, and its plan will do.
+  if (screen === 'menu' && race?.isBot && !race.pilot.timed) {
+    if (race.pilot.done) { race.pilot.timed = true; timer.note(stage.track, race.pilot); }
+  } else if (screen === 'menu' || (screen === 'editor' && editor.settled(now))) timer.work(slice(dt));
   stage.render(settings.blur && race && screen !== 'editor' ? race.motion : null);
 }
 

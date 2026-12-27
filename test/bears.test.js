@@ -6,7 +6,7 @@ import { cleanTrack, decodeTrack, encodeTrack, makePiece, trackKey, MAX_BEARS, M
 import { SkierSim, DT } from '../src/physics.js';
 import { Race } from '../src/race.js';
 import { Bot } from '../src/bot.js';
-import { estimate, lengthOf } from '../src/length.js';
+import { lengthOf } from '../src/length.js';
 import { LOOKS } from '../src/scenery.js';
 import * as T from '../vendor/three.module.min.js';
 
@@ -16,20 +16,6 @@ const hill = (items, o = {}) => cleanTrack({ pieces: [{ ...makePiece('straight',
 test('levels are labelled by how long they take', () => {
   assert.deepEqual([0, 9.9, 10, 29.9, 30, 59.9, 60, 119, 120, 239, 240, 5000].map(lengthOf),
     ['Very short', 'Very short', 'Short', 'Short', 'Medium', 'Medium', 'Long', 'Long', 'Extra long', 'Extra long', 'Marathon', 'Marathon']);
-  for (const track of TRACKS) {
-    const sim = new SkierSim(buildCourse(track));
-    sim.startRun();
-    const bot = new Bot(sim);
-    while (!sim.finished && sim.time < 120) sim.step(bot.think());
-    const guess = estimate(track);
-    assert.ok(Math.abs(guess / sim.time - 1) < 0.15, `${track.id}: ${guess} against ${sim.time}`);
-    assert.equal(lengthOf(guess), lengthOf(sim.time));
-  }
-  const long = cleanTrack({ pieces: Array.from({ length: 120 }, () => makePiece('turn', { angle: 270, radius: 80 })) });
-  assert.equal(lengthOf(estimate(long)), 'Marathon');
-  assert.equal(lengthOf(estimate(cleanTrack({ pieces: [] }))), 'Very short');
-  const climb = cleanTrack({ pieces: Array.from({ length: 4 }, () => makePiece('straight', { len: 120, steep: -15 })) });
-  assert.ok(Number.isFinite(estimate(climb)) && estimate(climb) > 60);
 });
 
 test('bears from a code are tidied, and keep their paths', () => {

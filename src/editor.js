@@ -8,7 +8,7 @@ import { Cones } from './cones.js';
 import { pieceHighlight, itemRing, brushRing, pathMarks, dispose } from './course-mesh.js';
 import { saveCustom } from './store.js';
 import { pieceIcon } from './icons.js';
-import { estimate, lengthOf } from './length.js';
+import { lengthOf } from './length.js';
 
 const $ = (id) => document.getElementById(id);
 const FULL = `A level can have up to ${MAX_ITEMS} cones, rocks, trees, signs, bears and ramps.`;
@@ -22,12 +22,14 @@ const BRUSHES = {
   mogul: { title: 'Mogul brush', width: { label: 'Width', min: 2, max: 8, step: 0.5, unit: ' m' }, ways: ['Raise', 'Flatten'], tip: 'Press and hold on the track. The longer you hold, the higher the snow. Drag beside the track to look around.' },
 };
 const PILE = 1.1; // metres a second under a held brush
+const START = { label: 'Start speed', min: 0, max: 200, step: 5, def: 65, unit: ' km/h' };
 const TALL = 0.3; // how high a mogul can get, as a share of its width
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
 export class Editor {
-  constructor(stage, { onTest, onExit }) {
+  constructor(stage, { timer, onTest, onExit }) {
     this.stage = stage;
+    this.timer = timer;
     this.onTest = onTest;
     this.orbit = { target: new T.Vector3(), yaw: 0.6, pitch: 0.62, dist: 90 };
     this.goal = { target: new T.Vector3(), dist: 90 };
@@ -57,7 +59,9 @@ export class Editor {
     $('ed-undo').onclick = () => this.undo();
     $('ed-redo').onclick = () => this.redo();
     $('ed-test').onclick = () => this.onTest(null);
-    $('ed-test-here').onclick = () => this.onTest(this.sel);
+    $('ed-test-here').onclick = () => this.onTest(this.sel, this.speedAt(this.track.pieces[this.sel]) / 3.6);
+    this.speeds = new WeakMap(); // km/h to test each piece from
+    this.lastSpeed = START.def;
     $('ed-exit').onclick = () => onExit();
     $('ed-share').onclick = () => this.share();
     $('ed-copy').onclick = () => this.copyPiece();
@@ -318,6 +322,7 @@ export class Editor {
     this.standCones();
     this.mark(this.sel);
     if (panel) this.panel();
+    this.stats();
     this.strip();
     this.save();
     this.buttons();
@@ -503,8 +508,7 @@ export class Editor {
     this.mark(this.sel);
     this.save();
     this.buttons();
-    const { samples } = this.stage.course;
-    $('ed-stats').textContent = `${lengthOf(estimate(this.track))}, ${samples.length} m long, ${Math.round(samples[0].p.y - this.stage.course.finish.s.p.y)} m down`;
+    this.stats();
     if (this.bad.size) this.say('The red pieces run into another part of the course.', true);
     else if (this.warned) this.say('');
     this.warned = this.bad.size > 0;
@@ -552,8 +556,9 @@ export class Editor {
     const p = this.track.pieces[this.sel];
     const ice = !!this.brush;
     $('ed-panel').hidden = !p && !this.item && !ice;
-    for (const id of ['ed-left', 'ed-right', 'ed-copy', 'ed-test-here']) $(id).hidden = !!this.item || ice;
+    for (const id of ['ed-left', 'ed-right', 'ed-copy']) $(id).hidden = !!this.item || ice;
     $('ed-delete').hidden = ice;
+    $('ed-from').hidden = !!this.item || ice || !p;
     if (ice) return this.brushPanel();
     if (this.item) return this.itemPanel();
     if (!p) return;
@@ -605,9 +610,29 @@ export class Editor {
       }
     }
     $('ed-params').replaceChildren(...rows);
+    // Not part of the level, so there is nothing to undo
+    $('ed-speed').replaceChildren(this.slider('test-speed', START, this.speedAt(p), (v) => { this.speeds.set(p, v); this.lastSpeed = v; }, false));
     $('ed-left').disabled = this.sel <= 0;
     $('ed-right').disabled = this.sel >= this.track.pieces.length - 1;
   }
+
+  // The length shows up a little after the last change, once the level has been timed.
+  stats() {
+    const { samples, finish } = this.stage.course;
+    const time = this.timer.of(this.track);
+    this.untimed = time === undefined ? performance.now() : 0;
+    $('ed-stats').textContent = `${time ? `${lengthOf(time)}, ` : ''}${samples.length} m long, ${Math.round(samples[0].p.y - finish.s.p.y)} m down`;
+  }
+
+  // Whether it is time to have the level timed.
+  settled(now) {
+    if (!this.untimed || this.drag || this.stroke || now - this.untimed < 700) return false;
+    if (!this.timer.now) this.timer.want([this.track]);
+    return true;
+  }
+
+  // How fast to be going when testing from a piece: what it was set to there, or else anywhere.
+  speedAt(p) { return this.speeds.get(p) ?? this.lastSpeed; }
 
   slider(id, d, value, set, undo = true) {
     const row = document.createElement('label');

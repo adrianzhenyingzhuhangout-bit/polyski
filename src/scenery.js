@@ -66,30 +66,81 @@ export class Mountain {
     this.h = new Float32Array(this.nx * this.nz);
     this.d = new Float32Array(this.nx * this.nz);
     const noise = noise2(pts.length * 7 + 3);
-    const near = 11 + cell * 1.5;
-    for (let iz = 0; iz < this.nz; iz++) {
-      for (let ix = 0; ix < this.nx; ix++) {
+    const { nx, nz, h } = this;
+    const few = pts.filter((_, i) => i % 3 === 0 || i === pts.length - 1);
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
         const x = this.x0 + ix * cell;
         const z = this.z0 + iz * cell;
-        let sum = 0, wsum = 0, best = Infinity, cap = Infinity;
-        for (const { p } of pts) {
+        let sum = 0, wsum = 0, best = Infinity;
+        for (const { p } of few) {
           const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
           const w = 1 / (d2 + 300) ** 1.6;
           sum += p.y * w;
           wsum += w;
           if (d2 < best) best = d2;
-          if (d2 < 40000) cap = Math.min(cap, p.y - 7 + Math.max(0, Math.sqrt(d2) - near) * 0.75);
         }
         const dist = Math.sqrt(best);
         const rise = Math.min(1, Math.max(0, (dist - 45) / 260));
         const ridge = 1 - Math.abs(noise(x / 120, z / 120) * 2 - 1);
-        const h = sum / wsum - 15 + (noise(x / 38, z / 38) - 0.5) * 13 + (noise(x / 15, z / 15) - 0.5) * 4
+        h[iz * nx + ix] = sum / wsum - 15 + (noise(x / 38, z / 38) - 0.5) * 13 + (noise(x / 15, z / 15) - 0.5) * 4
           + rise ** 1.4 * (50 + ridge * ridge * 210);
-        this.h[iz * this.nx + ix] = Math.min(h, cap);
-        this.d[iz * this.nx + ix] = dist;
+        this.d[iz * nx + ix] = dist;
       }
     }
+    this.clear(pts);
+    this.soften();
     this.height = this.height.bind(this);
+  }
+
+  // Keeps the ground below the course. It slopes the way the course does there, so that it can stay
+  // close under a steep one without cutting through it.
+  clear(pts) {
+    const { nx, nz, cell, h } = this;
+    for (const { p, t, r, w } of pts) {
+      const flat = Math.hypot(t.x, t.z) || 1;
+      const slope = flat > 0.5 ? Math.max(-1, Math.min(1, t.y / flat)) : 0; // not in loops
+      const under = p.y - 7 - Math.abs(r.y) * w * 0.5;
+      const near = w / 2 + 2 + cell * 1.5;
+      const ix0 = Math.max(0, Math.ceil((p.x - near - this.x0) / cell)), ix1 = Math.min(nx - 1, (p.x + near - this.x0) / cell);
+      const iz0 = Math.max(0, Math.ceil((p.z - near - this.z0) / cell)), iz1 = Math.min(nz - 1, (p.z + near - this.z0) / cell);
+      for (let iz = iz0; iz <= iz1; iz++) {
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const dx = this.x0 + ix * cell - p.x, dz = this.z0 + iz * cell - p.z;
+          if (dx * dx + dz * dz > near * near) continue;
+          const i = iz * nx + ix;
+          h[i] = Math.min(h[i], under + (slope * (dx * t.x + dz * t.z)) / flat);
+        }
+      }
+    }
+  }
+
+  // Nothing stands up more steeply than this from what is next to it: gentle by the course, cliffs
+  // further out. Works its way over the grid once from each end.
+  soften() {
+    const { nx, nz, cell, h, d } = this;
+    const pull = (i, j, len) => {
+      const most = h[j] + len * cell * (0.95 + Math.min(0.75, Math.max(0, d[i] - 50) / 250));
+      if (h[i] > most) h[i] = most;
+    };
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const i = iz * nx + ix;
+        if (ix) pull(i, i - 1, 1);
+        if (iz) pull(i, i - nx, 1);
+        if (iz && ix) pull(i, i - nx - 1, Math.SQRT2);
+        if (iz && ix < nx - 1) pull(i, i - nx + 1, Math.SQRT2);
+      }
+    }
+    for (let iz = nz - 1; iz >= 0; iz--) {
+      for (let ix = nx - 1; ix >= 0; ix--) {
+        const i = iz * nx + ix;
+        if (ix < nx - 1) pull(i, i + 1, 1);
+        if (iz < nz - 1) pull(i, i + nx, 1);
+        if (iz < nz - 1 && ix < nx - 1) pull(i, i + nx + 1, Math.SQRT2);
+        if (iz < nz - 1 && ix) pull(i, i + nx - 1, Math.SQRT2);
+      }
+    }
   }
 
   // Matches the two triangles drawn for each cell.
@@ -116,10 +167,19 @@ export class Mountain {
     const at = (v, ix, iz) => v.set(this.x0 + ix * cell, this.h[iz * nx + ix], this.z0 + iz * cell);
     const rand = rng(5);
     let k = 0;
+    let bare = 0;
+    // How much rock shows, by how steep it is all around. Going by each triangle would leave a
+    // checkerboard wherever the slope is close to the limit.
+    const rocky = (ix, iz) => {
+      const l = Math.max(0, ix - 1), r = Math.min(nx - 1, ix + 2), f = Math.max(0, iz - 1), b = Math.min(nz - 1, iz + 2);
+      const { h } = this;
+      const gx = (h[iz * nx + r] + h[(iz + 1) * nx + r] - h[iz * nx + l] - h[(iz + 1) * nx + l]) / (2 * (r - l) * cell);
+      const gz = (h[b * nx + ix] + h[b * nx + ix + 1] - h[f * nx + ix] - h[f * nx + ix + 1]) / (2 * (b - f) * cell);
+      return T.MathUtils.smoothstep(Math.hypot(gx, gz), 0.95, 1.3);
+    };
     const tri = () => {
       n.subVectors(B, A).cross(e.subVectors(C, A)).normalize();
-      if (n.y < 0.66) c.copy(rock);
-      else c.copy(low).lerp(snow, Math.min(1, Math.max(0, (n.y - 0.7) / 0.24)));
+      c.copy(low).lerp(snow, Math.min(1, Math.max(0, (n.y - 0.7) / 0.24))).lerp(rock, bare);
       c.multiplyScalar(0.97 + rand() * 0.05);
       for (const v of [A, B, C]) {
         pos.set([v.x, v.y, v.z], k);
@@ -129,6 +189,7 @@ export class Mountain {
     };
     for (let iz = 0; iz < nz - 1; iz++) {
       for (let ix = 0; ix < nx - 1; ix++) {
+        bare = rocky(ix, iz);
         at(A, ix, iz); at(B, ix, iz + 1); at(C, ix + 1, iz); tri();
         at(A, ix + 1, iz + 1); at(B, ix + 1, iz); at(C, ix, iz + 1); tri();
       }
