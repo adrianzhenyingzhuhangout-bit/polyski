@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCourse } from '../src/course.js';
+import { buildCourse, Course, BOARD, CAP, EDGE, WALL_W } from '../src/course.js';
+import { courseMesh } from '../src/course-mesh.js';
 import { cleanTrack, makePiece, SNOW, packMoguls, unpackMoguls } from '../src/pieces.js';
 import { SkierSim, DT, TUNE } from '../src/physics.js';
 import { Cones } from '../src/cones.js';
@@ -443,4 +444,90 @@ test('a body stops almost where it lands, sooner than one that will get up again
   const slide = (how) => { const sim = skier(flat(), 25); const from = sim.p.clone(); sim[how](20, 'landing'); run(sim, 0.9); return sim.p.distanceTo(from); };
   const [dead, down] = [slide('wipe'), slide('crash')];
   assert.ok(dead > 0.3 && dead < 2 && down > 2.5 && down < 6, `${dead} ${down}`);
+});
+
+// Someone thrown at the run: where they are across it and above it, and how fast across and up.
+const thrown = (o, x, h, across, up, time = 0.5) => {
+  const course = buildCourse(cleanTrack({ pieces: [makePiece('straight', { len: 120, steep: 0, width: 12, ...o }), makePiece('straight', { len: 120, steep: 0, width: 12, ...o })] }));
+  const s = course.samples.find((a) => a.piece === 0 && a.m === 40);
+  const sim = new SkierSim(course);
+  sim.startRun();
+  sim.reset({ p: s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, h), f: s.t.clone(), n: s.n.clone() }, 5);
+  sim.v.addScaledVector(s.r, across).addScaledVector(s.n, up);
+  sim.grounded = false;
+  sim.air = 0.3;
+  const at = [];
+  const seen = [];
+  for (let t = 0; t < time; t += DT) {
+    sim.step({});
+    seen.push(...sim.events); sim.events.length = 0;
+    const d = sim.p.clone().sub(s.p);
+    at.push({ x: d.dot(s.r), h: d.dot(s.n) });
+  }
+  return { sim, at, end: at.at(-1), seen: seen.map((e) => `${e.type} ${e.of || e.cause || ''}`) };
+};
+
+test('the path holds you as far as it is drawn, and no further', () => {
+  const half = 6 + EDGE;
+  for (const side of [-1, 1]) {
+    assert.ok(Math.abs(thrown({ walls: false }, side * (half - 0.03), 0.3, 0, 0).end.h) < 0.02, 'held on the very edge');
+    assert.ok(thrown({ walls: false }, side * (half + 0.03), 0.3, 0, 0).end.h < -0.5, 'nothing past it');
+  }
+  // What is drawn: the outermost points of the board
+  const course = buildCourse(cleanTrack({ pieces: [makePiece('straight', { len: 60, steep: 0, width: 12, walls: false })] }));
+  const mesh = courseMesh(course, LOOKS.day, () => -100).userData.picks[0].geometry.attributes.position;
+  const s = course.samples.find((a) => a.piece === 0 && a.m === 30);
+  let wide = 0, low = 0;
+  for (let i = 0; i < mesh.count; i++) {
+    const d = s.p.clone().set(mesh.getX(i), mesh.getY(i), mesh.getZ(i)).sub(s.p);
+    if (Math.abs(d.dot(s.t)) < 0.6) { wide = Math.max(wide, Math.abs(d.dot(s.r))); low = Math.min(low, d.dot(s.n)); }
+  }
+  assert.ok(Math.abs(wide - half) < 0.01 && Math.abs(low + BOARD) < 0.01, `${wide} ${low}`);
+});
+
+test('the board is solid from the side and from below', () => {
+  const side = thrown({ walls: false }, 8, -0.4, -10, 1);
+  assert.ok(side.at.every((o) => o.x > 6 + EDGE - 0.01), `got in to ${Math.min(...side.at.map((o) => o.x))}`);
+  assert.ok(side.seen.includes('wall edge'), side.seen.join());
+  const below = thrown({ walls: false }, 6.3, -4.2, 0, 14);
+  assert.ok(below.at.every((o) => o.h < -BOARD - 1), `${Math.max(...below.at.map((o) => o.h))}`);
+});
+
+test('walls are solid from both sides, and on top', () => {
+  const inside = thrown({ walls: true }, 3, 0.05, 9, 0);
+  const reach = Math.max(...inside.at.map((o) => o.x));
+  assert.ok(Math.abs(reach - (6 - WALL_W - 0.3)) < 0.1, `${reach}`);
+  const outside = thrown({ walls: true }, 9, 0.3, -12, 3);
+  assert.ok(outside.at.every((o) => o.x > 6 + EDGE - 0.1), `got in to ${Math.min(...outside.at.map((o) => o.x))}`);
+  const top = thrown({ walls: true }, 6 - WALL_W / 2, 2, 0, 0, 0.6);
+  assert.ok(Math.abs(top.end.h - CAP) < 0.03, `${top.end.h}`);
+});
+
+test('a wall that starts beside you takes you in, not out', () => {
+  const course = buildCourse(cleanTrack({ pieces: [makePiece('straight', { len: 40, steep: 0, width: 12, walls: false }), makePiece('straight', { len: 120, steep: 0, width: 12, walls: true })] }));
+  const s = course.samples.find((a) => a.piece === 0 && a.m === 20);
+  const sim = new SkierSim(course);
+  sim.startRun();
+  sim.reset({ p: s.p.clone().addScaledVector(s.r, 6.3), f: s.t.clone(), n: s.n.clone() }, 25);
+  run(sim, 2);
+  assert.ok(sim.grounded && sim.mode === 'ski' && Math.abs(sim.hit.x) < 6 && sim.hit.wall);
+});
+
+test('a ramp can stand across the joint of two straights', () => {
+  const two = (m, piece = 0, more = {}) => buildCourse(cleanTrack({ pieces: [0, 1].map((i) => ({ ...makePiece('straight', { len: 60, steep: 0, width: 14, ...(i ? more : {}) }), items: i === piece ? [['ramp', m, 0, 2, 12, 6, 0]] : [] })) }));
+  for (const course of [two(60), two(0, 1)]) {
+    const [o] = course.ramps;
+    const joint = course.samples.find((a) => a.piece === 1 && a.m === 0).s;
+    assert.ok(Math.abs(o.s - joint) < 1.01, `${o.s} ${joint}`);
+    const r = ride(course, 22, 0, 30);
+    assert.ok(r.top > 1.9 && r.air > 0.4, `${r.top}`);
+    // Its height just before and after the joint is one slope
+    const out = Course.hit();
+    const lift = (s, f) => { course.query(course.samples[s].p.clone().addScaledVector(course.samples[s].t, f).addScaledVector(course.samples[s].n, 1), out); return out.lift; };
+    assert.ok(Math.abs(lift(joint - 1, 0.95) - lift(joint, 0.05)) < 0.05 && lift(joint, 0.05) > 0.2);
+  }
+  const { ramps: [narrow] } = two(60, 0, { width: 5 });
+  assert.ok(narrow.side <= 2.501, 'fits the narrower straight');
+  const [before] = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 60 }), items: [['ramp', 60, 0, 2, 12, 6, 0]] }, makePiece('turn')] })).ramps;
+  assert.ok(Math.abs(before.m - 54) < 0.01, 'but not onto a turn');
 });

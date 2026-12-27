@@ -197,8 +197,9 @@ export class Editor {
     for (const i of tries) {
       const s = samples[i];
       if (!s || this.refuse(kind, s)) continue;
-      // All of a ramp has to fit on its straight
-      if (kind === 'ramp' && (s.m < item[4] / 2 || s.m + item[4] / 2 > this.track.pieces[s.piece].len)) continue;
+      // All of a ramp has to fit on the straights there
+      const fits = (o) => o?.run === s.run && this.track.pieces[o.piece]?.type === 'straight';
+      if (kind === 'ramp' && !samples.slice(Math.max(0, Math.floor(i - item[4] / 2)), Math.ceil(i + item[4] / 2)).every(fits)) continue;
       const side = Math.max(0, s.w / 2 - 0.5);
       const spot = { piece: s.piece, m: s.m, x: Math.min(side, Math.max(-side, x)) };
       const near = (o) => o.piece === s.piece && Math.abs(o.m - s.m) < gap * 0.6 && Math.abs(o.x - spot.x) < gap * 0.6;
@@ -755,7 +756,7 @@ export class Editor {
     };
     $('ed-title').textContent = kind[0].toUpperCase() + kind.slice(1);
     const rows = [
-      this.slider('item-along', { label: 'Along the piece', min: o.piece < 0 ? CLEAR : 0, max: s.at(-1).m, step: 0.1, unit: ' m' }, o.m, (v) => place(1, v)),
+      this.slider('item-along', { label: 'Along the piece', min: o.piece < 0 ? CLEAR : 0, max: s.at(-1).m + (kind === 'ramp' ? 1 : 0), step: 0.1, unit: ' m' }, o.m, (v) => place(1, v)),
       this.slider('item-across', { label: 'Left or right', min: -half, max: half, step: 0.1, unit: ' m' }, o.x, (v) => place(2, v)),
     ];
     const size = { rock: { ...ROCK, unit: ' m' }, tree: TREE }[kind];
@@ -793,7 +794,7 @@ export class Editor {
       Object.entries(BEAR).forEach(([k, d], i) => rows.push(this.slider('bear-' + k, d, raw[3 + i], (v) => place(3 + i, v))));
     }
     if (kind === 'ramp') {
-      const most = { length: s.length, width: s[0].w };
+      const most = { length: o.room, width: s[0].w };
       const sizes = Object.entries(RAMP).map(([k, d], i) => (
         this.slider('ramp-' + k, { ...d, max: Math.min(d.max, most[k] ?? d.max) }, raw[3 + i] ?? d.def, (v) => {
           place(3 + i, v);
@@ -868,7 +869,7 @@ export class Editor {
         // Ramps are big, so they move by the spot they were picked up at.
         const o = this.found();
         const spot = o?.l && this.spotAt(e, false);
-        if (o?.l) this.drag.ramp = spot && spot.piece === o.piece ? [o.m - spot.m, o.x - spot.x] : [0, 0];
+        if (o?.l) this.drag.ramp = spot ? [o.s - spot.s, o.x - spot.x] : [0, 0];
       }
     });
     el.addEventListener('pointermove', (e) => {
@@ -936,7 +937,17 @@ export class Editor {
     const spot = drag?.to && this.spotAt(drag.to, !drag.ramp);
     if (drag) drag.to = null;
     if (!spot) return;
-    if (drag.ramp) { spot.m = Math.max(0, spot.m + drag.ramp[0]); spot.x += drag.ramp[1]; }
+    if (drag.ramp) {
+      // Its middle may be on another piece than the pointer. It stops where the straights do.
+      const { samples } = this.stage.course;
+      const s = spot.s + drag.ramp[0];
+      const on = samples[Math.floor(s)];
+      if (on?.run === samples[Math.floor(spot.s)].run && this.track.pieces[on.piece]?.type === 'straight') {
+        spot.piece = on.piece;
+        spot.m = on.m + s - Math.floor(s);
+      } else spot.m = Math.max(0, spot.m + drag.ramp[0]);
+      spot.x += drag.ramp[1];
+    }
     if (!drag.moved) { this.remember(); drag.moved = true; }
     if (drag.stop >= 0) return this.setStop(drag.stop, spot);
     this.moveItem(spot);

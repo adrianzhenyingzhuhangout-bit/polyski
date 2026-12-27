@@ -1,6 +1,6 @@
 // The skier you see: joints posed from the simulation, or handed over to a ragdoll.
 import * as T from '../vendor/three.module.min.js';
-import { Course, SLAB, WALL_H } from './course.js';
+import { Course, BOARD, EDGE, SLAB, WALL_H, WALL_W } from './course.js';
 import { markSkier } from './blur.js';
 import { merge, paint } from './scenery.js';
 import { cleanLook } from './looks.js';
@@ -472,20 +472,20 @@ export class Ragdoll {
     // From behind or below, the back of the run is as solid as the front. What starts out behind it
     // stays there until it is well clear.
     // The other way round as well: what was on top is only being pulled through for a moment.
-    const near = this.course.nearest(o.p, h, 0.1, -SLAB - 0.6, 0.8);
+    const near = this.course.nearest(o.p, h, EDGE, -SLAB - 0.6, 0.8);
     o.back = near && !o.top && (o.back || h.h - v.dot(h.n) < -0.15);
     o.top = near && !o.back;
     if (o.back) {
-      const deep = h.h + SLAB + o.r;
+      const deep = h.h + BOARD + o.r;
       if (deep > 0) land('under', h.n.clone().negate(), deep, 0.05);
-    } else if (this.course.query(o.p, h, 0.1, -1, 2)) {
+    } else if (this.course.query(o.p, h, EDGE, -1, 2)) {
+      const inside = !h.wall || Course.inside(h);
       const r = h.ice ? o.r : o.r * 0.55; // the body presses into the snow
       if (h.block) land('ramp', h.block, h.depth + 0.02, 0.05);
-      else if (h.h < r) land('ground', h.n, r - h.h, h.ice ? 0.036 : 0.1, !h.ice);
-      const edge = h.w / 2 - 0.35;
-      if (h.wall && h.h < WALL_H && Math.abs(h.x) > edge) {
-        const side = Math.sign(h.x);
-        land('wall', h.r.clone().multiplyScalar(-side), Math.abs(h.x) - edge, 0.05);
+      else if (h.h < r && (inside || h.lift > WALL_H)) land('ground', h.n, r - h.h, h.ice ? 0.036 : 0.1, !h.ice);
+      if (h.wall && h.h + h.lift < WALL_H) {
+        const deep = inside ? Math.abs(h.x) - (h.w / 2 - WALL_W - o.r * 0.6) : h.w / 2 + o.r * 0.6 - Math.abs(h.x);
+        if (deep > 0) land('wall', h.r.clone().multiplyScalar(Math.sign(h.x) * (inside ? -1 : 1)), deep, 0.05);
       }
     }
     for (const s of this.near) {

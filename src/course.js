@@ -6,6 +6,11 @@ import { CLEAR, PAINT, SNOW, unpackMoguls, unpackPaint } from './pieces.js';
 const RAD = Math.PI / 180;
 export const WALL_H = 1.1;
 export const SLAB = 1.2;
+// What is drawn is what is solid. All of this is in metres.
+export const EDGE = 0.4; // how far the board goes on past the width of its piece
+export const BOARD = SLAB + 0.15; // from the top of the snow to the underside
+export const WALL_W = 0.28; // walls stand on the outermost part of the width
+export const CAP = WALL_H + 0.14; // the top of the snow on a wall
 const CELL = 8;
 const cellKey = (x, z) => (x + 4096) * 8192 + (z + 4096);
 
@@ -22,7 +27,7 @@ function smooth(a, half) {
 }
 const smooth2 = (a, half) => smooth(smooth(a, Math.ceil(half / 2)), Math.floor(half / 2));
 
-// Shrinks a ramp that is too big for where it stands, and keeps it on its piece.
+// Shrinks a ramp that is too big for where it stands, and keeps it on the straights there, len metres long.
 function fitRamp(m, x, [h, l, w, turned, tilt = 0], len, width) {
   const a = turned * RAD;
   const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
@@ -80,6 +85,7 @@ function layout(track) {
   const signs = [];
   const bears = [];
   const ramps = [];
+  const later = []; // what to put down once all the pieces are there
   const rows = []; // things placed close together, which the skier on the menu passes in one go
   const spots = []; // for each piece, where each metre of it ended up
   let turnsOver = 0; // full pitch rotations made by loops so far
@@ -101,12 +107,26 @@ function layout(track) {
   // Things put down by hand. One past the end of a shortened piece waits there unused.
   const placed = (p, id) => {
     const here = [];
-    const len = spots[id].length;
+    // Ramps can stand across the joint of one straight and the next.
+    const plain = (i) => track.pieces[i]?.type === 'straight';
+    let lo = id, hi = id;
+    while (plain(id) && plain(lo - 1)) lo--;
+    while (plain(id) && plain(hi + 1)) hi++;
+    const span = (a, b) => { let n = 0; for (let i = a; i < b; i++) n += spots[i].length; return n; };
+    const before = span(lo, id), len = span(lo, hi + 1);
+    const metre = (m) => [spots[id][0][0], spots[id][0][1] + Math.max(-before, Math.min(len - before - 1, Math.floor(m)))];
     p.items.forEach(([kind, m, across, ...size], k) => {
       if (kind === 'ramp') {
-        const o = fitRamp(m, across, size, len, p.width);
-        ramps.push({ ...o, at: spots[id][Math.min(len - 1, Math.floor(o.m))], f: o.m % 1, piece: id, k });
-        for (const along of [-1, 0, 1]) here.push({ m: Math.max(0, Math.min(len - 1, o.m + along * o.reach)), x: o.x, r: o.side });
+        let o = fitRamp(m + before, across, size, len, p.width);
+        // No wider than the narrowest straight it stands on
+        let width = p.width;
+        for (let i = lo, from = 0; i <= hi; from += spots[i++].length) {
+          if (from < o.m + o.reach - 0.01 && from + spots[i].length > o.m - o.reach + 0.01) width = Math.min(width, track.pieces[i].width);
+        }
+        if (width < p.width) o = fitRamp(m + before, across, size, len, width);
+        o.m -= before;
+        ramps.push({ ...o, at: metre(o.m), f: o.m - Math.floor(o.m), piece: id, k, room: len });
+        for (const along of [-1, 0, 1]) here.push({ m: Math.max(-before, Math.min(len - before - 1, o.m + along * o.reach)), x: o.x, r: o.side });
         return;
       }
       const at = spots[id][Math.floor(m)];
@@ -127,7 +147,7 @@ function layout(track) {
     for (let i = 0, j; i < here.length; i = j) {
       for (j = i + 1; j < here.length && here[j].m - here[j - 1].m < 3; j++);
       const row = here.slice(i, j);
-      rows.push({ at: spots[id][Math.floor(row[Math.floor(row.length / 2)].m)], w: p.width, row });
+      rows.push({ at: metre(row[Math.floor(row.length / 2)].m), w: p.width, row });
     }
   };
 
@@ -162,8 +182,9 @@ function layout(track) {
       turnsOver += 2 * Math.PI;
       add(14, id, p, () => ({ pitch: pitch + 2 * Math.PI }));
     }
-    if (p.items) placed(p, id);
+    if (p.items) later.push([p, id]);
   });
+  for (const [p, id] of later) placed(p, id);
 
   const end = { width: 14, walls: true };
   add(12, track.pieces.length, end, () => ({ pitch: slope(8) }));
@@ -234,13 +255,17 @@ export class Course {
     };
     this.ramps = ramps.map(place);
     this.rampsOn = new Map();
-    for (const o of this.ramps) this.rampsOn.set(o.piece, [...(this.rampsOn.get(o.piece) || []), o]);
+    for (const o of this.ramps) {
+      o.s = o.i + o.f;
+      const under = samples.slice(Math.max(0, Math.floor(o.s - o.reach)), Math.ceil(o.s + o.reach) + 1).map((s) => s.piece);
+      for (const piece of new Set(under)) this.rampsOn.set(piece, [...(this.rampsOn.get(piece) || []), o]);
+    }
     this.rise = Math.max(0, ...this.ramps.map((o) => o.h + Math.abs(o.e)));
     this.bumps = null; // moguls: a height for every metre along and across
     [track.start, ...track.pieces].forEach((p, i) => { if (p?.moguls) this.pile(i - 1, unpackMoguls(p.moguls)); });
     // Things stand on top of a ramp or mogul that is under them. None hang upside down in a loop.
     const stand = (o) => {
-      const top = this.topAt(o.piece, o.m, o.i + o.f, o.x);
+      const top = this.topAt(o.piece, o.i + o.f, o.x);
       if (!top) return o;
       const n = tilt(o.n.clone(), top, o.t, o.right);
       const t = o.t.clone().addScaledVector(n, -o.t.dot(n)).normalize();
@@ -328,7 +353,7 @@ export class Course {
     const u = s - i;
     const r = TMP.r.copy(a.r).lerp(b.r, u).normalize();
     out.n.copy(a.n).lerp(b.n, u).normalize();
-    out.p.copy(a.p).lerp(b.p, b === a ? 0 : u).addScaledVector(r, x).addScaledVector(out.n, this.topAt(a.piece, a.m + u, s, x)?.h || 0);
+    out.p.copy(a.p).lerp(b.p, b === a ? 0 : u).addScaledVector(r, x).addScaledVector(out.n, this.topAt(a.piece, s, x)?.h || 0);
     return { t: TMP.c.copy(a.t).lerp(b.t, u).normalize(), r };
   }
 
@@ -337,15 +362,22 @@ export class Course {
   }
 
   // Finds the piece of ribbon closest above or below a point. Returns false if there is none.
-  // x is the sideways offset from the centre line, h the height above the surface.
+  // x is the sideways offset from the centre line, h the height above the surface. It looks as far as
+  // `margin` past the width. There is no snow beyond a wall, though: see inside() for that.
   query(p, out, margin = 0, lo = -1, hi = 3) {
     if (!this.nearest(p, out, margin, lo, hi + this.rise)) return false;
     const a = this.samples[out.i];
     if (this.paint.size && this.painted(a.piece, a.m + out.u, out.x)) out.ice = !out.ice;
     if (this.rise) {
-      const top = this.topAt(a.piece, a.m + out.u, out.i + out.u, out.x);
+      const top = this.topAt(a.piece, out.i + out.u, out.x);
       if (top) this.onTop(top, out);
       if (out.h > hi) { out.i = -1; return false; }
+    }
+    // Up on top of a wall
+    if (out.wall && !out.ramp && !out.block && out.h + out.lift > CAP - 0.5 && Math.abs(Math.abs(out.x) - (out.w - WALL_W) / 2) <= WALL_W / 2) {
+      out.h += out.lift - CAP;
+      out.lift = CAP;
+      out.ice = false;
     }
     return true;
   }
@@ -382,6 +414,9 @@ export class Course {
     return out.i >= 0;
   }
 
+  // Which side of the wall this is on, for something close to it.
+  static inside(hit) { return Math.abs(hit.x) < (hit.w - WALL_W) / 2; }
+
   painted(piece, m, x) {
     const mask = this.paint.get(piece);
     if (!mask) return false;
@@ -391,10 +426,10 @@ export class Course {
 
   // The highest ramp over a spot: its height there, its slope along and across the run, and where on
   // it the spot is. Ramps start out flat and level, and curl up and tilt towards the lip.
-  rampAt(piece, m, x) {
+  rampAt(piece, s, x) {
     let best = null;
     for (const o of this.rampsOn.get(piece) || []) {
-      const dm = m - o.m, dx = x - o.x;
+      const dm = s - o.s, dx = x - o.x;
       const l = dm * o.cos + dx * o.sin + o.l / 2, q = dx * o.cos - dm * o.sin;
       if (l < 0 || l > o.l || Math.abs(q) > o.w / 2) continue;
       const h = rampTop(o, l, q);
@@ -406,8 +441,8 @@ export class Course {
   }
 
   // The ramp or mogul on top of the run at a spot, if there is one. s counts metres over the whole course.
-  topAt(piece, m, s, x) {
-    const ramp = this.rampsOn.has(piece) ? this.rampAt(piece, m, x) : null;
+  topAt(piece, s, x) {
+    const ramp = this.rampsOn.has(piece) ? this.rampAt(piece, s, x) : null;
     const bump = this.bumps && this.bumpAt(s, x);
     return bump && bump.h > (ramp?.h ?? 1e-4) ? bump : ramp;
   }
@@ -523,7 +558,7 @@ export class Course {
   }
 
   // On top of whatever is at a spot.
-  stand(s, x) { return s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, this.topAt(s.piece, s.m, s.s, x)?.h || 0); }
+  stand(s, x) { return s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, this.topAt(s.piece, s.s, x)?.h || 0); }
 }
 
 const UP = new Vector3(0, 1, 0);

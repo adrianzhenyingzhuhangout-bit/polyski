@@ -1,6 +1,6 @@
 // Cones that stand until something hits them, then tumble, slide and knock over their neighbours.
 import * as T from '../vendor/three.module.min.js';
-import { Course, WALL_H } from './course.js';
+import { Course, EDGE, WALL_H, WALL_W } from './course.js';
 import { DT } from './physics.js';
 import { merge, paint } from './scenery.js';
 
@@ -130,11 +130,11 @@ export class Cones {
       v.addScaledVector(n, Math.max(0, -into) * (soft ? 0.08 : 0.3));
       q.copy(p).sub(v);
     };
-    if (this.course.query(p, h, 0.2, -1, 2)) {
+    if (this.course.query(p, h, EDGE, -1, 2)) {
       if (h.block) push(h.block, h.depth + 0.02, 0.05);
       else if (h.h < r) push(h.n, r - h.h, h.ice ? 0.008 : 0.14, !h.ice);
-      const edge = h.w / 2 - 0.3;
-      if (h.wall && h.h < WALL_H && Math.abs(h.x) > edge) push(N.copy(h.r).multiplyScalar(-Math.sign(h.x)), Math.abs(h.x) - edge, 0.05);
+      const edge = h.w / 2 - WALL_W;
+      if (h.wall && h.h + h.lift < WALL_H && Math.abs(h.x) > edge) push(N.copy(h.r).multiplyScalar(-Math.sign(h.x)), Math.abs(h.x) - edge, 0.05);
     }
     const y = this.ground(p.x, p.z) + r;
     if (p.y < y) push(UP, y - p.y, 0.12, true);

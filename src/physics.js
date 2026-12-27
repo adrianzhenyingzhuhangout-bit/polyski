@@ -2,7 +2,7 @@
 // The skier is a point at the skis plus an orientation. Skis point where you steer,
 // momentum keeps going where it was, and edge grip pulls the two together.
 import { Vector3, Quaternion, Matrix4 } from '../vendor/three.module.min.js';
-import { Course, WALL_H, SLAB } from './course.js';
+import { Course, WALL_H, WALL_W, EDGE, BOARD } from './course.js';
 
 export const DT = 1 / 120;
 const RAD = Math.PI / 180;
@@ -127,6 +127,7 @@ export class SkierSim {
     this.walking = false;
     this.sample = 0;
     this.scrape = 0;
+    this.within = true; // between the walls, where there are any, and not outside them
     this.events = [];
     this.time = 0;
     this.lastN = spawn.n.clone();
@@ -401,14 +402,16 @@ export class SkierSim {
   collide(dt) {
     const hit = this.hit;
     const { course } = this;
-    const on = !this.backs() && course.query(this.p, hit, 0.15, -1, 3);
+    const on = !this.backs() && course.query(this.p, hit, EDGE, -1, 3);
+    this.within = on && (hit.wall ? this.within || Course.inside(hit) : hit.h > -STEP);
+    const floor = on && (this.within || hit.lift > WALL_H || !hit.wall);
     let contact = false;
     if (on) {
       this.sample = hit.i;
       let vn = this.v.dot(hit.n);
       const held = hit.h > 0 && hit.h < 0.1 && this.air === 0 && this.mode === 'ski' && !hit.ice && !hit.guide && vn < TUNE.cling * dt;
       if (held && vn > 0) { this.v.addScaledVector(hit.n, -vn); vn = 0; }
-      if (held || (hit.h <= 0.02 && vn < 2)) {
+      if (floor && (held || (hit.h <= 0.02 && vn < 2))) {
         // Clipping the edge of a landing from below
         if (hit.h < -0.55 && this.air > 0.2) {
           const speed = this.speed;
@@ -509,20 +512,32 @@ export class SkierSim {
 
   walls(hit, dt) {
     this.scrape = Math.max(0, this.scrape - dt * 5);
-    const edge = hit.w / 2 - 0.8; // room for a leaning body
-    const side = Math.sign(hit.x);
-    if (!hit.wall || hit.h + (hit.lift || 0) > WALL_H || Math.abs(hit.x) < edge) return;
-    const out = this.v.dot(hit.r) * side;
-    this.p.addScaledVector(hit.r, side * edge - hit.x);
-    hit.x = side * edge;
+    if (!hit.wall) return;
+    if (hit.h + (hit.lift || 0) > WALL_H) { this.within = Course.inside(hit); return; }
+    // Either face can be hit: the inner one, or the outer one by someone who is beside the run
+    const edge = this.within ? hit.w / 2 - WALL_W - BESIDE : hit.w / 2 + EDGE;
+    const way = this.within ? 1 : -1;
+    const side = Math.sign(hit.x) * way;
+    const deep = (Math.abs(hit.x) - edge) * way;
+    if (deep < 0) return;
+    // Out through the wall. Where the run gets wider or narrower, its walls do not go straight ahead.
+    const { samples } = this.course;
+    const slant = (samples[hit.i + 1].w - samples[hit.i].w) / 2;
+    const face = C.copy(hit.r).multiplyScalar(side).addScaledVector(hit.t, -slant * way).normalize();
+    const out = this.v.dot(face);
+    const hard = this.v.dot(hit.r) * side; // being funnelled in does not hurt
+    // At once as far as this step went into it. Someone who comes down on it slides off.
+    const back = Math.min(deep, Math.max(0, out) * DT + 0.08);
+    this.p.addScaledVector(hit.r, -side * back);
+    hit.x -= side * back;
     if (out <= 0) return;
-    this.v.addScaledVector(hit.r, -side * out * 1.2);
+    this.v.addScaledVector(face, -out * 1.2);
     this.v.multiplyScalar(1 - Math.min(0.3, out * 0.018));
     const s = this.v.length();
     if (s > 0.1) this.v.multiplyScalar(Math.max(0, 1 - (3 * dt) / s));
     this.scrape = 1;
-    if (out > 1.5) this.events.push({ type: 'wall', impact: out, of: 'wall' });
-    if (this.over(out, 11)) this.crash(out * 1.15, 'wall');
+    if (hard > 1.5) this.events.push({ type: 'wall', impact: hard, of: 'wall' });
+    if (this.over(hard, 11)) this.crash(hard * 1.15, 'wall');
   }
 
   obstacles() {
@@ -588,20 +603,35 @@ export class SkierSim {
     }
   }
 
+  // Hitting the side of the board from beside the run. True if that happened.
+  flank({ x, w, h, r, n }) {
+    const side = Math.sign(x);
+    const into = -this.v.dot(r) * side;
+    const edge = w / 2 + EDGE;
+    const was = h - this.v.dot(n) * DT;
+    if (into <= 0 || Math.abs(x) + into * DT < edge || h > -STEP || h < -BOARD || was > -0.05 || was < -BOARD) return false;
+    this.p.addScaledVector(r, side * edge - x);
+    this.v.addScaledVector(r, side * into * 1.2);
+    if (into > 1.5) this.events.push({ type: 'wall', impact: into, of: 'edge' });
+    if (this.over(into, 7)) this.crash(into * 0.95, 'edge');
+    return true;
+  }
+
   // Hitting the run from behind or below, such as the outside of a loop. True if that happened.
   backs() {
     const { under, v } = this;
     const u = this.up(A);
     const tall = this.mode === 'ski' ? BODY : BODY.slice(0, 1); // someone who is down is as good as flat
     for (const at of tall) {
-      if (!this.course.nearest(B.copy(this.p).addScaledVector(u, at), under, 0.3, -SLAB - 0.6, 0)) continue;
+      if (!this.course.nearest(B.copy(this.p).addScaledVector(u, at), under, EDGE, -BOARD - 0.45, 0)) continue;
       const { n } = under;
+      if (this.flank(under)) return true;
       const into = v.dot(n);
       if (into <= 0) continue;
       // How far the foremost part of the body is from the snow on the other side. All of it has to
       // have been behind that until now, or this is someone landing on it.
       const front = Math.max(...tall.map((h) => C.copy(this.p).addScaledVector(u, h).sub(under.c).dot(n)));
-      const deep = front + SLAB + 0.2;
+      const deep = front + BOARD;
       if (deep <= 0 || front - into * DT > -0.1) continue;
       this.p.addScaledVector(n, -deep);
       v.addScaledVector(n, -into * 1.3);
@@ -621,7 +651,7 @@ export class SkierSim {
       const before = B.copy(this.prev).sub(s.p);
       if (before.dot(s.t) >= 0 || now.dot(s.t) < 0) continue;
       const h = now.dot(s.n);
-      if (h > -0.5 || h < -SLAB - 1.6 || Math.abs(now.dot(s.r)) > s.w / 2 + 0.3) continue;
+      if (h > -STEP || h < -BOARD - BODY[2] || Math.abs(now.dot(s.r)) > s.w / 2 + EDGE) continue;
       const speed = this.v.dot(s.t);
       this.p.addScaledVector(s.t, -now.dot(s.t) - 0.4);
       this.v.addScaledVector(s.t, -speed * 1.2);
@@ -672,6 +702,8 @@ function twin(v) {
 
 const NONE = {};
 const SPOT = { p: new Vector3(), n: new Vector3(), f: new Vector3() };
+const BESIDE = 0.3; // from the middle of the body to its side
+const STEP = 0.25; // skis ride up over an edge no higher than this
 const BODY = [0, 0.9, 1.7]; // feet, middle and head, in metres up from the skis
 const A = new Vector3();
 const B = new Vector3();

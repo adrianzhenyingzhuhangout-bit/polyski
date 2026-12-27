@@ -1,6 +1,6 @@
 // Draws a course: snow ribbon, kerbs, walls, gates, rocks and supports.
 import * as T from '../vendor/three.module.min.js';
-import { WALL_H, SLAB, rampTop } from './course.js';
+import { WALL_H, WALL_W, SLAB, BOARD, EDGE, rampTop } from './course.js';
 import { PAINT, SNOW } from './pieces.js';
 import { merge, paint, treeGeometry } from './scenery.js';
 import { messages, signs } from './signs.js';
@@ -52,14 +52,15 @@ export function courseMesh(course, look, height) {
       const j = Math.floor(i / 2);
       const soft = lump(j, d) * 0.3;
       o[k] = {
-        out: at(d * (w + 0.4), -DEPTH),
+        out: at(d * (w + EDGE), -DEPTH),
         // The edge of the board where there is no wall: a square kerb, straight whatever the snow does
-        kerb: [at(d * (w - 0.2), -0.09), at(d * (w + 0.4), -0.09), at(d * (w + 0.4), -DEPTH), at(d * (w + 0.4), -SLAB - 0.15)], low: at(d * (w + 0.05), -SLAB - 0.15),
+        kerb: [at(d * (w - 0.2), -0.04), at(d * (w + EDGE), -0.04), at(d * (w + EDGE), -DEPTH), at(d * (w + EDGE), -BOARD)],
+        low: at(d * (w + EDGE), -BOARD),
         // Snow is flat, then rounds over and ends in soft lumps short of the kerb, or drifts up against a wall.
-        flat: icy ? at(d * w, 0) : at(d * (w - (wall ? 1 : 0.5) - soft), 0),
-        lip: icy ? at(d * w, 0) : wall ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.16 - soft * 0.5), -0.05),
-        foot: wall && !icy ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.02 - soft * 0.4), -0.12),
-        wall: [at(d * w, -DEPTH), at(d * w, WALL_H), at(d * (w - 0.28), WALL_H), at(d * (w - 0.28), -DEPTH)],
+        flat: icy ? at(d * w, 0) : at(d * (w - (wall ? 0.6 + soft * 0.3 : 0.5 + soft)), 0),
+        lip: icy ? at(d * w, 0) : wall ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.16 - soft * 0.5), -0.02),
+        foot: wall && !icy ? at(d * (w - 0.27), 0.16 + soft * 0.7) : at(d * (w - 0.02 - soft * 0.4), -0.07),
+        wall: [at(d * w, -DEPTH), at(d * w, WALL_H), at(d * (w - WALL_W), WALL_H), at(d * (w - WALL_W), -DEPTH)],
         cap: [at(d * (w + 0.05), WALL_H), at(d * (w - 0.02), WALL_H + 0.14 + soft * 0.2), at(d * (w - 0.26), WALL_H + 0.14 + soft * 0.2), at(d * (w - 0.33), WALL_H)],
       };
     }
@@ -157,7 +158,7 @@ export function courseMesh(course, look, height) {
   const arch = (s, main, trim, check) => {
     const m = new T.Matrix4().makeBasis(s.r, s.n, s.t.clone().negate()).setPosition(s.p);
     const list = [];
-    const w = s.w / 2 + 0.5;
+    const w = s.w / 2 + EDGE + 0.36; // clear of the path
     const box = (x, y, sx, sy, sz, c) => list.push(paint(new T.BoxGeometry(sx, sy, sz).translate(x, y, 0).applyMatrix4(m), c));
     for (const x of [-w, w]) {
       box(x, 2.4, 0.7, 7.2, 0.7, main);
@@ -274,7 +275,7 @@ export class PaintMesh {
       const from = Math.max(0, ((row >> 1) - 1) * SNOW.cols);
       const hilly = !!bumps && bumps.subarray(from, ((row >> 1) + 3) * SNOW.cols).some((h) => h > 0);
       if (!ma && !mb && !hilly) continue;
-      const lim = s.w / 2 - (s.ice ? 0.02 : s.wall ? 0.95 : 0.55);
+      const lim = s.w / 2 - (s.ice ? 0.02 : s.wall ? 0.7 : 0.55);
       const icy = (o, mask, r, c) => o.ice !== (mask?.[(o.m * 2 + (r & 1)) * n + c] === 1);
       // Middles of the cells across this row, with the outer ones stretched to the edge.
       const cells = [];
