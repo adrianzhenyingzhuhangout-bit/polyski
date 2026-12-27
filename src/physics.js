@@ -146,6 +146,13 @@ export class SkierSim {
     this.down = new Set(); // cones already knocked over
   }
 
+  // The same moment of the same run, to try something out from.
+  clone() {
+    const out = Object.create(SkierSim.prototype);
+    for (const [k, v] of Object.entries(this)) out[k] = k === 'course' || k === 'ground' ? v : twin(v);
+    return out;
+  }
+
   get speed() { return this.v.length(); }
   fwd(out) { return out.set(0, 0, -1).applyQuaternion(this.q); }
   up(out) { return out.set(0, 1, 0).applyQuaternion(this.q); }
@@ -645,6 +652,15 @@ function spin(q, w, dt) {
   if (len < 1e-6) return;
   Q.setFromAxisAngle(E.copy(w).divideScalar(len), len * dt);
   q.premultiply(Q).normalize();
+}
+
+// A copy that shares nothing with the original.
+function twin(v) {
+  if (typeof v !== 'object' || v === null) return v;
+  if (v.clone) return v.clone();
+  if (v instanceof Set) return new Set(v);
+  if (Array.isArray(v)) return v.map(twin);
+  return Object.fromEntries(Object.entries(v).map(([k, o]) => [k, twin(o)]));
 }
 
 const NONE = {};

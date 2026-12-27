@@ -722,7 +722,7 @@ function frame(now) {
       if (screen === 'race') {
         hud();
         if (race.sim.mode === 'wiped' && !race.replay && !ended && !race.sim.finished && race.over > race.cardAt) wiped();
-      } else if (race.endAt !== undefined || (race.replay ? race.replay.done : race.sim.mode === 'wiped')) {
+      } else if (race.endAt !== undefined || (race.replay ? race.replay.done : race.sim.mode === 'wiped' || race.stranded)) {
         // The backdrop skier goes round again
         race.endAt = (race.endAt ?? 2) - dt;
         if (race.endAt < 0) { delete race.endAt; race.restart(); }

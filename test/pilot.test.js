@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TRACKS } from '../src/tracks.js';
+import { buildCourse } from '../src/course.js';
+import { cleanTrack, decodeTrack, makePiece } from '../src/pieces.js';
+import { DT, SkierSim } from '../src/physics.js';
+import { Pilot } from '../src/pilot.js';
+import { Race } from '../src/race.js';
+import { Tape } from '../src/replay.js';
+import { Bot } from '../src/bot.js';
+import { LOOKS, Mountain } from '../src/scenery.js';
+import * as T from '../vendor/three.module.min.js';
+
+// The plain bot falls on each of these.
+const HARD = [
+  'POLYSKI1.eyJuYW1lIjoiSGFyZCA0NTI5IiwidGhlbWUiOiJkYXkiLCJwaWVjZXMiOlt7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NTAsInN0ZWVwIjoyMn0seyJ0eXBlIjoibG9vcCIsImRpciI6LTEsInJhZGl1cyI6OSwic3RlZXAiOjEzfSx7InR5cGUiOiJ0dXJuIiwiZGlyIjotMSwiYW5nbGUiOjYzLCJyYWRpdXMiOjYxLCJiYW5rIjo0Mywic3RlZXAiOjIxLCJ3aWR0aCI6MTAsIml0ZW1zIjpbWyJjb25lIiw5LDMuMTFdLFsiYmVhciIsMTcsMS4zMiwxLDE2LDAsW1szLDNdXV0sWyJ0cmVlIiwzNiwtMS4yLDAuOV1dfSx7InR5cGUiOiJjaGVja3BvaW50Iiwic3RlZXAiOjEwLCJ3aWR0aCI6OX0seyJ0eXBlIjoic3RyYWlnaHQiLCJsZW4iOjMyLCJzdGVlcCI6MjYsIndpZHRoIjoxNCwid2FsbHMiOnRydWV9LHsidHlwZSI6Imp1bXAiLCJsaXAiOjEsImdhcCI6MjgsImRyb3AiOjgsInN0ZWVwIjoxNywid2lkdGgiOjE2fSx7InR5cGUiOiJjaGVja3BvaW50Iiwic3RlZXAiOjEyLCJ3aWR0aCI6MTN9LHsidHlwZSI6ImNoZWNrcG9pbnQiLCJzdGVlcCI6MTMsIndpZHRoIjoxNH1dfQ',
+  'POLYSKI1.eyJuYW1lIjoiSGFyZCA0NTI4IiwidGhlbWUiOiJkYXkiLCJwaWVjZXMiOlt7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NTAsInN0ZWVwIjoyMn0seyJ0eXBlIjoic3RyYWlnaHQiLCJsZW4iOjg3LCJzdGVlcCI6OX0seyJ0eXBlIjoidHVybiIsImRpciI6LTEsImFuZ2xlIjoxODcsInJhZGl1cyI6NDYsImJhbmsiOjIxLCJzdGVlcCI6MjAsIndpZHRoIjoxNiwid2FsbHMiOmZhbHNlLCJpdGVtcyI6W1sicm9jayIsNDYsMS42NywwLjk1XSxbImJlYXIiLDEzNywtNi4zNCwxLDE2LDAsW1stMywzXV1dXX0seyJ0eXBlIjoidHVybiIsImFuZ2xlIjo2OCwicmFkaXVzIjo2MywiYmFuayI6Nywic3RlZXAiOjExLCJ3aWR0aCI6OSwiaWNlIjp0cnVlLCJpdGVtcyI6W1sicm9jayIsNjEsLTEuNjYsMC42N10sWyJ0cmVlIiwxMSwzLjA5LDAuOV1dfSx7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6OTAsInN0ZWVwIjoxNiwid2lkdGgiOjE1LCJ3YWxscyI6dHJ1ZSwiaXRlbXMiOltbInRyZWUiLDEyLC0wLjg5LDAuOV0sWyJjb25lIiw4MSwtNi4yN10sWyJiZWFyIiw1OCw1LjM3LDEsMTMsMCxbWzgsLTZdXV0sWyJyYW1wIiw3OCwtMi43MSwyLjEsMTIuNDcsNi43LDAsMF0sWyJyb2NrIiwxOCwzLjI2LDEuMzldXX0seyJ0eXBlIjoic3RyYWlnaHQiLCJsZW4iOjc2LCJzdGVlcCI6MjYsIndpZHRoIjoxMSwid2FsbHMiOnRydWV9LHsidHlwZSI6InR1cm4iLCJkaXIiOi0xLCJhbmdsZSI6MTI0LCJyYWRpdXMiOjI3LCJiYW5rIjoxMiwic3RlZXAiOjgsIndpZHRoIjoxNSwid2FsbHMiOmZhbHNlfSx7InR5cGUiOiJ0dXJuIiwiYW5nbGUiOjE4MCwicmFkaXVzIjo1MiwiYmFuayI6MjgsInN0ZWVwIjoxOCwid2lkdGgiOjEwLCJ3YWxscyI6ZmFsc2UsIml0ZW1zIjpbWyJiZWFyIiwxNDcsMy4zNiwxLDQsMCxbWy02LDNdXV0sWyJjb25lIiwzNywtMC42N10sWyJjb25lIiwxMjgsLTAuMDldLFsicm9jayIsMTUsMS45NSwwLjY0XV19LHsidHlwZSI6InN0cmFpZ2h0IiwibGVuIjo1Nywic3RlZXAiOjd9XX0',
+  'POLYSKI1.eyJuYW1lIjoiSGFyZCA1NTAxIiwidGhlbWUiOiJkYXkiLCJwaWVjZXMiOlt7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NTAsInN0ZWVwIjoyMn0seyJ0eXBlIjoibG9vcCIsInJhZGl1cyI6OSwic3RlZXAiOjEzfSx7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NzEsInN0ZWVwIjoxMiwid2lkdGgiOjE1fSx7InR5cGUiOiJ0dXJuIiwiZGlyIjotMSwiYW5nbGUiOjM3LCJyYWRpdXMiOjM4LCJiYW5rIjozMywic3RlZXAiOjExLCJ3aWR0aCI6MTMsIndhbGxzIjpmYWxzZSwiaXRlbXMiOltbImNvbmUiLDE3LDEuNjZdLFsiY29uZSIsMTAsMS4wNF1dfSx7InR5cGUiOiJ0dXJuIiwiYW5nbGUiOjEyNywicmFkaXVzIjozOSwiYmFuayI6MzgsInN0ZWVwIjoxNiwid2lkdGgiOjE0fSx7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NTksInN0ZWVwIjoyMiwid2lkdGgiOjExLCJ3YWxscyI6dHJ1ZSwiaXRlbXMiOltbInRyZWUiLDI3LDMuOTgsMC45XSxbImNvbmUiLDI3LDIuODddXX0seyJ0eXBlIjoic3RyYWlnaHQiLCJsZW4iOjc0LCJzdGVlcCI6MzIsIml0ZW1zIjpbWyJjb25lIiw1NiwtMi45OF0sWyJjb25lIiwxOSwzLjE1XSxbInRyZWUiLDI0LC0zLjY1LDAuOV0sWyJjb25lIiwyMCwzLjUxXV19LHsidHlwZSI6InR1cm4iLCJhbmdsZSI6ODgsInJhZGl1cyI6NjMsImJhbmsiOjMwLCJzdGVlcCI6MjAsIndpZHRoIjoxM30seyJ0eXBlIjoiY2hlY2twb2ludCIsInN0ZWVwIjoxMCwid2lkdGgiOjE1fSx7InR5cGUiOiJ0dXJuIiwiZGlyIjotMSwiYW5nbGUiOjEyMywicmFkaXVzIjo0MywiYmFuayI6Nywid2lkdGgiOjgsIml0ZW1zIjpbWyJjb25lIiw3NywtMS4yNl0sWyJjb25lIiw2NiwtMS45M10sWyJjb25lIiw2OSwtMC44M10sWyJiZWFyIiw0MCwtMC43OSwxLDE0LDAsW1stMiwwXV1dLFsiY29uZSIsMTcsMC41NF1dfSx7InR5cGUiOiJqdW1wIiwibGlwIjo5LCJnYXAiOjE2LCJkcm9wIjo1LCJzdGVlcCI6MzEsIndpZHRoIjoxMX0seyJ0eXBlIjoiYnVtcHMiLCJjb3VudCI6MiwiaGVpZ2h0IjowLjYzMjc1Mjc4NDgyMjQ4NjgsInN0ZWVwIjoxMSwid2lkdGgiOjEzfSx7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NDQsInN0ZWVwIjoxMCwid2lkdGgiOjExLCJ3YWxscyI6dHJ1ZX0seyJ0eXBlIjoidHVybiIsImFuZ2xlIjoxMDAsInJhZGl1cyI6MzQsImJhbmsiOjM3LCJzdGVlcCI6MTksIndpZHRoIjoxNSwiaXRlbXMiOltbInNpZ24iLDQzLC02LjE5LDEsMCwiIl0sWyJjb25lIiw1MCw1LjMyXSxbInJvY2siLDM0LDAuNywwLjk0XSxbInNpZ24iLDMxLDUuNzYsMSwwLCIiXSxbInJvY2siLDI3LDIuOSwxLjA4XV19XX0',
+  'POLYSKI1.eyJuYW1lIjoiSGFyZCA2NTA3IiwidGhlbWUiOiJkYXkiLCJwaWVjZXMiOlt7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NTAsInN0ZWVwIjoyMn0seyJ0eXBlIjoidHVybiIsImRpciI6LTEsImFuZ2xlIjo2MiwicmFkaXVzIjo0NSwiYmFuayI6MzMsInN0ZWVwIjoxMywid2lkdGgiOjExLCJ3YWxscyI6ZmFsc2UsIml0ZW1zIjpbWyJyb2NrIiwyMSwtNC4wNywwLjc5XSxbImNvbmUiLDMxLDMuNTRdXX0seyJ0eXBlIjoic3RyYWlnaHQiLCJsZW4iOjUxLCJzdGVlcCI6MTMsIml0ZW1zIjpbWyJjb25lIiwyMiwxLjgyXSxbInNpZ24iLDMxLC00LjE2LDEsMCwiIl0sWyJyYW1wIiwzMywtMC41MiwxLjk2LDEyLjYxLDQuNTYsMCwwXSxbInJvY2siLDQ1LC0yLjE5LDEuMjhdXX0seyJ0eXBlIjoic3RyYWlnaHQiLCJsZW4iOjg3LCJzdGVlcCI6MjUsIndpZHRoIjoxNCwid2FsbHMiOnRydWUsIml0ZW1zIjpbWyJyYW1wIiwzMiwtMS45NywyLjQ1LDEwLjA2LDgsMCwwXSxbInNpZ24iLDIzLC00LjY2LDEsMCwiIl0sWyJyYW1wIiw3OSwtMC4zNiwyLjI5LDguNjksNy40LDAsMF1dfSx7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NzksInN0ZWVwIjoxMiwid2lkdGgiOjksIml0ZW1zIjpbWyJyb2NrIiw3MiwxLjE5LDEuMzRdLFsiY29uZSIsNDYsMl1dfSx7InR5cGUiOiJzdHJhaWdodCIsImxlbiI6NDQsInN0ZWVwIjo4LCJ3aWR0aCI6MTQsIndhbGxzIjp0cnVlLCJpdGVtcyI6W1siYmVhciIsMTIsMy4yOCwxLDcsMCxbWy01LDNdXV0sWyJyb2NrIiwzNCwzLjM4LDEuMV0sWyJyb2NrIiwzNiwtMS40OCwwLjddLFsiY29uZSIsMTIsLTUuODddLFsidHJlZSIsMTMsMC45MywwLjldXX0seyJ0eXBlIjoidHVybiIsImFuZ2xlIjo4NywicmFkaXVzIjozMSwiYmFuayI6MTYsInN0ZWVwIjoxOSwid2lkdGgiOjE0fSx7InR5cGUiOiJjaGVja3BvaW50Iiwic3RlZXAiOjE0fV19',
+].map(decodeTrack);
+
+function plan(track, options) {
+  const course = buildCourse(track);
+  const sim = new SkierSim(course, new Mountain(course).height);
+  sim.startRun();
+  const pilot = new Pilot(sim, options);
+  while (!pilot.done) pilot.work(50);
+  return { pilot, sim };
+}
+
+test('a plan gets down runs the plain bot falls on, and playing its keys gives the same run', () => {
+  for (const track of [...HARD, ...TRACKS]) {
+    const { name } = track;
+    const { pilot, sim } = plan(track);
+    const plain = sim.clone();
+    const bot = new Bot(plain, { pace: 0.92 });
+    for (let i = 0; i < 120 * 90 && !plain.finished && plain.mode !== 'wiped'; i++) plain.step(bot.think());
+    assert.equal(plain.finished, TRACKS.includes(track), name);
+    assert.ok(pilot.made, `${name} has no plan`);
+    for (const code of pilot.codes) sim.step(Tape.keys(code));
+    assert.ok(sim.finished, name);
+  }
+});
+
+test('a copy of the simulation shares nothing with the original', () => {
+  const { sim } = plan(TRACKS[0]);
+  const copy = sim.clone();
+  const before = JSON.stringify([sim.p, sim.v, sim.q, sim.time, sim.hit, [...sim.down], sim.splits]);
+  for (let i = 0; i < 600; i++) copy.step({ up: true, left: i % 90 < 30 });
+  assert.equal(JSON.stringify([sim.p, sim.v, sim.q, sim.time, sim.hit, [...sim.down], sim.splits]), before);
+});
+
+test('the skier on the menu follows the plan to the finish, lap after lap', () => {
+  for (const track of [HARD[0], HARD[1], TRACKS[3]]) {
+    const course = buildCourse(track);
+    const stage = { course, look: LOOKS.day, mountain: new Mountain(course), scene: new T.Scene(), camera: new T.PerspectiveCamera(), focus: new T.Vector3() };
+    let ends = 0;
+    const race = new Race(stage, { bot: true, onEvent: (e) => { if (e.type === 'finish') ends++; } });
+    for (let lap = 1; lap <= 2; lap++) {
+      for (let i = 0; i < 60 * 120 && ends < lap; i++) race.update(1 / 60, {});
+      assert.equal(ends, lap);
+      race.restart();
+    }
+  }
+});
+
+test('a level that cannot be done ends the plan instead of planning forever', () => {
+  const { pilot } = plan(cleanTrack({ pieces: [makePiece('straight', { len: 20, steep: -15 }), makePiece('jump', { gap: 60, lip: 0 }), makePiece('straight')] }), { tries: 100 });
+  assert.equal(pilot.made, false);
+});

@@ -15,6 +15,7 @@ export class Bot {
   constructor(sim, { pace = 1 } = {}) {
     this.sim = sim;
     this.pace = pace;
+    this.side = 0; // metres to keep to the right of the usual line
     this.at = 0;
     this.keys = { left: false, right: false, up: false, down: false };
     this.rest = 0;
@@ -82,6 +83,10 @@ export class Bot {
     if (row) A.copy(row.p);
 
     else this.dodge(i, v);
+    if (this.side) {
+      const room = ahead.w / 2 - 1.2, x = B.copy(A).sub(ahead.p).dot(ahead.r);
+      A.addScaledVector(ahead.r, Math.max(-room, Math.min(room, x + this.side)) - x);
+    }
 
     if (!sim.grounded) {
       const land = samples[Math.min(samples.length - 1, i + Math.round(6 + v * 0.4))];
