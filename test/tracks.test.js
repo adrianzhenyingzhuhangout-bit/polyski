@@ -235,7 +235,7 @@ test('arrows and WASD both ski, whatever the keyboard layout', () => {
 });
 
 test('community levels that come with the game load as they were shared', () => {
-  assert.ok(COMMUNITY.length >= 7);
+  assert.ok(COMMUNITY.length >= 10);
   const all = [...TRACKS, ...COMMUNITY];
   assert.equal(new Set(all.map((t) => t.id)).size, all.length);
   for (const t of COMMUNITY) {
