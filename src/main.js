@@ -60,13 +60,18 @@ function setEnded(on) {
   document.body.classList.toggle('ended', on);
 }
 
-// Music belongs to the menus: not to a level, nor to building one, nor to a tab nobody is looking at.
-function lobby() { sound.music(screen === 'menu' && !document.hidden); }
+// Music is for the menus, and for levels too if that is switched on. There is none while building one, or in
+// a tab nobody is looking at.
+function lobby() {
+  const level = screen === 'race';
+  sound.music(!document.hidden && (screen === 'menu' || (level && settings.levelMusic)), level && !document.hidden);
+}
 
 function show(name) {
   screen = name;
   document.body.dataset.screen = name;
   lobby();
+  if (name === 'race') sound.rewind(); // only plays there if it is to start over with the level
   reveal(document.body);
   $('card').hidden = true;
   paused = false;
@@ -569,6 +574,7 @@ function pause(on) {
   if (on) {
     card({ title: 'Paused', text: '', buttons: [['Resume', () => pause(false), true], ...(race.saved && !race.replay ? [['Last checkpoint', backToCheckpoint]] : []), [race.replay ? 'Watch from the start' : 'Restart', restart], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
     $('card-sound').hidden = false;
+    $('card-tune').hidden = !settings.levelMusic;
   } else $('card').hidden = true;
 }
 
@@ -582,7 +588,7 @@ function card({ title, big = '', text = '', diff = [], buttons, low = false }) {
     if (main) b.className = 'main';
     return b;
   }));
-  $('card-sound').hidden = true;
+  $('card-sound').hidden = $('card-tune').hidden = true;
   $('card').classList.toggle('low', low);
   $('card').hidden = false;
 }
@@ -743,32 +749,34 @@ $('share-copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('share-code').value); b.textContent = 'Copied'; } catch { $('share-code').select(); b.textContent = 'Press Ctrl+C to copy'; }
   setTimeout(() => { b.textContent = 'Copy code'; }, 1800);
 };
-for (const [id, key] of [['set-sound', 'sound'], ['set-ghost', 'ghost'], ['set-high', 'high'], ['set-blur', 'blur'], ['set-touch', 'touch']]) {
+for (const [id, key] of [['set-sound', 'sound'], ['set-ghost', 'ghost'], ['set-high', 'high'], ['set-blur', 'blur'], ['set-touch', 'touch'], ['set-level-music', 'levelMusic']]) {
   $(id).checked = key === 'touch' ? touchOn() : settings[key];
   $(id).onchange = () => {
     settings[key] = $(id).checked;
-    if (key === 'sound') loud(settings.sound ? settings.volume || 1 : settings.volume, settings.sound);
+    if (key === 'sound') loud(settings.sound && !settings.volume && !settings.music ? { volume: 1, music: 1 } : {});
     saveSettings();
     if (key === 'high') { stage.setQuality(settings.high); preview(); }
     if (key === 'touch') document.body.classList.toggle('touch', touchOn());
   };
 }
 
-// How loud everything is, from 0 to 1. There is a slider on the menu and one on the pause card.
-const VOLUMES = [$('set-volume'), $('card-volume')];
-function loud(volume, on = volume > 0) {
-  Object.assign(settings, { volume, sound: on });
-  sound.set(on ? volume : 0);
+// How loud the effects and the music are, from 0 to 1. Both have a slider on the menu and one on the pause
+// card. The box switches all of it off, and moving any slider switches it on again.
+const VOLUMES = [['set-volume', 'volume'], ['card-volume', 'volume'], ['set-music', 'music'], ['card-music', 'music']].map(([id, key]) => [$(id), key]);
+function loud(change = {}) {
+  Object.assign(settings, change);
+  const on = settings.sound;
+  sound.set(on ? settings.volume : 0, on ? settings.music : 0);
   $('set-sound').checked = on;
-  for (const el of VOLUMES) {
-    el.value = on ? Math.round(volume * 100) : 0;
-    el.setAttribute('aria-valuetext', `${el.value}%`);
-    el.nextElementSibling.textContent = `${el.value}%`;
+  for (const [el, key] of VOLUMES) {
+    el.value = Math.round(settings[key] * 100);
+    el.setAttribute('aria-valuetext', on ? `${el.value}%` : 'Off');
+    el.nextElementSibling.textContent = on ? `${el.value}%` : 'Off';
   }
 }
-for (const el of VOLUMES) {
-  el.oninput = () => loud(el.value / 100);
-  el.onchange = () => { saveSettings(); sound.wake(); sound.tone(660); }; // to hear how loud that is
+for (const [el, key] of VOLUMES) {
+  el.oninput = () => loud({ [key]: el.value / 100, sound: true });
+  el.onchange = () => { saveSettings(); sound.wake(); if (key === 'volume') sound.tone(660); }; // to hear how loud that is
 }
 
 // ---- Frame loop ----
@@ -822,7 +830,7 @@ function frame(now) {
   stage.render(settings.blur && race && screen !== 'editor' ? race.motion : null);
 }
 
-loud(settings.volume, settings.sound);
+loud();
 stage.setQuality(settings.high);
 document.body.classList.toggle('touch', touchOn());
 showMenu();

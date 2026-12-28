@@ -45,7 +45,9 @@
   </div>
   <div class="row toggles home">
     <label class="check"><input type="checkbox" id="set-sound"> Sound</label>
-    <label class="volume">Volume <input type="range" id="set-volume" min="0" max="100" step="5"><output></output></label>
+    <label class="check"><input type="checkbox" id="set-level-music"> Music on levels</label>
+    <label class="volume">Effects <input type="range" id="set-volume" min="0" max="100" step="5"><output></output></label>
+    <label class="volume">Music <input type="range" id="set-music" min="0" max="100" step="5"><output></output></label>
     <label class="check"><input type="checkbox" id="set-ghost"> Ghost</label>
     <label class="check"><input type="checkbox" id="set-high"> High detail</label>
     <label class="check"><input type="checkbox" id="set-blur"> Speed blur</label>
@@ -88,7 +90,8 @@
   <div id="card-diff" class="diff"></div>
   <p id="card-text"></p>
   <div class="row" id="card-actions"></div>
-  <label id="card-sound" class="volume" hidden>Volume <input type="range" id="card-volume" min="0" max="100" step="5"><output></output></label>
+  <label id="card-sound" class="volume" hidden>Effects <input type="range" id="card-volume" min="0" max="100" step="5"><output></output></label>
+  <label id="card-tune" class="volume" hidden>Music <input type="range" id="card-music" min="0" max="100" step="5"><output></output></label>
 </section>
 
 <div id="editor">

@@ -26,7 +26,7 @@ Then go to http://localhost:8080.
 
 "Touch buttons" on the menu puts four buttons on the screen for left, right, down and up. They come on by themselves on phones and tablets, and stay off on computers, until you tick or untick the box yourself. Hold several at once, or slide from one to the next.
 
-WASD does the same as the arrows everywhere, by where the keys are on the keyboard. The volume can be set on the menu and on the pause card.
+WASD does the same as the arrows everywhere, by where the keys are on the keyboard. Effects and music each have a volume, on the menu and on the pause card. "Music on levels" starts the menu music over with every level instead of fading it out.
 
 Every arrow leans the skier, on the snow and off it.
 
@@ -96,7 +96,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/effects.js` | Trails that merge where they overlap, lumps of snow, and powder |
 | `src/confetti.js` | Confetti for a new personal best |
 | `src/replay.js` | Records the keys held on each step, to play a best run back exactly |
-| `music/lobby.mp3` | The music on the menus. The sound setting and volume cover it too. `src/sound.js` plays it |
+| `music/lobby.mp3` | The music on the menus. It has its own volume, and can be set to play on levels as well. `src/sound.js` plays it |
 | `src/editor.js` | Track editor |
 | `src/community.js` | Community levels that come with the game, as codes. Add one there with its difficulty, maker and length |
 | `src/keys.js` | Arrows and WASD |

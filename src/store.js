@@ -19,7 +19,7 @@ function write(name, value) {
 }
 
 // `touch` stays null, and goes by the device each time, until someone picks for themselves.
-export const settings = { sound: true, volume: 1, ghost: true, high: true, blur: true, first: false, touch: null, ...read('settings', {}) };
+export const settings = { sound: true, volume: 1, music: null, levelMusic: false, ghost: true, high: true, blur: true, first: false, touch: null, ...read('settings', {}) };
 
 // Whether this is a phone or a tablet, not a computer that happens to have a touch screen as well.
 export function handheld(nav = globalThis.navigator ?? {}, coarse = !!globalThis.matchMedia?.('(pointer: coarse)').matches) {
@@ -30,6 +30,7 @@ export function handheld(nav = globalThis.navigator ?? {}, coarse = !!globalThis
 }
 export const touchOn = () => settings.touch ?? handheld();
 if (!(settings.volume >= 0 && settings.volume <= 1)) settings.volume = 1;
+if (!(typeof settings.music === 'number' && settings.music >= 0 && settings.music <= 1)) settings.music = settings.volume; // there was one volume for both
 export const saveSettings = () => write('settings', settings);
 
 export const customTracks = () => [].concat(read('tracks', [])).map(cleanTrack).filter(Boolean);

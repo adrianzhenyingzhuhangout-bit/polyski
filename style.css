@@ -26,8 +26,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px solid var(--line); background: #fff; font-size: 16px; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
-.volume { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; } .volume[hidden] { display: none; }
-.volume input { flex: 1; width: 110px; min-width: 0; height: 24px; margin: 0; accent-color: var(--red); cursor: pointer; }
+.volume { display: grid; grid-template-columns: 3.4em 1fr 2.8em; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; } .volume[hidden] { display: none; }
+.volume input { width: 100%; min-width: 0; height: 24px; margin: 0; accent-color: var(--red); cursor: pointer; }
 .volume output { width: 2.8em; text-align: right; font-variant-numeric: tabular-nums; }
 .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--red); }
 
@@ -80,7 +80,7 @@ h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 #run-info p span { display: block; } #run-info p span[hidden] { display: none; }
 #run-info b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .small button { font-size: 15px; padding: 0 14px; }
-.toggles { gap: 0 16px; font-size: 15px; }
+.toggles { gap: 0 16px; font-size: 15px; } .toggles .volume { flex: 0 0 100%; max-width: 320px; }
 
 /* Racing */
 #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; }
@@ -136,7 +136,7 @@ body.ended #hud-buttons, body:has(#card:not([hidden])) #touch { display: none !i
 #card-big:empty, #card-text:empty { display: none; }
 #card-text { margin: 4px 0 14px; color: var(--soft); white-space: pre-line; }
 #card .row { justify-content: center; margin-top: 12px; }
-#card-sound { justify-content: center; margin-top: 10px; } #card-sound input { flex: 0 1 180px; }
+:is(#card-sound, #card-tune) { max-width: 300px; margin: 0 auto; } #card-sound { margin-top: 10px; }
 
 /* Editor */
 #editor header { position: fixed; inset: 0 0 auto; display: flex; gap: 6px; padding: 8px 12px; background: rgb(255 255 255 / .97); overflow-x: auto; }
