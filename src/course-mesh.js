@@ -132,6 +132,16 @@ export function courseMesh(course, look, height) {
     if (!same(i, i - 1)) face(a);
     if (!same(i + 1, i + 2)) face(b);
   }
+  // The wall across the back of the start, in between the ones down the sides.
+  {
+    const s = samples[0], w = s.w / 2 - WALL_W;
+    const line = (d, h, x = w) => [-x, x].map((q) => s.p.clone().addScaledVector(s.t, d).addScaledVector(s.r, q).addScaledVector(s.n, h));
+    const band = (rows, c) => rows.slice(1).forEach((b, i) => base.quad(rows[i][0], rows[i][1], b[1], b[0], c, 0));
+    const top = WALL_H + 0.17;
+    band([line(-0.02, -DEPTH), line(-0.02, WALL_H), line(WALL_W, WALL_H), line(WALL_W, -DEPTH)], second);
+    band([line(-0.05, WALL_H), line(0.02, top), line(0.26, top), line(0.33, WALL_H)], snowA);
+    band([line(0.27, 0.26), line(0.7, 0.002)], snowA); // drifted up against it
+  }
   const ribbon = base.mesh(new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide }));
   const picks = [ribbon];
   if (samples.some((s) => s.ice)) {

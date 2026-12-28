@@ -135,6 +135,8 @@ export class Cones {
       else if (h.h < r) push(h.n, r - h.h, h.ice ? 0.008 : 0.14, !h.ice);
       const edge = h.w / 2 - WALL_W;
       if (h.wall && h.h + h.lift < WALL_H && Math.abs(h.x) > edge) push(N.copy(h.r).multiplyScalar(-Math.sign(h.x)), Math.abs(h.x) - edge, 0.05);
+      const back = Course.atBack(h);
+      if (back > 0) push(N.copy(h.t), back, 0.05);
     }
     const y = this.ground(p.x, p.z) + r;
     if (p.y < y) push(UP, y - p.y, 0.12, true);

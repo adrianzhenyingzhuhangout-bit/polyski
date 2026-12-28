@@ -608,3 +608,34 @@ test('a piece can have its sides raised or lowered', () => {
   assert.ok(Math.min(...slide(30)) < 4 && Math.max(...slide(30)) < 5.3, 'in ' + Math.min(...slide(30)));
   assert.ok(slide(-30).at(-1) > 6.5, 'out ' + slide(-30).at(-1));
 });
+
+test('the wall behind the start stops whoever goes back up, and hurts at speed', () => {
+  const course = buildCourse({ pieces: [makePiece('straight', { len: 60, steep: 8 })] });
+  const run = (speed, keys, steps = 600) => {
+    const sim = new SkierSim(course, () => -1e4);
+    const at = course.spawnAt(5);
+    at.f.negate(); // facing uphill
+    sim.reset(at, speed);
+    sim.startRun();
+    const events = [];
+    let least = Infinity;
+    for (let i = 0; i < steps; i++) {
+      sim.step(keys);
+      events.push(...sim.events.splice(0));
+      least = Math.min(least, sim.p.clone().sub(course.samples[0].p).dot(course.samples[0].t));
+    }
+    return { sim, events, least };
+  };
+  const walk = run(2, { up: true });
+  assert.ok(walk.least > 0.5 && walk.least < 2.5, `got to ${walk.least} m`);
+  assert.equal(walk.sim.mode, 'ski');
+  const fast = run(20, {}, 120);
+  assert.ok(fast.least > 0.2, `got to ${fast.least} m`);
+  assert.ok(fast.events.some((e) => e.type === 'crash' || e.type === 'wipe'));
+  // Nothing is different where the run starts
+  const sim = new SkierSim(course);
+  sim.reset(course.spawnAt(4));
+  sim.startRun();
+  for (let i = 0; i < 60; i++) sim.step({});
+  assert.ok(!sim.events.some((e) => e.type === 'wall') && sim.p.clone().sub(course.samples[4].p).dot(course.samples[4].t) >= 0);
+});

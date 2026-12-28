@@ -460,6 +460,10 @@ export class Course {
   // Which side of the wall this is on, for something close to it.
   static inside(hit) { return Math.abs(hit.x) < (hit.w - WALL_W) / 2; }
 
+  // How deep something is in the wall across the back of the start, where the run begins, if it takes up
+  // `room` metres. Below 0 anywhere else.
+  static atBack(hit, room = 0) { return hit.h + hit.lift < WALL_H ? WALL_W + room - hit.i - hit.u : -1; }
+
   // The paint on a spot: 0 for none.
   painted(piece, m, x) {
     const mask = this.paint.get(piece);

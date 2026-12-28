@@ -458,6 +458,7 @@ export class SkierSim {
       }
       if (hit.block) this.bump(hit);
       this.walls(hit, dt);
+      this.back(hit);
     }
     this.onTop = contact || (floor && hit.h > -STEP);
     if (!contact) {
@@ -561,6 +562,18 @@ export class SkierSim {
     this.scrape = 1;
     if (knock > 1.5) this.events.push({ type: 'wall', impact: knock, of: 'wall' });
     if (this.over(knock, 11)) this.crash(knock * 1.15, 'wall');
+  }
+
+  // The wall behind the start, which stops ski tips as well as whoever is on them.
+  back(hit) {
+    const deep = Course.atBack(hit, this.mode === 'ski' ? TIPS : BESIDE);
+    if (deep <= 0 || !this.within) return;
+    const into = -this.v.dot(hit.t);
+    this.p.addScaledVector(hit.t, Math.min(deep, Math.max(0, into) * DT + 0.08));
+    if (into <= 0) return;
+    this.v.addScaledVector(hit.t, into * 1.2);
+    if (into > 1.5) this.events.push({ type: 'wall', impact: into, of: 'wall' });
+    if (this.over(into, 11)) this.crash(into * 1.15, 'wall');
   }
 
   obstacles() {
@@ -726,6 +739,7 @@ function twin(v) {
 const NONE = {};
 const SPOT = { p: new Vector3(), n: new Vector3(), f: new Vector3() };
 const BESIDE = 0.3; // from the middle of the body to its side
+const TIPS = 0.9; // and to the end of the skis
 const STEP = 0.25; // skis ride up over an edge no higher than this
 const BODY = [0, 0.9, 1.7]; // feet, middle and head, in metres up from the skis
 const A = new Vector3();

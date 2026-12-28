@@ -503,6 +503,8 @@ export class Ragdoll {
         const deep = inside ? Math.abs(h.x) - (h.w / 2 - WALL_W - o.r * 0.6) : h.w / 2 + o.r * 0.6 - Math.abs(h.x);
         if (deep > 0) land('wall', h.r.clone().multiplyScalar(Math.sign(h.x) * (inside ? -1 : 1)), deep, 0.05);
       }
+      const back = Course.atBack(h, o.r * 0.6);
+      if (inside && back > 0) land('wall', h.t.clone(), back, 0.05);
     }
     for (const s of this.near) {
       d2.subVectors(o.p, s.p);
