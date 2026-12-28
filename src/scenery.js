@@ -46,6 +46,26 @@ function noise2(seed) {
   };
 }
 
+// There is no run between the two sides of a jump, so these stand in for it: a line of places from the lip
+// to the landing, wider than the run and dipping further below it the further out they are.
+const FLAT = { y: 0 };
+const VALLEY = 14, ROOM = 9; // metres down in the middle, and to either side
+function overJumps({ runs, samples }) {
+  const out = [];
+  for (let i = 1; i < runs.length; i++) {
+    const a = samples[runs[i - 1].last], b = samples[runs[i].first];
+    const t = b.p.clone().sub(a.p), n = Math.max(2, Math.ceil(t.length() / 3));
+    const w = Math.max(a.w, b.w) + ROOM * 2;
+    const dir = t.clone().normalize();
+    for (let k = 0; k <= n; k++) {
+      const p = a.p.clone().addScaledVector(t, k / n);
+      p.y -= VALLEY * Math.sin((Math.PI * k) / n);
+      out.push({ p, t: dir, r: FLAT, w, curve: 0 });
+    }
+  }
+  return out;
+}
+
 // A height grid that follows the course down the valley, always stays clear below it,
 // and rises into mountains on either side.
 export class Mountain {
@@ -68,6 +88,7 @@ export class Mountain {
     const noise = noise2(pts.length * 7 + 3);
     const { nx, nz, h } = this;
     const few = pts.filter((_, i) => i % 3 === 0 || i === pts.length - 1);
+    const jumps = overJumps(course);
     for (let iz = 0; iz < nz; iz++) {
       for (let ix = 0; ix < nx; ix++) {
         const x = this.x0 + ix * cell;
@@ -80,6 +101,7 @@ export class Mountain {
           wsum += w;
           if (d2 < best) best = d2;
         }
+        for (const { p } of jumps) best = Math.min(best, (p.x - x) ** 2 + (p.z - z) ** 2);
         const dist = Math.sqrt(best);
         const rise = Math.min(1, Math.max(0, (dist - 45) / 260));
         const ridge = 1 - Math.abs(noise(x / 120, z / 120) * 2 - 1);
@@ -89,6 +111,7 @@ export class Mountain {
       }
     }
     this.clear(pts);
+    this.clear(jumps);
     this.soften();
     this.height = this.height.bind(this);
   }

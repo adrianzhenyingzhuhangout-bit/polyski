@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { COMMUNITY } from '../src/community.js';
 import { TRACKS } from '../src/tracks.js';
 import { buildCourse } from '../src/course.js';
 import { cleanTrack, decodeTrack, makePiece } from '../src/pieces.js';
@@ -170,6 +171,26 @@ test('the ground stays under steep courses without spikes in it', () => {
     }
     for (let i = 0; i < m.h.length - m.nx - 1; i++) {
       if (i % m.nx < m.nx - 1) assert.ok(Math.abs(m.h[i] - m.h[i + 1]) < m.cell * 1.75 && Math.abs(m.h[i] - m.h[i + m.nx]) < m.cell * 1.75);
+    }
+  }
+});
+
+test('no hill, tree or boulder comes between the two sides of a jump', () => {
+  const jumps = (gap, drop, lip, dir) => cleanTrack({ pieces: [makePiece('straight', { len: 60, steep: 30 }), makePiece('jump', { gap, drop, lip }),
+    makePiece('turn', { dir, angle: 160, radius: 30, steep: 12 }), makePiece('jump', { gap, drop, lip, width: 20 }), makePiece('straight')] });
+  const made = [];
+  for (const gap of [10, 35, 60]) for (const drop of [2, 20, 40]) for (const lip of [-10, 18]) for (const dir of [-1, 1]) made.push(jumps(gap, drop, lip, dir));
+  for (const track of [...made, ...TRACKS, ...COMMUNITY]) {
+    const course = buildCourse(track), m = new Mountain(course);
+    for (let i = 1; i < course.runs.length; i++) {
+      const a = course.samples[course.runs[i - 1].last], b = course.samples[course.runs[i].first];
+      for (let k = 0; k <= 20; k++) {
+        for (const x of [-1, -0.5, 0, 0.5, 1]) {
+          const p = a.p.clone().lerp(b.p, k / 20).addScaledVector(a.r, x * (a.w / 2 + 6));
+          assert.ok(p.y - m.height(p.x, p.z) > 4, `${track.name} at ${k / 20}: ${p.y - m.height(p.x, p.z)}`);
+          assert.ok(m.sample(m.d, p.x, p.z) < 19, `${track.name}: trees could grow there`);
+        }
+      }
     }
   }
 });
