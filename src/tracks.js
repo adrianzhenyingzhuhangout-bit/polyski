@@ -1,6 +1,6 @@
 // Built-in runs. test/tracks.test.js has the bot ski each one
 // to prove it can be finished.
-import { PAINT, SNOW, fromRows, makePiece as m, packMoguls, packPaint, rowsPiece, shapeKey } from './pieces.js';
+import { SNOW, fromRows, makePiece as m, packMoguls, rowsPiece, shapeKey } from './pieces.js';
 import { RUNS } from './runs.js';
 
 const L = -1;
@@ -14,16 +14,6 @@ const loop = (dir, radius, steep, o) => m('loop', { dir, radius, steep, ...o });
 const bumps = (count, height, steep, o) => m('bumps', { count, height, steep, ...o });
 const wide = { width: 16, walls: true };
 const open = (width, o) => ({ width, walls: false, ...o });
-
-// Soil on all of a piece, but for a ribbon of snow `clear` metres across that winds from side to side.
-function ribbon(len, clear, sway, wave) {
-  const mask = new Uint8Array(PAINT.cols * len * 2);
-  for (let r = 0; r < len * 2; r++) {
-    const middle = Math.sin((r / 2 / wave) * 2 * Math.PI) * sway;
-    for (let c = 0; c < PAINT.cols; c++) if (Math.abs((c + 0.5) * PAINT.cell - 10 - middle) > clear / 2) mask[r * PAINT.cols + c] = 1;
-  }
-  return { paint2: packPaint(mask) };
-}
 
 // Rows of moguls, every other row half a step over.
 function moguls(len, width, gap, tall) {
@@ -121,17 +111,6 @@ const LEVELS = [
     ],
   },
   {
-    id: 'mud-and-glass', name: 'Mud and Glass', theme: 'day', grade: 'single', by: 'Claude',
-    pieces: [
-      straight(50, 26, open(12)), straight(100, 20, open(16, ribbon(100, 4.5, 3, 60))), turn(R, 80, 50, 16, 36, { width: 8, ice: true }),
-      jump(2, 22, 8, 28, open(10)), straight(30, 24, open(10)), turn(L, 120, 42, 14, 46, { width: 8, ice: true }),
-      check(16, open(10)), straight(40, 28, open(9)), straight(12, 22, open(9, { soil: true })), jump(4, 24, 9, 28, open(9)),
-      straight(110, 22, open(14, ribbon(110, 3.6, 3.2, 50))), turn(L, 60, 60, 14, 40, open(8, { ice: true })), turn(R, 60, 60, 14, 40, open(8, { ice: true })),
-      check(18, open(9)), straight(60, 30, open(8)), turn(R, 150, 34, 15, 42, open(7)), straight(60, 18, open(7, { ice: true, curve: -12 })),
-      turn(L, 90, 40, 14, 34, open(8)), straight(120, 22, open(14, ribbon(120, 3.2, 3.6, 48))), jump(6, 32, 13, 30, open(10)), straight(40, 22, open(10)),
-    ],
-  },
-  {
     id: 'widowmaker', name: 'Widowmaker', theme: 'sunset', grade: 'double', by: 'Claude',
     pieces: [
       straight(60, 36, open(6)), jump(8, 42, 20, 36, open(6)), straight(40, 8, open(6)), turn(R, 170, 32, 12, 48, open(4)), straight(30, 24, open(5)),
@@ -142,22 +121,6 @@ const LEVELS = [
       turn(R, 130, 48, 10, 50, open(5, { ice: true })), bumps(3, 1.2, 14, open(4)),
       check(10, open(5)), straight(50, 38, open(4)), jump(12, 54, 26, 38, open(6)), straight(56, 5, open(5)), turn(L, 90, 32, 11, 46, open(4)),
       turn(R, 190, 26, 11, 48, open(4)), straight(40, 28, open(3)), jump(5, 28, 12, 28, open(5)), straight(40, 14, open(5)),
-    ],
-  },
-  {
-    id: 'no-mans-land', name: "No Man's Land", theme: 'night', grade: 'double', by: 'Claude',
-    pieces: [
-      straight(50, 28, open(8)),
-      straight(100, 16, open(11, { ...moguls(100, 10, 8, 18), items: [['tree', 20, -2.5, 0.9], ['tree', 36, 2.5, 0.9], ['tree', 52, -1, 0.9], ['bear', 66, -4, 1, 16, 0, [[0, 8]]], ['tree', 82, 3, 0.9], ['tree', 84, -3, 0.9]] })),
-      turn(R, 110, 32, 12, 42, open(5)), straight(24, 26, open(5)), jump(6, 31, 14, 30, open(6)), straight(30, 8, open(5)),
-      check(12, open(6)), straight(110, 16, open(12, ribbon(110, 3, 2.4, 55))), turn(L, 130, 58, 10, 50, open(6, { ice: true })), straight(36, 24, open(6)),
-      loop(R, 10, 14, { width: 6 }), jump(-6, 25, 14, 28, open(6)), straight(44, 6, open(5)),
-      check(10, open(6)), turn(R, 190, 36, 12, 50, open(5)),
-      straight(56, 18, open(8, { items: [['bear', 18, -2.5, 1, 12, 0, [[0, 5]]], ['bear', 38, 2.5, 1, 14, 0, [[0, -5]]]] })), jump(7, 33, 16, 28, open(6)),
-      straight(50, 6, open(5)), turn(L, 100, 34, 12, 46, open(6)),
-      check(12, open(5)), straight(40, 28, open(5)), loop(L, 11, 14, { width: 5 }), straight(36, 8, open(5)), turn(R, 140, 34, 12, 46, open(5)),
-      straight(80, 22, open(12, ribbon(80, 3.2, 1.6, 70))), jump(9, 44, 20, 34, open(6)), straight(46, 7, open(5)), turn(L, 220, 30, 11, 48, open(5)),
-      straight(40, 28, open(3)), jump(4, 28, 12, 30, open(5)), straight(40, 14, open(5)),
     ],
   },
 ];
