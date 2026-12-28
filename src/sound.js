@@ -75,15 +75,7 @@ export class Sound {
   }
 
   // Takes the music to as loud as it should be.
-  fade(time, loud = this.playing) { this.level.gain.setTargetAtTime(loud ? MUSIC * curve(this.tune) : 0, this.ctx.currentTime, time); }
-
-  // Back to the first note, by way of a short dip so that it does not click.
-  rewind() {
-    if (!this.playing) return;
-    this.fade(0.05, false);
-    clearTimeout(this.dip);
-    this.dip = setTimeout(() => { this.song.currentTime = 0; this.fade(0.05); }, 250);
-  }
+  fade(time) { this.level.gain.setTargetAtTime(this.playing ? MUSIC * curve(this.tune) : 0, this.ctx.currentTime, time); }
 
   // How loud the effects and the music are, each from 0, silent, to 1.
   set(volume, tune) {

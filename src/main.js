@@ -71,7 +71,6 @@ function show(name) {
   screen = name;
   document.body.dataset.screen = name;
   lobby();
-  if (name === 'race') sound.rewind(); // only plays there if it is to start over with the level
   reveal(document.body);
   $('card').hidden = true;
   paused = false;
