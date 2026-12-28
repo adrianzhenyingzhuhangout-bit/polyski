@@ -90,7 +90,7 @@ export class Skier {
     this.joints = newJoints();
     this.target = newJoints();
     this.poleDir = { L: V(0, -0.5, 0.86), R: V(0, -0.5, 0.86) };
-    this.s = { crouch: 0.35, leanF: 0, leanS: 0, slip: 0, roll: 0, air: 0, push: 0, phase: 0, speed: 0, walk: 0, step: 0, stride: 0, sink: 0 };
+    this.s = { crouch: 0.35, leanF: 0, leanS: 0, slip: 0, roll: 0, air: 0, push: 0, phase: 0, speed: 0, walk: 0, step: 0, stride: 0, sink: 0, loose: 0 };
     this.unseen = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     this.body = [this.torso, this.hips, this.head, ...this.bibs, ...['L', 'R'].flatMap((s) => [this.parts[s].upper, this.parts[s].shoulder])].map((o) => [o, o.material]);
   }
@@ -118,6 +118,7 @@ export class Skier {
     const h = sim.hit;
     const room = h.wall && !air && h.x * sim.leanS > 0 ? clamp((h.w / 2 - Math.abs(h.x) - 0.6) / 1.2, 0.15, 1) : 1;
     ease('roll', room * (air ? sim.leanS * 0.3 : sim.leanS * lerp(0.2, 0.62, clamp(sim.speed / 24, 0, 1)) + Math.sin(clamp(sim.slip, -1.4, 1.4)) * 0.32), 10);
+    ease('loose', (sim.loose || 0) * clamp(1.4 - Math.abs(sim.slip) * 3, 0, 1), 16);
     ease('push', sim.pushing, 8);
     // Skis float higher with speed. Landings go in deep, and come back up slowly without a bounce.
     const deep = air || sim.hit.ice || sim.hit.soil || sim.mode !== 'ski' ? 0
@@ -135,7 +136,7 @@ export class Skier {
 
   pose(p, q, s = this.s) {
     const j = this.target;
-    const { roll, leanF, leanS, slip, air, walk = 0, step = 0 } = s;
+    const { roll, leanF, leanS, slip, air, walk = 0, step = 0, loose = 0 } = s;
     const push = s.push * (1 - walk);
     // Leaning back on the snow, both poles are held out ahead and dug in.
     const brace = Math.max(0, -leanF) * (1 - air) * (1 - walk) * clamp(s.speed / 2, 0, 1) * clamp(1.5 - Math.abs(slip) * 1.6, 0, 1);
@@ -145,7 +146,8 @@ export class Skier {
     // The body sways after a hit, but not when looking through its eyes.
     const wob = (s.first ? 0 : s.shake || 0) * Math.sin(s.phase * 2.3) * 0.25;
     const height = lerp(0.96, 0.52, c) - push * 0.05 * (1 + beat) + walk * 0.03 * Math.cos(step * 2);
-    const phi = roll + wob + walk * 0.07 * Math.sin(step);
+    // With a ski out over the edge, the weight shifts to the other one.
+    const phi = roll + wob - loose * 0.2 + walk * 0.07 * Math.sin(step);
     j.pelvis.set(Math.sin(phi) * height, 0.1 + Math.cos(phi) * height,
       c * 0.26 - leanF * 0.14 * (1 + air) + (leanF < 0 ? -leanF * 0.16 : 0));
 
@@ -166,11 +168,13 @@ export class Skier {
       const foot = j['fo' + side].set(wide * k, 0.1 + push * Math.max(0, beat * k) * 0.08, lead);
       // Walking: each foot swings forward while lifted, then stays planted as the body passes over it.
       const swingUp = Math.max(0, Math.sin(step) * k) * walk;
-      foot.y += swingUp * 0.26;
+      const hang = Math.max(0, loose * k);
+      foot.y += swingUp * 0.26 - hang * 0.1;
+      foot.x += hang * 0.05 * k;
       foot.z += Math.cos(step) * k * 0.31 * walk;
       ik(hip, foot, LEG, V(k * 0.12, 0.1, -1), j['kn' + side]);
       const splay = (push * 0.25 + walk * 0.16) * k;
-      const ski = V(Math.sin(splay), air * leanF * -0.12 + swingUp * 0.1, -Math.cos(splay)).normalize();
+      const ski = V(Math.sin(splay), air * leanF * -0.12 + swingUp * 0.1 - hang * 0.1, -Math.cos(splay)).normalize();
       j['tip' + side].copy(foot).addScaledVector(ski, 0.95).add(V(0, -0.085, 0));
       j['tal' + side].copy(foot).addScaledVector(ski, -0.75).add(V(0, -0.085, 0));
 
@@ -269,6 +273,7 @@ export class Skier {
 }
 
 const UP = V(0, 1, 0);
+const OVER = 1.4; // how far past the width a body is still brought back from
 const AHEAD = new T.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 3);
 const TURN = new T.Quaternion();
 
@@ -404,6 +409,7 @@ export class Ragdoll {
     // Knocked down by the back of the run: the ski tips may be in it already
     const back = course.nearest(this.centre, this.hit, 0.1, -SLAB - 0.8, -SLAB * 0.8);
     for (const n in this.pt) this.pt[n].back = back;
+    this.inner = course.nearest(this.centre, this.hit, OVER, -1, 4) && (!this.hit.wall || Course.inside(this.hit)); // between the walls
     this.hold = null; // { part, at }: a joint something has hold of
     this.impact = 0;
     this.burst = new T.Vector3(0, 1e6, 0); // where it last threw up snow
@@ -414,7 +420,11 @@ export class Ragdoll {
 
   // onTop says that whoever this body belongs to is on top of the run. Then no part of it can be
   // underneath, or it would hang there, kicking for ever. The same goes if most of the body is on top.
-  step(dt, tether = null, onTop = false) {
+  // `within` says the same about being between the walls. A fast body is through a wall in one step, so it is
+  // this that tells which side of it to go back to, and not where each part happens to be.
+  step(dt, tether = null, onTop = false, within = null) {
+    if (within !== null) this.inner = within;
+    else if (this.course.nearest(this.centre, this.hit, EDGE, -1, 4) && (!this.hit.wall || this.hit.h > WALL_H)) this.inner = !this.hit.wall || Course.inside(this.hit);
     this.onTop = onTop || !!(this.pt.pelvis.top && this.pt.chest.top);
     const d = V();
     this.impact = 0;
@@ -492,14 +502,17 @@ export class Ragdoll {
     if (o.back) {
       const deep = h.h + BOARD + o.r;
       if (deep > 0) land('under', h.n.clone().negate(), deep, 0.05);
-    } else if (this.course.query(o.p, h, EDGE, this.onTop ? -SLAB - 0.6 : -1, 2)) {
-      const inside = !h.wall || Course.inside(h);
+    } else if (this.course.query(o.p, h, this.inner ? OVER : EDGE, this.onTop ? -SLAB - 0.6 : -1, 2) && (h.wall || Math.abs(h.x) <= h.w / 2 + EDGE)) {
+      const inside = !h.wall || this.inner || Course.inside(h);
+      const trunk = o === this.pt.pelvis || o === this.pt.chest;
       const r = h.ice ? o.r : o.r * 0.55; // the body presses into the snow
       const out = h.w / 2 + EDGE - Math.abs(h.x);
       if (this.onTop && !h.wall && h.h < -0.25 && out < -h.h) land('edge', h.r.clone().multiplyScalar(Math.sign(h.x)), out + o.r * 0.6, 0.05); // dangling over the edge
       else if (h.block) land('ramp', h.block, h.depth + 0.02, 0.05);
       else if (h.h < r && (inside || h.lift > WALL_H)) land('ground', h.n, r - h.h, h.ice ? 0.036 : 0.1, !h.ice);
-      if (h.wall && h.h + h.lift < WALL_H) {
+      const high = h.h + h.lift;
+      if (h.wall && this.inner && !trunk && high < WALL_H && high > WALL_H - 0.35 && !Course.inside(h)) land('wall', h.n, WALL_H - high, 0.05); // an arm or a leg over the top
+      else if (h.wall && (high < WALL_H || (this.inner && trunk))) {
         const deep = inside ? Math.abs(h.x) - (h.w / 2 - WALL_W - o.r * 0.6) : h.w / 2 + o.r * 0.6 - Math.abs(h.x);
         if (deep > 0) land('wall', h.r.clone().multiplyScalar(Math.sign(h.x) * (inside ? -1 : 1)), deep, 0.05);
       }

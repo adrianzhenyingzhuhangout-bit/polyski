@@ -32,7 +32,7 @@ Every arrow leans the skier, on the snow and off it.
 
 In the air the arrows are for lining up the landing: holding one for a second turns you about 60 degrees. Let go and the spin dies down. A full flip takes a very long fall.
 
-On landing it is the height you fall that hurts, not how fast you are going forward. Coming down askew only costs speed, unless you land on your back or head. Running into a rock below about 45 km/h only takes most of your speed. Hard landings, walls, trees and rocks at speed knock you down, which costs speed and a second or two. Hit anything else before you are back on your skis and the run is over. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running, and the body still hits whatever is in its way, checkpoints and the finish included. It stops almost where it lands, though. The path is solid exactly where it is drawn: it holds you up to the outer edge of the coloured strip, and its sides, underside and walls can be hit from any direction. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
+On landing it is the height you fall that hurts, not how fast you are going forward. Coming down askew only costs speed, unless you land on your back or head. Running into a rock below about 45 km/h only takes most of your speed. Hard landings, walls, trees and rocks at speed knock you down, which costs speed and a second or two. Hit anything else before you are back on your skis and the run is over. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running, and the body still hits whatever is in its way, checkpoints and the finish included. It stops almost where it lands, though. The path is solid exactly where it is drawn: it holds you up to the outer edge of the coloured strip, and its sides, underside and walls can be hit from any direction. Each ski is held up by itself, so with one out over the edge you can still steer back, with less grip, and any further out you tip off sideways. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
 
 ## Skier
 
@@ -96,6 +96,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/effects.js` | Trails that merge where they overlap, lumps of snow, and powder |
 | `src/confetti.js` | Confetti for a new personal best |
 | `src/replay.js` | Records the keys held on each step, to play a best run back exactly |
+| `music/lobby.mp3` | The music on the menus. The sound setting and volume cover it too. `src/sound.js` plays it |
 | `src/editor.js` | Track editor |
 | `src/community.js` | Community levels that come with the game, as codes. Add one there with its difficulty, maker and length |
 | `src/keys.js` | Arrows and WASD |

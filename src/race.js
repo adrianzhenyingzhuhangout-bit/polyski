@@ -83,6 +83,7 @@ export class Race {
       if (at > 4) speed = this.startSpeed;
     }
     sim.reset(course.spawnAt(at), speed);
+    sim.edges = this.replay?.edges ?? true;
     sim.startRun(course.gates.filter((g) => g.i < at).length);
     this.practice = at > 4;
     if (this.isBot) {
@@ -181,6 +182,15 @@ export class Race {
     return (clods(i + u - 0.5, x) + clods(i + u + 0.5, x)) / 2;
   }
 
+  // How much the ground gives way under the skis: not at all where any of them is on the hard border.
+  give() {
+    const { sim } = this;
+    const { hit } = sim;
+    if (!sim.grounded || hit.wall) return 1;
+    const wide = 0.2 + 0.9 * Math.abs(sim.fwd(new T.Vector3()).dot(hit.r));
+    return T.MathUtils.clamp((hit.w / 2 - 0.4 - Math.abs(hit.x) - wide) / 0.3, 0, 1);
+  }
+
   drawSkier() {
     const { sim } = this;
     if (sim.mode === 'wiped' || sim.mode === 'tumble') {
@@ -188,7 +198,7 @@ export class Race {
       this.skier.draw(true);
     } else {
       const deep = this.skier.s.first ? 0 : this.skier.s.sink;
-      this.skier.pose(this.p.clone().addScaledVector(sim.lastN, this.jolt - deep), this.q);
+      this.skier.pose(this.p.clone().addScaledVector(sim.lastN, (this.jolt - deep) * this.give()), this.q);
       if (sim.mode === 'rise') {
         const t = T.MathUtils.smoothstep(1 - sim.timer / 0.55, 0, 1);
         for (const n of JOINTS) this.skier.joints[n].lerpVectors(this.from[n], this.skier.joints[n], t);
@@ -258,7 +268,7 @@ export class Race {
     this.maul();
     if (this.ragdoll) {
       this.ragdoll.dead = sim.mode === 'wiped';
-      this.ragdoll.step(DT, !this.bears.attacker && (sim.mode === 'tumble' || sim.mode === 'wiped') ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null, !this.bears.attacker && sim.onTop);
+      this.ragdoll.step(DT, !this.bears.attacker && (sim.mode === 'tumble' || sim.mode === 'wiped') ? this.ragTether().copy(sim.p).addScaledVector(sim.lastN, 0.3) : null, !this.bears.attacker && sim.onTop, this.bears.attacker ? null : sim.within);
       // Not again and again from a body that is only trembling
       if (this.ragdoll.impact > 6 && this.ragdoll.centre.distanceTo(this.ragdoll.burst) > 0.4) {
         this.ragdoll.burst.copy(this.ragdoll.centre);
@@ -359,9 +369,18 @@ export class Race {
     const side = new T.Vector3().crossVectors(sim.fwd(new T.Vector3()), n);
     const spots = [-0.16, 0.16].map((x) => this.p.clone().addScaledVector(side, x));
     if (this.waiting) return;
-    if (sim.hit.ice) spots.forEach((s, k) => this.trails.scratch(s, k, travel, n, sim.slip));
-    else this.trails.plough(sim.hit.soil ? this.p.clone().addScaledVector(n, this.clods() + 0.01) : this.p, travel, n, sim.slip, sim.compress, sim.hit.soil);
-    const bite = Math.abs(Math.sin(sim.slip)) * Math.min(1, sim.speed / 14) * (sim.hit.ice ? 0.15 : 1);
+    // Nothing marks the border, so tracks stop where the snow does.
+    const { hit } = sim;
+    const end = hit.w / 2 - (hit.ice ? 0.2 : 0.4), turned = new T.Vector3().crossVectors(travel, n).dot(hit.r);
+    const bare = Math.abs(hit.x) > end;
+    if (hit.ice) spots.forEach((s, k) => (Math.abs(hit.x + side.dot(hit.r) * (k ? 0.16 : -0.16)) > end ? this.trails.lift(k) : this.trails.scratch(s, k, travel, n, sim.slip)));
+    else if (bare && Math.abs(turned) < 0.2) this.trails.lift();
+    else {
+      const room = Math.abs(turned) < 0.2 ? [-Infinity, Infinity] : [(-end - hit.x) / turned, (end - hit.x) / turned].sort((a, b) => a - b);
+      if (hit.soil) this.trails.till(this.p.clone().addScaledVector(n, this.clods() + 0.01), travel, n, sim.slip, sim.compress, room);
+      else this.trails.plough(this.p, travel, n, sim.slip, sim.compress, room);
+    }
+    const bite = Math.abs(Math.sin(sim.slip)) * Math.min(1, sim.speed / 14) * (hit.ice ? 0.15 : 1) * (bare ? 0.25 : 1);
     const { ice, soil } = sim.hit;
     const loose = soil ? this.matter.of.soil : undefined; // snow unless told otherwise
     const chips = this.matter.of.ice;
@@ -404,8 +423,8 @@ export class Race {
     }
   }
 
-  // Dust off soil: a cloud that rolls out from under the skis to both sides from the first few metres, and
-  // billows off the edges in a slide. It is dragged along at first, and then hangs there.
+  // Dirt off soil. Half of it is grit, dark and heavy, thrown up behind in an arc that rains back down. The
+  // rest is a low brown haze that rolls out to both sides, or off the edges in a slide, and hangs there.
   dust(dt, bite, out) {
     const { sim, powder } = this;
     const n = sim.lastN, fwd = sim.fwd(new T.Vector3()), side = new T.Vector3().crossVectors(fwd, n);
@@ -414,7 +433,10 @@ export class Race {
       const k = Math.random() < 0.5 ? -1 : 1; // which ski
       const s = this.p.clone().addScaledVector(fwd, (0.9 - Math.random() * 2.1) * (1 - bite) - bite * (0.3 + Math.random() * 0.6)).addScaledVector(side, k * 0.18 * (1 - bite)).addScaledVector(n, 0.1);
       const v = sim.v.clone().multiplyScalar((0.45 + Math.random() * 0.5) * (1 - bite * 0.45)).addScaledVector(out, bite * sim.speed * 0.2).addScaledVector(side, k * Math.random() * (1 - bite) * sim.speed * 0.17).addScaledVector(n, 0.6 + bite * 1.4 + Math.random() * 0.9);
-      powder.emit(s, v, 1.3 + bite * 1.8, 1.05 + bite * 0.8, 0.6 - bite * 0.08, 1.2 + bite * 0.7, powder.dust, 0.15);
+      if (Math.random() < 0.5) {
+        v.addScaledVector(n, 1.4 + Math.min(2.6, sim.speed * 0.13) + Math.random() * 1.4);
+        powder.emit(s, v, 1.6 + bite * 2, 0.5 + Math.random() * 0.35 + bite * 0.3, 0.95, 0.75, powder.grit, 7.5);
+      } else powder.emit(s, v, 1.1 + bite * 1.6, 1.0 + bite * 0.7, 0.5, 1.5 + bite * 0.6, powder.dust, 0.3);
     }
   }
 

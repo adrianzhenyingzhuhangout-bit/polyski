@@ -60,9 +60,13 @@ function setEnded(on) {
   document.body.classList.toggle('ended', on);
 }
 
+// Music belongs to the menus: not to a level, nor to building one, nor to a tab nobody is looking at.
+function lobby() { sound.music(screen === 'menu' && !document.hidden); }
+
 function show(name) {
   screen = name;
   document.body.dataset.screen = name;
+  lobby();
   reveal(document.body);
   $('card').hidden = true;
   paused = false;
@@ -358,7 +362,7 @@ function preview() {
   stage.load(selected);
   // The skier in the background is your own best run, once there is one.
   const tape = bestFor(trackKey(selected))?.tape;
-  setRace({ bot: !tape, tape: tape ? new Tape(tape) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; if (e.type === 'bear') race.endAt = 5.5; } });
+  setRace({ bot: !tape, tape: tape ? new Tape(tape, bestFor(trackKey(selected)).edges) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; if (e.type === 'bear') race.endAt = 5.5; } });
   race.first = false;
   const { course } = stage;
   const info = document.createElement('p');
@@ -403,7 +407,7 @@ function watch(track) {
   sound.wake();
   setRace(null);
   if (stage.track !== track) stage.load(track);
-  setRace({ onEvent: raceEvent, tape: new Tape(best.tape) });
+  setRace({ onEvent: raceEvent, tape: new Tape(best.tape, best.edges) });
   race.best = best;
   show('race');
   resetHud();
@@ -505,7 +509,7 @@ function finish(e) {
   $('hud-split').hidden = true;
   const best = !race.practice && (!old || e.time < old.time);
   if (best) {
-    saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), speeds: race.sim.speeds.slice(), frames: race.frames.slice(), tape: race.tape.data });
+    saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), speeds: race.sim.speeds.slice(), frames: race.frames.slice(), tape: race.tape.data, edges: true });
     race.beaten = true;
   }
   const lines = [];
@@ -631,7 +635,9 @@ addEventListener('keyup', (e) => {
 });
 addEventListener('blur', clearKeys);
 document.addEventListener('visibilitychange', () => { if (document.hidden && race && !race.waiting) pause(true); });
+document.addEventListener('visibilitychange', lobby);
 addEventListener('pointerdown', () => sound.wake());
+addEventListener('keydown', () => sound.wake());
 
 // The four touch buttons. Any number can be held at once, and a finger can slide from one to the next.
 function touching(id, e) {

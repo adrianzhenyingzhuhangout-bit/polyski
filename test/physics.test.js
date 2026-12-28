@@ -5,6 +5,7 @@ import { courseMesh } from '../src/course-mesh.js';
 import { cleanTrack, makePiece, SNOW, packMoguls, unpackMoguls } from '../src/pieces.js';
 import { SkierSim, DT, TUNE } from '../src/physics.js';
 import { Cones } from '../src/cones.js';
+import { Ragdoll, Skier } from '../src/skier.js';
 import { LOOKS } from '../src/scenery.js';
 import { Vector3 } from '../vendor/three.module.min.js';
 
@@ -492,7 +493,7 @@ test('the path holds you as far as it is drawn, and no further', () => {
   const half = 6 + EDGE;
   for (const side of [-1, 1]) {
     assert.ok(Math.abs(thrown({ walls: false }, side * (half - 0.03), 0.3, 0, 0).end.h) < 0.02, 'held on the very edge');
-    assert.ok(thrown({ walls: false }, side * (half + 0.03), 0.3, 0, 0).end.h < -0.5, 'nothing past it');
+    assert.ok(thrown({ walls: false }, side * (half + 0.03), 0.3, 0, 0, 1).end.h < -2, 'nothing past it');
   }
   // What is drawn: the outermost points of the board
   const course = buildCourse(cleanTrack({ pieces: [makePiece('straight', { len: 60, steep: 0, width: 12, walls: false })] }));
@@ -638,4 +639,60 @@ test('the wall behind the start stops whoever goes back up, and hurts at speed',
   sim.startRun();
   for (let i = 0; i < 60; i++) sim.step({});
   assert.ok(!sim.events.some((e) => e.type === 'wall') && sim.p.clone().sub(course.samples[4].p).dot(course.samples[4].t) >= 0);
+});
+
+test('someone going over the edge tips off it, without a ski or a leg in the board', () => {
+  const course = buildCourse({ pieces: [makePiece('straight', { len: 120, steep: 15, width: 10, walls: false })] });
+  const a = course.samples.find((s) => s.piece === 0 && s.m === 30);
+  const parts = [[-0.16, 0, -0.9], [-0.16, 0, 0.75], [0.16, 0, 0], [-0.2, 0.5, 0], [-0.2, 0.95, 0]];
+  const go = (edges, speed, slide, steer = {}) => {
+    const sim = new SkierSim(course);
+    sim.reset({ p: course.stand(a, a.w / 2 + EDGE - 0.12), f: a.t.clone(), n: a.n.clone() }, speed);
+    sim.edges = edges;
+    sim.startRun();
+    sim.v.addScaledVector(a.r, slide);
+    let deep = 0, loose = 0;
+    for (let t = 0; t < 1.2; t += DT) {
+      sim.step(steer);
+      loose = Math.max(loose, sim.loose);
+      for (const p of parts) {
+        const d = new Vector3(...p).applyQuaternion(sim.q).add(sim.p).sub(a.p);
+        const x = d.dot(a.r), h = d.dot(a.n);
+        if (sim.p.clone().sub(a.p).dot(a.r) > a.w / 2 + EDGE) deep = Math.max(deep, Math.min(a.w / 2 + EDGE - x, -0.04 - h, h + BOARD));
+      }
+    }
+    return { sim, deep, loose, tilt: Math.acos(new Vector3(0, 1, 0).applyQuaternion(sim.q).dot(a.n)) * DEG, h: sim.p.clone().sub(a.p).dot(a.n) };
+  };
+  for (const speed of [4, 12, 25]) {
+    const now = go(true, speed, 0.4);
+    assert.ok(now.deep < 0.03, `${now.deep.toFixed(2)} m into the board at ${speed} m/s`);
+    assert.ok(now.h < -1 && now.tilt > 20 && now.loose > 0.5, `h ${now.h} tilt ${now.tilt} loose ${now.loose}`);
+    assert.ok(go(false, speed, 0.4).deep > 0.05, 'as it was in runs recorded before');
+  }
+  // One ski out is not the end of it
+  const saved = go(true, 12, 0, { left: true });
+  assert.ok(saved.sim.grounded && saved.loose > 0.3 && saved.sim.loose === 0);
+});
+
+test('a body thrown at a wall stays on its side of it, however fast', () => {
+  const course = buildCourse({ pieces: [makePiece('straight', { len: 120, steep: 15, width: 12, walls: true })] });
+  const a = course.samples.find((s) => s.piece === 0 && s.m === 30);
+  const skier = new Skier();
+  for (const side of [-1, 1]) for (const speed of [15, 30, 45, 60]) for (const out of [0.3, 0.7, 1]) {
+    const sim = new SkierSim(course);
+    const f = a.t.clone().multiplyScalar(Math.sqrt(1 - out * out)).addScaledVector(a.r, side * out);
+    sim.reset({ p: course.stand(a, side * 3), f, n: a.n.clone() }, speed);
+    sim.startRun();
+    skier.pose(sim.p, sim.q);
+    const body = new Ragdoll(skier.joints, sim.v.clone(), course, () => -1e4);
+    sim.crash(25, 'landing');
+    for (let i = 0; i < 240; i++) {
+      sim.step({});
+      body.step(DT, sim.mode === 'ski' ? null : sim.p.clone().addScaledVector(sim.lastN, 0.3), sim.onTop, sim.within);
+      for (const n of ['pelvis', 'chest']) {
+        const x = body.pt[n].p.clone().sub(a.p).dot(a.r) * side;
+        assert.ok(x < 6, `${n} at ${x.toFixed(2)} m, ${speed} m/s`);
+      }
+    }
+  }
 });

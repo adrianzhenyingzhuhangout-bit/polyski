@@ -5,7 +5,8 @@ import { Matter, pick, SOIL } from './matter.js';
 // On snow, each stretch of track is a groove with a ridge of pushed-up snow on either side.
 // Where a new groove runs over older tracks, or the two skis plough the same snow, the ridges in
 // between are pressed flat, so they read as one trail.
-// Soil is cut the same way, only shallower.
+// Soil is torn up instead: ragged ruts down to the damp earth, or rows of gouges in a slide, with clods
+// left lying beside them.
 // On ice nothing gives way: the edges only leave fine, broken scratches.
 const POINTS = 5 * 2 * 3;
 const CELL = 1.5;
@@ -22,8 +23,10 @@ export class Trails {
     this.snow = new T.Color(look.snow);
     this.ridge = new T.Color(look.snow).lerp(new T.Color(look.snowLow), 0.35);
     this.groove = new T.Color(look.snowLow).lerp(new T.Color(look.slab), 0.3);
-    this.onSnow = [this.snow, this.ridge, this.groove]; // from the outside in
-    this.onSoil = [SOIL[0], SOIL[1], SOIL[3]].map((c) => new T.Color(c));
+    this.tones = [this.snow, this.ridge, this.groove]; // from the outside in
+    this.damp = [0x4b301f, 0x553722, 0x432a1a].map((c) => new T.Color(c));
+    this.torn = [0x664329, 0x6f4b2f, 0x5e3d25].map((c) => new T.Color(c));
+    this.clod = [SOIL[2], SOIL[1], 0xa57f59, SOIL[3], 0x553722].map((c) => new T.Color(c));
     this.ice = new T.Color(look.snow).lerp(new T.Color(0x3cb0ea), 0.75);
     this.frost = new T.Color(look.snow);
     this.tint = new T.Color();
@@ -48,7 +51,12 @@ export class Trails {
     }
   }
 
-  lift() { this.last = null; this.cuts = [null, null]; }
+  // The next track does not join up with the last. On ice, that can go for one ski alone.
+  lift(k = null) {
+    if (k !== null) { this.cuts[k] = null; return; }
+    this.last = this.rut = null;
+    this.cuts = [null, null];
+  }
 
   // Claims the oldest slot and returns where its numbers start.
   slot() {
@@ -81,15 +89,17 @@ export class Trails {
   // ---- Snow ----
 
   // Both skis at once. Skis in line leave two thin tracks; skis across the travel plough one wide band.
-  plough(mid, travel, n, slip, deep = 0, soil = false) {
+  // `room` is how far the snow goes to either side.
+  plough(mid, travel, n, slip, deep = 0, room = WIDE) {
     this.cuts = [null, null];
+    this.rut = null;
     const old = this.last;
     if (old && old.c.distanceTo(mid) < 0.45) return;
     const across = Math.abs(Math.sin(slip));
     const now = {
       c: mid.clone(), n: n.clone(), side: new T.Vector3().crossVectors(travel, n).normalize(),
       half: 0.07 + 0.7 * across + 0.16 * deep, gap: 0.16 * Math.abs(Math.cos(slip)),
-      high: (0.1 + 0.17 * across + 0.16 * deep + Math.random() * 0.04) * (soil ? 0.6 : 1), tones: soil ? this.onSoil : this.onSnow,
+      high: 0.1 + 0.17 * across + 0.16 * deep + Math.random() * 0.04, room,
     };
     this.last = now;
     if (!old || old.c.distanceTo(mid) > 4) return;
@@ -99,7 +109,10 @@ export class Trails {
 
   furrow(old, now, k, halfA, halfB) {
     const ring = (o, half) => {
-      const at = (x, h) => o.c.clone().addScaledVector(o.side, k * o.gap + x).addScaledVector(o.n, h);
+      const at = (x, h) => {
+        const to = k * o.gap + x, held = Math.max(o.room[0], Math.min(o.room[1], to));
+        return o.c.clone().addScaledVector(o.side, held).addScaledVector(o.n, held === to ? h : 0);
+      };
       const xs = [-half - 0.1 - o.high, -half - 0.03, -half, half, half + 0.03, half + 0.1 + o.high];
       const hs = [0, o.high, FLOOR, FLOOR, o.high, 0];
       return { points: xs.map((x, i) => at(x, hs[i])), low: xs.map((x) => at(x, FLOOR)), mid: at(0, 0) };
@@ -108,9 +121,9 @@ export class Trails {
     const seg = this.slot();
     const born = this.born[seg];
     const v0 = seg * POINTS;
-    const edges = [a, b].map((r) => r.points.map((p, i) => ({ seg, born, at: [], low: r.low[i], floor: now.tones[2], ridge: i !== 2 && i !== 3 })));
+    const edges = [a, b].map((r) => r.points.map((p, i) => ({ seg, born, at: [], low: r.low[i], floor: this.tones[2], ridge: i !== 2 && i !== 3 })));
     for (let i = 0; i < 5; i++) {
-      const c = now.tones[i === 2 ? 2 : i % 2];
+      const c = this.tones[i === 2 ? 2 : i % 2];
       [[0, i], [0, i + 1], [1, i + 1], [0, i], [1, i + 1], [1, i]].forEach(([r, e], q) => {
         const v = v0 + i * 6 + q;
         this.put(v, (r ? b : a).points[e], c);
@@ -158,10 +171,69 @@ export class Trails {
     return true;
   }
 
+  // ---- Soil ----
+
+  // Each stretch goes on from the ends of the one before, with edges that wander.
+  till(mid, travel, n, slip, deep = 0, room = WIDE) {
+    this.cuts = [null, null];
+    this.last = null;
+    const old = this.rut;
+    if (old && old.c.distanceTo(mid) < 0.4) return;
+    const across = Math.abs(Math.sin(slip)), slide = across > 0.3;
+    const half = 0.07 + 0.7 * across + 0.1 * deep, gap = 0.16 * Math.abs(Math.cos(slip));
+    const side = new T.Vector3().crossVectors(travel, n).normalize();
+    const c = mid.clone(), up = n.clone();
+    const at = (x, h) => c.clone().addScaledVector(side, Math.max(room[0], Math.min(room[1], x))).addScaledVector(up, h);
+    const rough = (k) => (0.6 + Math.random() * 0.8) * k;
+    const level = FLOOR + (this.age % 8) * 0.0015; // so that tracks across each other do not flicker
+    const line = (x, wide, h = level) => ({ a: at(x - rough(wide), h), b: at(x + rough(wide), h), on: Math.random() < 0.85 });
+    const now = { c, slide, lines: [] };
+    if (slide) {
+      now.lines.push(line(0, half));
+      [-0.8, -0.3, 0.2, 0.7].forEach((x, i) => {
+        const drift = Math.max(-0.12, Math.min(0.12, (old?.drift?.[i] ?? 0) + (Math.random() - 0.5) * 0.1));
+        (now.drift ??= [])[i] = drift;
+        now.lines.push(line((x + drift) * half, 0.05, level + 0.006));
+      });
+    } else for (const k of [-1, 1]) now.lines.push(line(k * gap, 0.12), line(k * gap, 0.055, level + 0.006));
+    this.rut = now;
+    if (!old || old.slide !== slide || old.c.distanceTo(mid) > 4) return;
+    let v = 0, left = 0;
+    const put = (p, tone) => {
+      if (!left) { v = this.slot() * POINTS; left = POINTS; }
+      this.put(v++, p, tone);
+      left--;
+    };
+    const strip = (i, tone, on = true) => {
+      const p = old.lines[i], q = now.lines[i];
+      for (const o of on ? [p.a, p.b, q.b, p.a, q.b, q.a] : Array(6).fill(p.a)) put(o, tone);
+    };
+    // A lump with three sides, lying somewhere along this stretch
+    const lump = (x, size) => {
+      const back = old.c.clone().sub(c).multiplyScalar(Math.random()), turn = Math.random() * 6;
+      const foot = [0, 1, 2].map((i) => at(x + Math.cos(turn + i * 2.1) * size, 0).addScaledVector(travel, Math.sin(turn + i * 2.1) * size).add(back));
+      const tip = at(x + (Math.random() - 0.5) * size, x < room[0] || x > room[1] ? 0 : size * 1.1).add(back);
+      const tone = pick(this.clod);
+      for (const i of [0, 1, 2]) for (const o of [foot[i], foot[(i + 1) % 3], tip]) put(o, tone);
+    };
+    if (slide) {
+      strip(0, pick(this.torn));
+      for (const i of [1, 2, 3, 4]) strip(i, pick(this.damp), now.lines[i].on);
+      for (const k of [-1, 1, slip > 0 ? -1 : 1]) lump(k * (half + Math.random() * 0.35), 0.05 + Math.random() * 0.09);
+    } else {
+      for (const k of [0, 1]) {
+        strip(k * 2, pick(this.torn));
+        strip(k * 2 + 1, pick(this.damp));
+        for (const o of [-1, 1]) lump((k ? 1 : -1) * gap + o * (0.13 + Math.random() * 0.2), 0.025 + Math.random() * 0.06);
+      }
+    }
+    while (left) put(c, this.damp[0]);
+  }
+
   // ---- Ice ----
 
   scratch(foot, k, travel, n, slip) {
-    this.last = null;
+    this.last = this.rut = null;
     const old = this.cuts[k];
     if (old && old.c.distanceTo(foot) < 0.35) return;
     const side = new T.Vector3().crossVectors(travel, n).normalize();
@@ -196,6 +268,7 @@ export class Trails {
   }
 }
 
+const WIDE = [-Infinity, Infinity];
 const A = new T.Vector3();
 const B = new T.Vector3();
 const TINT = new T.Color();
@@ -283,18 +356,32 @@ export class Powder {
     this.snow = [new T.Color(look.snow).lerp(new T.Color(look.snowLow), 0.15)];
     // Dry soil. The clouds are drawn without lights, and brown would glow at night, so the light goes in here.
     const light = new T.Color(look.hemiSky).multiplyScalar(look.hemi / Math.PI).add(new T.Color(look.sun).multiplyScalar((look.sunPower * 0.75) / Math.PI));
-    this.dust = [[0, 0.65], [2, 0.75], [1, 0.4]].map(([i, dry]) => new T.Color(SOIL[i]).lerp(TINT.set(0xd9b88f), dry).multiply(light));
+    this.dust = [[0, 0.3], [2, 0.4], [1, 0.15]].map(([i, dry]) => new T.Color(SOIL[i]).lerp(TINT.set(0xc99f70), dry).multiply(light));
+    this.grit = [0x5a3a23, 0x6b4a30, 0x4b301f].map((c) => new T.Color(c).multiply(light));
+    this.grain = new Float32Array(max); // 0 for the soft clouds of snow. Dirt is speckled, each cloud in its own way
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(this.pos, 3).setUsage(T.DynamicDrawUsage));
     g.setAttribute('puff', new T.BufferAttribute(this.look, 2).setUsage(T.DynamicDrawUsage));
     g.setAttribute('color', new T.BufferAttribute(this.col, 3).setUsage(T.DynamicDrawUsage));
+    g.setAttribute('grain', new T.BufferAttribute(this.grain, 1).setUsage(T.DynamicDrawUsage));
     const m = new T.PointsMaterial({ vertexColors: true, map: PUFF, transparent: true, depthWrite: false, size: 1 });
     m.onBeforeCompile = (s) => {
-      s.vertexShader = 'attribute vec2 puff;\nvarying float strength;\n' + s.vertexShader
+      s.vertexShader = 'attribute vec2 puff;\nattribute float grain;\nvarying float strength;\nvarying float speck;\n' + s.vertexShader
         .replace('gl_PointSize = size;', 'gl_PointSize = size * puff.x;')
         // Thin out right in front of the camera instead of filling the view.
-        .replace(/\}\s*$/, 'strength = puff.y * smoothstep(.8, 3.5, -mvPosition.z);\n}');
-      s.fragmentShader = 'varying float strength;\n' + s.fragmentShader.replace('#include <map_particle_fragment>', '#include <map_particle_fragment>\ndiffuseColor.a *= strength;');
+        .replace(/\}\s*$/, 'strength = puff.y * smoothstep(.8, 3.5, -mvPosition.z);\nspeck = grain;\n}');
+      s.fragmentShader = 'varying float strength;\nvarying float speck;\n' + s.fragmentShader.replace('#include <map_particle_fragment>', `#include <map_particle_fragment>
+        if (speck > .5) {
+          // Specks in the shape of triangles, turned differently in each cloud
+          vec2 at = mat2(cos(speck), -sin(speck), sin(speck), cos(speck)) * gl_PointCoord * 11.;
+          at.x -= at.y * .577;
+          at.y *= 1.155;
+          vec2 on = floor(at), inside = at - on;
+          float tint = fract(sin(dot(on + step(1., inside.x + inside.y) * 37., vec2(12.99, 78.23))) * 43758.5);
+          diffuseColor.a = min(1., diffuseColor.a * 2.4) * smoothstep(.42, .6, tint);
+          diffuseColor.rgb *= .75 + tint * .5;
+        }
+        diffuseColor.a *= strength;`);
     };
     this.mesh = new T.Points(g, m);
     this.mesh.frustumCulled = false;
@@ -310,8 +397,11 @@ export class Powder {
     const q = this.p[i];
     this.at = (i + 1) % this.max;
     p.toArray(this.pos, i * 3);
+    const dirt = colours === this.dust || colours === this.grit;
+    this.grain[i] = dirt ? 1 + Math.random() * 40 : 0;
+    this.mesh.geometry.attributes.grain.needsUpdate = true;
     // A little paler than what it came off
-    TINT.copy(pick(colours)).lerp(this.snow[0], colours === this.dust ? 0 : 0.18).toArray(this.col, i * 3);
+    TINT.copy(pick(colours)).lerp(this.snow[0], dirt ? 0 : 0.18).toArray(this.col, i * 3);
     this.mesh.geometry.attributes.color.needsUpdate = true;
     q.v.copy(v).add(A.set(Math.random() - 0.5, Math.random() * 0.7, Math.random() - 0.5).multiplyScalar(spread));
     q.life = q.max = life * (0.7 + Math.random() * 0.6);

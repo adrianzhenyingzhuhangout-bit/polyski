@@ -1,14 +1,16 @@
-// All sound is made here from noise and simple tones, so there is nothing to download.
+// Every sound in the game is made here from noise and simple tones. Only the music on the menus is a file.
 const WIND = 0.4;
 const LEVEL = 26;
 const FULL = 0.55;
+const MUSIC = 0.5; // next to everything else
+const SONG = new URL('../music/lobby.mp3', import.meta.url).href;
 
 export class Sound {
-  constructor() { this.volume = 1; this.ctx = null; }
+  constructor() { this.volume = 1; this.ctx = null; this.song = null; this.lobby = false; }
 
   // Browsers only allow audio after a click or key press.
   wake() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); this.play(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try {
@@ -35,6 +37,32 @@ export class Sound {
       this.glide = layer('bandpass', 400, 0.7);
       this.edge = layer('bandpass', 2600, 0.6);
     } catch { this.ctx = null; }
+    this.play();
+  }
+
+  // Music on the menus, and none on a level. It goes on from where it stopped.
+  music(on) {
+    if (on === this.lobby) return;
+    this.lobby = on;
+    this.play();
+  }
+
+  // Starts or stops the music, whichever it should be doing. Nothing is downloaded before it is first heard.
+  play() {
+    const { ctx } = this;
+    const on = this.lobby && this.volume > 0;
+    if (!ctx || (!on && !this.song)) return;
+    if (!this.song) {
+      this.song = new Audio(SONG);
+      this.song.loop = true;
+      this.level = ctx.createGain();
+      this.level.gain.value = 0;
+      ctx.createMediaElementSource(this.song).connect(this.level).connect(this.out);
+    }
+    clearTimeout(this.stopping);
+    this.level.gain.setTargetAtTime(on ? MUSIC : 0, ctx.currentTime, on ? 0.4 : 0.12);
+    if (on) this.song.play().catch(() => {}); // refused until the next click
+    else this.stopping = setTimeout(() => this.song.pause(), 600); // once it has faded out
   }
 
   // Ears hear steps in loudness more evenly when the numbers go up in a curve.
@@ -44,6 +72,7 @@ export class Sound {
   set(volume) {
     this.volume = volume;
     if (this.ctx) this.out.gain.setTargetAtTime(this.gain, this.ctx.currentTime, 0.02);
+    this.play();
   }
 
   update(sim) {

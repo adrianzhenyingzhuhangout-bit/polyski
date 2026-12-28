@@ -61,7 +61,7 @@ export function bestFor(key) {
   const frames = Array.isArray(b.frames) && b.frames.every((f) => finite(f, 14)) ? b.frames : null;
   const splits = finite(b.splits, b.splits?.length) ? b.splits : [];
   const speeds = finite(b.speeds, splits.length) ? b.speeds : speedsFrom(frames, splits);
-  return { time: b.time, splits, speeds, frames, tape: Tape.valid(b.tape) ? b.tape : null };
+  return { time: b.time, splits, speeds, frames, tape: Tape.valid(b.tape) ? b.tape : null, edges: b.edges === true };
 }
 // Best runs saved before speeds were kept still have the ghost, which shows how fast it was moving.
 function speedsFrom(frames, splits) {

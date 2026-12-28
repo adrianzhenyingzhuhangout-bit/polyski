@@ -12,6 +12,7 @@ export const BOARD = SLAB + 0.15; // from the top of the snow to the underside
 export const WALL_W = 0.28; // walls stand on the outermost part of the width
 export const CAP = WALL_H + 0.14; // the top of the snow on a wall
 const CELL = 8;
+const ROOM = 1.6; // how far beside the run it can still be found
 const cellKey = (x, z) => (x + 4096) * 8192 + (z + 4096);
 
 // Box filter with a window that shrinks at the ends of a run.
@@ -310,9 +311,9 @@ export class Course {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const s of [a, b]) {
         for (const side of [-1, 1]) {
-          const high = s.curve * (s.w / 2 + 1) ** 2;
+          const high = s.curve * (s.w / 2 + ROOM) ** 2;
           for (const h of [-SLAB - 0.8 + Math.min(0, high), 3 + Math.max(0, high)]) {
-            v.copy(s.p).addScaledVector(s.r, side * (s.w / 2 + 1)).addScaledVector(s.n, h);
+            v.copy(s.p).addScaledVector(s.r, side * (s.w / 2 + ROOM)).addScaledVector(s.n, h);
             x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
             z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
           }

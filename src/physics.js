@@ -36,6 +36,8 @@ export const TUNE = {
   backDrag: 0.0055,
   poleBrake: 3.4, // m/s^2 from digging both poles in ahead, leaning right back
   roughCost: 0.6, // share lost in the worst landing that can still be skied away from
+  topple: 9, // rad/s^2, tipping over the edge
+  looseGrip: 0.3, // share of the grip lost with one ski out over the edge
   softCost: 0.05, // and in a clean but heavy one, sinking into the snow
   cling: 14, // m/s^2: soft snow holds the skis down over small crests
   friction: 0.28,
@@ -98,12 +100,14 @@ export class SkierSim {
   constructor(course, ground = null) {
     this.course = course;
     this.ground = ground; // optional (x, z) => height of the mountain below the track
+    this.edges = true; // each ski is held up by itself at the edges. Runs recorded before that was so do without
     this.p = new Vector3();
     this.v = new Vector3();
     this.q = new Quaternion();
     this.w = new Vector3(); // spin, world space
     this.hit = Course.hit();
     this.under = Course.hit();
+    this.near = Course.hit();
     this.prev = new Vector3();
     this.reset(course.spawnAt(4));
   }
@@ -139,6 +143,7 @@ export class SkierSim {
     this.walking = false;
     this.sample = 0;
     this.scrape = 0;
+    this.loose = 0; // how much of a ski sticks out over the edge: -1 for all of the left one, 1 for the right
     this.onTop = true; // of the run, whether on the snow or somewhere above it
     this.within = true; // between the walls, where there are any, and not outside them
     this.events = [];
@@ -251,7 +256,7 @@ export class SkierSim {
     const load = clamp(this.load / TUNE.gravity, 0.3, 1.8);
     const posture = 1 - 0.1 * Math.abs(this.leanF);
     const skid = 1 - 0.22 * smoothstep(20 * RAD, 70 * RAD, Math.abs(slip));
-    const grip = TUNE.grip * bite(this.hit) * load * posture * skid;
+    const grip = TUNE.grip * bite(this.hit) * load * posture * skid * (1 - TUNE.looseGrip * Math.abs(this.loose));
     const pull = Math.min(grip * dt, Math.abs(vs) * Math.min(1, 6.5 * dt));
     const hold = speed < 3 ? Math.min(grip * dt, Math.abs(vs)) : pull;
     this.v.addScaledVector(side, -Math.sign(vs) * hold);
@@ -465,6 +470,8 @@ export class SkierSim {
       this.air += dt;
       this.load = lerp(this.load, 0, 0.05);
     }
+    this.loose = this.edges && contact && this.mode === 'ski' ? this.hanging(hit) : 0;
+    if (this.edges && !contact && this.mode === 'ski' && this.brink()) this.air = Math.max(this.air, 0.05); // skis do not steer there
     const was = this.grounded;
     this.grounded = contact || this.air < 0.05;
     if (was && !this.grounded) this.takeoff();
@@ -639,6 +646,87 @@ export class SkierSim {
     }
   }
 
+  // How much of the outer ski is out over the edge, when there is no wall.
+  hanging(hit) {
+    if (hit.wall || hit.guide) return 0;
+    const out = Math.abs(hit.x) + STANCE - hit.w / 2 - EDGE;
+    return out <= 0 ? 0 : Math.sign(hit.x) * Math.sign(this.fwd(A).dot(hit.t) || 1) * Math.min(1, out / 0.12);
+  }
+
+  // Over the edge, with a ski or part of the body still on the run or against its side. What is still on it
+  // is held up, and the rest is not, so the skier tips outwards and slides off instead of sinking through.
+  // True if anything touches.
+  brink() {
+    const { near, p, v, w, course } = this;
+    if (!course.nearest(p, near, 1.4, -BOARD - BODY[2], BODY[2]) || near.wall) return false;
+    const edge = near.w / 2 + EDGE;
+    if (Math.abs(near.x) <= edge) return false;
+    const side = Math.sign(near.x);
+    const n = near.flat.n, out = A.copy(near.flat.r).multiplyScalar(side), t = near.flat.t;
+    const slant = (course.samples[near.i + 1].w - course.samples[near.i].w) / 2;
+    const far = Math.abs(near.x) - edge; // how far the middle of the skier is past the edge
+    const { curve } = course.samples[near.i], x = Math.abs(near.x);
+    // Where a spot on the skier is: past the edge, and above the top of the board
+    const past = (a) => far + a.dot(out) - slant * a.dot(t);
+    const above = (a) => near.h + KERB + a.dot(n) - curve * ((x + a.dot(out)) ** 2 - x * x);
+    const push = (a, dir, deep) => {
+      const arm = D.crossVectors(a, dir);
+      const heavy = 1 + arm.lengthSq() / SPREAD;
+      const back = Math.min(deep, 0.15) / heavy;
+      p.addScaledVector(dir, back);
+      spin(this.q, E.copy(arm).multiplyScalar(back / SPREAD), 1);
+      arm.crossVectors(a, dir);
+      const into = -(v.dot(dir) + w.dot(arm));
+      if (into > 0) {
+        v.addScaledVector(dir, into / heavy);
+        w.addScaledVector(arm, into / heavy / SPREAD);
+      }
+      return Math.max(0, into);
+    };
+    let touching = false;
+    const r = new Vector3(), f = new Vector3(), u = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3(), dir = new Vector3();
+    for (let round = 0; round < 3; round++) {
+      r.set(1, 0, 0).applyQuaternion(this.q);
+      this.fwd(f);
+      this.up(u);
+      for (const k of [-STANCE, STANCE]) {
+        a.copy(r).multiplyScalar(k).addScaledVector(f, FRONT);
+        b.copy(r).multiplyScalar(k).addScaledVector(f, -TAIL);
+        const pa = past(a), pb = past(b);
+        if (pa >= 0 && pb >= 0) continue;
+        // The part of this ski that is over the board: it rests on the edge, or on whichever end is deepest
+        const inner = pa < pb ? a : b;
+        const at = Math.max(pa, pb) > 0 ? c.lerpVectors(a, b, pa / (pa - pb)) : c.lerpVectors(a, b, 0.5);
+        const spot = above(at) < above(inner) ? at : inner;
+        const deep = -above(spot);
+        if (deep <= 0 || deep > BOARD) continue;
+        const flat = u.dot(n);
+        // Up again if it has only just come down on it. Otherwise it came in from the side, and goes back there.
+        if (flat > 0.25 && deep < 0.1 + Math.max(0, -v.dot(n)) * DT * 1.5) {
+          dir.copy(u);
+          push(spot, dir, deep / flat);
+        } else {
+          dir.copy(out);
+          push(inner, dir, -past(inner));
+        }
+        touching = true;
+      }
+      // Legs, hips and shoulders against the side of the board
+      for (const [high, wide] of FLANKS) {
+        a.copy(u).multiplyScalar(high);
+        const d = wide - past(a), h = above(a);
+        if (d <= 0 || h >= 0 || h < -BOARD) continue;
+        dir.copy(out);
+        const into = push(a, dir, d);
+        if (into > 1.5) this.events.push({ type: 'wall', impact: into, of: 'edge' });
+        touching = true;
+      }
+    }
+    // The body is above the skis, so its weight goes over the edge first
+    if (touching) w.addScaledVector(C.crossVectors(n, out), TUNE.topple * DT);
+    return touching;
+  }
+
   // Hitting the side of the board from beside the run. True if that happened.
   flank({ x, w, over: h, flat: { r, n } }) {
     const side = Math.sign(x);
@@ -740,6 +828,10 @@ const NONE = {};
 const SPOT = { p: new Vector3(), n: new Vector3(), f: new Vector3() };
 const BESIDE = 0.3; // from the middle of the body to its side
 const TIPS = 0.9; // and to the end of the skis
+const STANCE = 0.16, FRONT = 0.9, TAIL = 0.75; // from the middle of the skier to each ski, its tip and its tail
+const KERB = 0.04; // how far the top of the border is below the snow
+const SPREAD = 0.3; // m^2, how hard it is to turn a skier over
+const FLANKS = [[0.1, 0.24], [0.5, 0.22], [0.95, 0.25], [1.4, 0.27]]; // heights up the body, and how wide it is there
 const STEP = 0.25; // skis ride up over an edge no higher than this
 const BODY = [0, 0.9, 1.7]; // feet, middle and head, in metres up from the skis
 const A = new Vector3();
