@@ -202,7 +202,7 @@ export class SkierSim {
     this.gas = this.braking = 0; // of the snowmobile
     this.boosted = false; // right now
     this.flying = false; // from then until it is back on the ground
-    this.nose = null; // how far up it points then
+    this.nose = this.bank = null; // how far up it points then, and leans over
     this.lifting = this.skims = false; // taking off, brushing over the mountains
     this.sample = 0;
     this.scrape = 0;
@@ -263,7 +263,7 @@ export class SkierSim {
     else if (this.grounded && this.sled) {
       this.drive(input, dt);
       if (this.boosted) this.v.addScaledVector(this.fwd(A), TUNE.boostPush * Math.max(0, 1 - this.speed / TUNE.boostTop) * dt); // round a loop
-      this.nose = null;
+      this.nose = this.bank = null;
     }
     else if (this.grounded) this.ski(input, dt);
     else this.fly(dt);
@@ -296,7 +296,7 @@ export class SkierSim {
     this.boosted = !!input.boost && !this.finished;
     if (this.boosted) this.flying = true;
     else if (this.grounded) this.flying = false;
-    if (!this.boosted) { this.nose = null; this.lifting = false; }
+    if (!this.boosted) { this.nose = this.bank = null; this.lifting = false; }
   }
 
   ski(input, dt) {
@@ -422,18 +422,21 @@ export class SkierSim {
     this.q.copy(Q);
   }
 
-  // Boosted, it is pushed the way it faces, and flies there. Left and right turn it, back brings the nose up and
+  // Boosted, it is pushed the way it faces, and flies there. Left and right bank it, and it stays banked and keeps
+  // turning until it is brought level again. Back brings the nose up and
   // forward puts it down, as in any jump. Off the snow it lifts its nose by itself, unless leaning forward.
   hover(dt) {
     const { boostPush, boostTop, boostClimb } = TUNE;
-    this.q.premultiply(Q.setFromAxisAngle(UPWARD, -this.steer * 1.9 * dt));
+    const low = this.grounded || this.skims;
+    const turn = low || this.bank === null ? this.steer * 1.9 : this.steer * 0.4 + 1.9 * Math.sin(this.bank);
+    this.q.premultiply(Q.setFromAxisAngle(UPWARD, -turn * dt));
     const f = this.fwd(A);
     this.nose ??= Math.asin(clamp(f.y, -1, 1));
     f.setY(0);
     if (f.lengthSq() < 0.01) f.copy(this.v).setY(0);
     if (f.lengthSq() < 0.01) f.copy(this.hit.t).setY(0);
     f.normalize();
-    if (this.grounded || this.skims) this.lifting = true;
+    if (low) this.lifting = true;
     if (this.gas || this.braking) this.lifting = false;
     if (this.lifting) { this.nose = Math.max(this.nose, approach(this.nose, boostClimb, 1.6 * dt)); this.lifting = this.nose < boostClimb; }
     this.nose = clamp(this.nose + (this.braking - this.gas) * 1.5 * dt, -1.3, 1.3);
@@ -443,9 +446,15 @@ export class SkierSim {
     if (this.skims) this.nose = Math.max(this.nose, 0.1);
     const side = D.crossVectors(f, UPWARD);
     f.applyAxisAngle(side, this.nose);
-    const u = E.copy(UPWARD).applyAxisAngle(side, this.nose).applyAxisAngle(f, this.steer * 0.45);
+    const u = E.copy(UPWARD).applyAxisAngle(side, this.nose);
+    if (this.bank === null) { const is = this.up(C); this.bank = Math.atan2(is.dot(side), is.dot(u)); } // as it was in the air before
+    if (low) this.bank = approach(this.bank, this.steer * 0.3, 4 * dt);
+    else if (this.holdDir) this.bank += this.holdDir * 2.3 * dt; // stops where the key is let go
+    else if (Math.abs(this.bank) < 0.1) this.bank = approach(this.bank, 0, 0.5 * dt); // as good as level
+    this.bank = clamp(this.bank, -1.15, 1.15);
+    u.applyAxisAngle(f, this.bank);
     skiQuat(f, u, Q);
-    this.q.slerp(Q, 1 - Math.exp(-12 * dt));
+    this.q.slerp(Q, 1 - Math.exp(-16 * dt));
 
     this.fwd(f);
     this.v.y += TUNE.gravity * (this.grounded && this.hit.guide ? 0.5 : 1) * dt;

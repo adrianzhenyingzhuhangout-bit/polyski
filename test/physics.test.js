@@ -884,6 +884,20 @@ test('the boost pushes the snowmobile the way it faces, and the keys point it', 
   hold(go, { boost: true }, 1);
   assert.ok(dir(go).y < -0.4 && go.v.y < -15, 'nose down, and down');
   assert.equal(go.mode, 'ski');
+  // Banked, it stays that way and goes on turning until it is brought level
+  const sky = hold(sledOn({}), { boost: true }, 1.5);
+  const lean = () => sky.up(sky.v.clone()).y;
+  const turned = (keys, secs) => { const was = dir(sky).setY(0).normalize(); hold(sky, { boost: true, ...keys }, secs); return was.angleTo(dir(sky).setY(0).normalize()); };
+  turned({ right: true }, 0.4);
+  const { bank } = sky;
+  turned({}, 0.2);
+  const over = lean();
+  assert.ok(over < 0.8 && turned({}, 1) > 1 && Math.abs(lean() - over) < 0.05 && sky.bank === bank, `${over} ${lean()}`);
+  hold(sky, {}, 0.2);
+  assert.ok(turned({}, 0.5) > 0.3 && lean() < 0.85, 'and when the boost comes back on');
+  for (let i = 0; i < 200 && sky.bank > 0.05; i++) sky.step({ boost: true, left: true });
+  turned({}, 0.6);
+  assert.ok(turned({}, 1) < 0.1 && lean() > 0.9);
   // Leaning forward keeps it on the snow, only faster
   const low = hold(sledOn({}), { boost: true, up: true }, 1.5);
   assert.ok(low.grounded && low.speed > hold(sledOn({}), { up: true }, 1.5).speed + 5, `${low.speed} ${low.air}`);
