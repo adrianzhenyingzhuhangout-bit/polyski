@@ -2,12 +2,11 @@
 // The skier is a point at the skis plus an orientation. Skis point where you steer,
 // momentum keeps going where it was, and edge grip pulls the two together.
 import { Vector3, Quaternion, Matrix4 } from '../vendor/three.module.min.js';
-import { Course, WALL_H, WALL_W, EDGE, BOARD } from './course.js';
+import { PARTS, clamp, lerp, nearest, newJoints, stance } from './body.js';
+import { Course, LINE, WALL_H, WALL_W, EDGE, BOARD } from './course.js';
 
 export const DT = 1 / 120;
 const RAD = Math.PI / 180;
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const lerp = (a, b, t) => a + (b - a) * t;
 const smoothstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const approach = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
 
@@ -96,11 +95,15 @@ export function cornerSpeed(samples, i) {
   return Math.sqrt(cornerHold(a, a.r.y) / turn);
 }
 
+// What has changed about how skiing works. 1: each ski is held up by itself at the edges of the run.
+// 2: every part of the body hits things by itself, and the finish has to be touched.
+export const LATEST = 2;
+
 export class SkierSim {
   constructor(course, ground = null) {
     this.course = course;
     this.ground = ground; // optional (x, z) => height of the mountain below the track
-    this.edges = true; // each ski is held up by itself at the edges. Runs recorded before that was so do without
+    this.rules = LATEST; // runs recorded under older ones are played back by those
     this.p = new Vector3();
     this.v = new Vector3();
     this.q = new Quaternion();
@@ -146,6 +149,8 @@ export class SkierSim {
     this.loose = 0; // how much of a ski sticks out over the edge: -1 for all of the left one, 1 for the right
     this.onTop = true; // of the run, whether on the snow or somewhere above it
     this.within = true; // between the walls, where there are any, and not outside them
+    this.low = true; // touching the snow, or as good as
+    this.passed = false; // the finish, without having touched it so far
     this.events = [];
     this.time = 0;
     this.lastN = spawn.n.clone();
@@ -371,15 +376,16 @@ export class SkierSim {
   }
 
   // Hitting something. Bigger impacts move up from a stumble, to a fall, to the end of the run.
-  crash(impact, cause) {
-    if (this.finished || this.mode === 'wiped') return; // already won, or already down for good
+  // `limb` is what took the knock, if it was one in particular.
+  crash(impact, cause, limb = null) {
+    if ((this.finished && cause !== 'gate') || this.mode === 'wiped') return; // already won, or already down for good
     if (this.mode === 'tumble') {
       // What knocked you down may touch you twice, so that does not count as another hit.
-      if (impact > TUNE.wipeImpact || this.lying > 0.12) this.wipe(cause, impact, true);
+      if (impact > TUNE.wipeImpact || this.lying > 0.12) this.wipe(cause, impact, true, limb);
       return;
     }
-    if (impact > TUNE.wipeImpact) return this.wipe(cause, impact);
-    this.events.push({ type: 'crash', cause, impact, v: this.v.clone() });
+    if (impact > TUNE.wipeImpact) return this.wipe(cause, impact, false, limb);
+    this.events.push({ type: 'crash', cause, impact, limb, v: this.v.clone() });
     this.v.multiplyScalar(0.5);
     this.mode = 'tumble';
     this.lying = 0;
@@ -390,12 +396,12 @@ export class SkierSim {
   // How hard a knock has to be to matter, which is less when already down.
   over(into, limit) { return into > (this.mode === 'tumble' ? Math.min(limit, TUNE.againHit) : limit); }
 
-  wipe(cause, impact, again = false) {
-    if (this.mode === 'wiped' || (this.finished && cause !== 'off')) return;
+  wipe(cause, impact, again = false, limb = null) {
+    if (this.mode === 'wiped' || (this.finished && cause !== 'off' && cause !== 'gate')) return;
     this.mode = 'wiped';
     this.fallen = false; // off the run, on the mountain below
     this.w.set(this.v.z, 0, -this.v.x).multiplyScalar(0.3).clampLength(0, 8);
-    this.events.push({ type: 'wipe', cause, impact, again, v: this.v.clone() });
+    this.events.push({ type: 'wipe', cause, impact, again, limb, v: this.v.clone() });
   }
 
   // How hard this landing is: the speed gained by falling since leaving the snow counts in full, and
@@ -465,13 +471,15 @@ export class SkierSim {
       this.walls(hit, dt);
       this.back(hit);
     }
+    this.low = floor && hit.h < (this.mode === 'ski' ? TOUCH : 0.45); // someone lying down takes up more room
+    if (this.rules >= 2 && !contact && this.mode === 'ski' && this.air > 0.1) this.headFirst();
     this.onTop = contact || (floor && hit.h > -STEP);
     if (!contact) {
       this.air += dt;
       this.load = lerp(this.load, 0, 0.05);
     }
-    this.loose = this.edges && contact && this.mode === 'ski' ? this.hanging(hit) : 0;
-    if (this.edges && !contact && this.mode === 'ski' && this.brink()) this.air = Math.max(this.air, 0.05); // skis do not steer there
+    this.loose = this.rules >= 1 && contact && this.mode === 'ski' ? this.hanging(hit) : 0;
+    if (this.rules >= 1 && !contact && this.mode === 'ski' && this.brink()) this.air = Math.max(this.air, 0.05); // skis do not steer there
     const was = this.grounded;
     this.grounded = contact || this.air < 0.05;
     if (was && !this.grounded) this.takeoff();
@@ -479,6 +487,7 @@ export class SkierSim {
 
     this.trackTurn(dt);
     this.obstacles();
+    if (this.rules >= 2) this.gatePosts();
     this.bears();
     if (!on || hit.h < -0.5) this.faces();
 
@@ -583,8 +592,123 @@ export class SkierSim {
     if (this.over(into, 11)) this.crash(into * 1.15, 'wall');
   }
 
-  obstacles() {
+  // The joints of the skier where they are right now, as close as can be told to how they are drawn.
+  posed() {
+    const speed = this.v.length(), air = this.grounded ? 0 : 1;
+    const { leanF, leanS, slip, compress, pushing, loose } = this;
+    const crouch = clamp(0.3 + Math.max(0, leanF) * clamp((speed - 6) / 6, 0, 1) * 0.62 + Math.max(0, -leanF) * 0.3 + Math.abs(slip) * 0.25 - air * 0.12 + compress * 0.55, 0, 1);
+    const roll = air ? leanS * 0.3 : leanS * lerp(0.2, 0.62, clamp(speed / 24, 0, 1)) + Math.sin(clamp(slip, -1.4, 1.4)) * 0.32;
+    stance({ crouch, roll, leanF, leanS, slip: clamp(slip, -1.5, 1.5), air, speed, push: pushing, phase: 0, loose }, BODYJ);
+    for (const n in BODYJ) BODYJ[n].applyQuaternion(this.q).add(this.p);
+    return BODYJ;
+  }
+
+  // Something that is hit by one part of the body. An arm is knocked aside, and turns the skier as it goes. A ski
+  // that catches does so too, but it takes the rest with it like the legs, the body and the head do.
+  knock(part, at, n, deep, limits, type, cause, o = null) {
+    const arm = part.kind === 'arm';
+    const into = -this.v.dot(n);
+    this.p.addScaledVector(n, deep * (arm ? 0.3 : 1));
+    if (into <= 0) return;
+    this.v.addScaledVector(n, into * (arm ? 0.2 : 1.3));
+    if (into > (arm ? 3 : 1)) this.events.push({ type, impact: arm ? into * 0.5 : into, at: o, of: cause, limb: part.limb });
+    if (part.kind !== 'core') {
+      const side = Math.sign(C.copy(at).sub(this.p).dot(B.set(1, 0, 0).applyQuaternion(this.q))) || 1;
+      if (this.grounded) spin(this.q, C.copy(this.lastN), -side * Math.min(0.3, into * 0.02));
+      else this.w.addScaledVector(this.up(C), -side * Math.min(4, into * 0.25));
+      this.wobble = Math.min(0.6, this.wobble + into * 0.03);
+    }
+    if (this.over(into, limits[part.kind])) this.crash(into * 0.85, cause, part.limb);
+    else if (type === 'rock' && !arm) {
+      this.v.multiplyScalar(1 - TUNE.rockCost * Math.min(1, into / Math.max(this.v.length(), into)));
+      this.wobble = Math.min(0.6, this.wobble + into * 0.05);
+    }
+  }
+
+  // Rocks, trees and signs against each part of the body.
+  limbs() {
     for (const o of this.course.solids) {
+      const d = A.copy(this.p).sub(o.p);
+      const h = d.dot(o.up);
+      if (h < -REACH || h > o.h + REACH || d.addScaledVector(o.up, -h).lengthSq() > (o.r + REACH) ** 2) continue;
+      const rock = o.kind === 'rock';
+      const wide = rock ? o.size * 0.93 : o.r;
+      const low = LOW.copy(o.p).addScaledVector(o.up, rock ? o.size * 0.3 : 0), high = HIGH.copy(low).addScaledVector(o.up, rock ? 0 : o.h);
+      const j = this.posed();
+      const limits = rock ? ROCKS : TREES;
+      let worst = null, most = -Infinity, deep = 0;
+      for (const part of PARTS) {
+        const far = nearest(j[part.a], j[part.b], low, high, SA, SB);
+        const over = part.r + wide - far;
+        if (over <= 0) continue;
+        const n = NB.copy(SA).sub(SB).normalize();
+        // Sideways out of it, except from on top
+        const up = n.dot(o.up);
+        if (up < 0.7) n.addScaledVector(o.up, -up);
+        if (n.lengthSq() < 1e-4) n.copy(d);
+        n.normalize();
+        const bad = -this.v.dot(n) / limits[part.kind] + over * 0.01;
+        if (bad > most) { most = bad; worst = part; deep = over; AT.copy(SA); NA.copy(n); }
+      }
+      if (worst) this.knock(worst, AT, NA, deep, limits, o.kind, o.kind, o);
+    }
+  }
+
+  // The finish gate, which is as solid as it looks. Whatever hits it has finished, however it goes on from there.
+  gatePosts() {
+    const { bars } = this.course;
+    const { s } = bars[0];
+    const d = A.copy(this.p).sub(s.p);
+    if (Math.abs(d.dot(s.t)) > 4 || Math.abs(d.dot(s.r)) > s.w / 2 + 4 || Math.abs(d.dot(s.n)) > 12) return;
+    let j = null, parts = LUMP;
+    if (this.mode === 'ski') { j = this.posed(); parts = PARTS; } else BODYJ.pelvis.copy(this.p).addScaledVector(this.lastN, 0.3);
+    j ??= BODYJ;
+    // In short stretches of the way it came in this step, so that nothing is too fast for it
+    const steps = Math.ceil((this.v.length() * DT) / 0.12) || 1;
+    for (let k = steps - 1; k >= 0; k--) {
+      const back = AT.copy(this.v).multiplyScalar((-DT * k) / steps);
+      for (const part of parts) {
+        for (let i = 0; i <= 3; i++) {
+          SA.copy(j[part.a]).lerp(j[part.b], i / 3).add(back);
+          for (const bar of bars) {
+            const o = SB.copy(SA).sub(bar.p);
+            const at = [o.dot(s.r), o.dot(s.n), o.dot(s.t)], out = at.map((v, a) => v - clamp(v, -bar.half[a], bar.half[a]));
+            const far = Math.hypot(...out);
+            if (far >= part.r) continue;
+            const n = NA.set(0, 0, 0);
+            if (far > 1e-4) n.addScaledVector(s.r, out[0]).addScaledVector(s.n, out[1]).addScaledVector(s.t, out[2]).divideScalar(far);
+            else n.copy(this.v).negate().normalize();
+            this.p.add(back);
+            if (this.course.gates[this.nextGate]?.type === 'finish') this.finish(this.time, 'gate');
+            this.knock(part, SA, n, part.r - far, BARS, 'wall', 'gate');
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  // Coming down on the head or the shoulders, which get there long before the skis do.
+  headFirst() {
+    if (this.up(A).dot(this.lastN) > HEADLONG && this.up(A).y > HEADLONG) return;
+    const { under } = this;
+    const j = this.posed();
+    for (const [name, r, limb] of [['head', 0.17, 'head'], ['shL', 0.1, 'armL'], ['shR', 0.1, 'armR']]) {
+      if (!this.course.query(j[name], under, EDGE, -1, 2) || under.block || (under.wall && !Course.inside(under))) continue;
+      const { n } = under;
+      if (under.h >= r || this.v.dot(n) >= 0 || this.up(A).dot(n) > HEADLONG) continue;
+      this.p.addScaledVector(n, r - under.h);
+      const drop = this.drop(n);
+      this.v.addScaledVector(n, -this.v.dot(n));
+      this.lastN.copy(n);
+      return this.crash(Math.max(drop * 2, 7), 'landing', limb); // twice as bad as on the skis
+    }
+  }
+
+  obstacles() {
+    const limbs = this.rules >= 2 && this.mode === 'ski';
+    if (limbs) this.limbs();
+    else for (const o of this.course.solids) {
       const d = A.copy(this.p).sub(o.p);
       const h = d.dot(o.up);
       if (h < -0.5 || h > o.h) continue;
@@ -611,7 +735,11 @@ export class SkierSim {
       const d = A.copy(this.p).sub(o.p);
       if (d.lengthSq() > 4) return;
       const h = d.dot(o.n);
-      if (h < -0.5 || h > 0.95 || d.addScaledVector(o.n, -h).length() > (this.mode === 'wiped' ? 0.85 : 0.62)) return;
+      if (limbs && this.mode === 'ski') {
+        const j = this.posed();
+        HIGH.copy(o.p).addScaledVector(o.n, 0.75);
+        if (!PARTS.some((part) => nearest(j[part.a], j[part.b], o.p, HIGH, SA, SB) < part.r + 0.16)) return;
+      } else if (h < -0.5 || h > 0.95 || d.addScaledVector(o.n, -h).length() > (this.mode === 'wiped' ? 0.85 : 0.62)) return;
       this.down.add(i);
       this.events.push({ type: 'cone', index: i, v: this.v.clone(), away: d.dot(o.right) < 0 ? 1 : -1 });
       this.v.multiplyScalar(1 - TUNE.coneCost);
@@ -632,7 +760,7 @@ export class SkierSim {
       d.addScaledVector(n, -h);
       d.addScaledVector(f, -clamp(d.dot(f), -0.75 * o.size, 0.85 * o.size)); // from the line down its back
       const gap = d.length();
-      if (h < -1 || h > 1.45 * o.size || gap > 0.5 * o.size + 0.35) { this.tame.delete(i); continue; }
+      if (this.rules >= 2 && this.mode === 'ski' ? !this.touches(o, p, n, f) : h < -1 || h > 1.45 * o.size || gap > 0.5 * o.size + 0.35) { this.tame.delete(i); continue; }
       if (first) this.tame.add(i);
       if (this.tame.has(i)) continue;
       this.mauled = true;
@@ -727,6 +855,17 @@ export class SkierSim {
     return touching;
   }
 
+  // Whether any part of the body is against a bear: its trunk, or its legs below that.
+  touches(o, p, n, f) {
+    if (this.p.distanceToSquared(p) > (o.size * 1.8 + REACH) ** 2) return false;
+    const j = this.posed();
+    return [0.35, 0.95].some((high) => {
+      LOW.copy(p).addScaledVector(n, high * o.size).addScaledVector(f, -0.75 * o.size);
+      HIGH.copy(LOW).addScaledVector(f, 1.6 * o.size);
+      return PARTS.some((part) => nearest(j[part.a], j[part.b], LOW, HIGH, SA, SB) < part.r + 0.46 * o.size);
+    });
+  }
+
   // Hitting the side of the board from beside the run. True if that happened.
   flank({ x, w, over: h, flat: { r, n } }) {
     const side = Math.sign(x);
@@ -785,8 +924,10 @@ export class SkierSim {
   }
 
   checkGates() {
+    if (this.finished) return;
+    if (this.rules >= 2) this.line();
     const gate = this.course.gates[this.nextGate];
-    if (!gate || this.finished) return;
+    if (!gate || this.finished || (this.rules >= 2 && gate.type === 'finish')) return;
     const { s } = gate;
     const a = A.copy(this.prev).sub(s.p).dot(s.t);
     const d = B.copy(this.p).sub(s.p);
@@ -795,16 +936,41 @@ export class SkierSim {
     if (Math.abs(d.dot(s.r)) > s.w / 2 + 2 || d.dot(s.n) < -2 || d.dot(s.n) > 14) return;
     // Time at the line itself, not at the end of the step.
     const t = this.time - DT * (b / (b - a));
+    if (gate.type === 'finish') return this.finish(t);
+    this.pass(t);
+    this.events.push({ type: 'checkpoint', index: this.nextGate - 1, time: t });
+  }
+
+  pass(time) {
     this.nextGate++;
-    this.splits.push(t);
+    this.splits.push(time);
     this.speeds.push(this.speed);
-    if (gate.type === 'finish') {
-      this.finished = true;
-      this.time = t;
-      this.events.push({ type: 'finish', time: t });
-    } else {
-      this.events.push({ type: 'checkpoint', index: this.nextGate - 1, time: t });
+  }
+
+  // `by` is what was touched: the line or the gate.
+  finish(time, by = 'line') {
+    this.pass(time);
+    this.finished = true;
+    this.time = time;
+    this.events.push({ type: 'finish', time, by });
+  }
+
+  // The finish line: it only counts for someone who is on the snow there, coming from either side. Says so if
+  // they went over it, or left out a checkpoint.
+  line() {
+    const { gates, finish: { s } } = this.course;
+    const a = A.copy(this.prev).sub(s.p).dot(s.t);
+    const d = B.copy(this.p).sub(s.p);
+    const b = d.dot(s.t), x = Math.abs(d.dot(s.r)), h = d.dot(s.n);
+    if (b < -1 || x > s.w / 2 + 2 || h < -2 || h > 60) { this.passed = false; return; }
+    const ready = gates[this.nextGate]?.type === 'finish';
+    if (a < 0 && b >= 0) {
+      this.passed = ready;
+      if (!ready) this.events.push({ type: 'missed', index: this.nextGate });
     }
+    // The tails of the skis are still on it after the feet have left it.
+    if (ready && this.low && b >= 0 && b <= LINE && x <= s.w / 2 + EDGE && Math.abs(h) < 1) this.finish(a < 0 ? this.time - DT * (b / (b - a)) : this.time);
+    else if (this.passed && b > LINE + 1) { this.passed = false; this.events.push({ type: 'missed', index: null }); }
   }
 }
 
@@ -826,6 +992,16 @@ function twin(v) {
 
 const NONE = {};
 const SPOT = { p: new Vector3(), n: new Vector3(), f: new Vector3() };
+const TOUCH = 0.12; // this close to the snow is on it
+const REACH = 2.2; // no part of the body is further from the skis than this
+const HEADLONG = -0.17; // upside down, more or less
+// m/s into something before it knocks the skier down, for each kind of part
+const TREES = { core: 6, ski: 8, arm: 16 };
+const ROCKS = { core: TUNE.rockHit, ski: TUNE.rockHit, arm: 18 };
+const BARS = { core: 7, ski: 9, arm: Infinity }; // an arm can reach a post from between the walls
+const LUMP = [{ a: 'pelvis', b: 'pelvis', r: 0.35, limb: 'body', kind: 'core' }]; // someone who is down
+const BODYJ = newJoints();
+const LOW = new Vector3(), HIGH = new Vector3(), SA = new Vector3(), SB = new Vector3(), NA = new Vector3(), NB = new Vector3(), AT = new Vector3();
 const BESIDE = 0.3; // from the middle of the body to its side
 const TIPS = 0.9; // and to the end of the skis
 const STANCE = 0.16, FRONT = 0.9, TAIL = 0.75; // from the middle of the skier to each ski, its tip and its tail

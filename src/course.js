@@ -7,6 +7,7 @@ const RAD = Math.PI / 180;
 export const WALL_H = 1.1;
 export const SLAB = 1.2;
 // What is drawn is what is solid. All of this is in metres.
+export const LINE = 1.2; // metres on from the finish gate that the line takes up
 export const EDGE = 0.4; // how far the board goes on past the width of its piece
 export const BOARD = SLAB + 0.15; // from the top of the snow to the underside
 export const WALL_W = 0.28; // walls stand on the outermost part of the width
@@ -264,6 +265,7 @@ export class Course {
     this.gates = gates.map((g) => ({ type: g.type, i: index(g.at), s: samples[index(g.at)] }));
     this.checkpoints = this.gates.filter((g) => g.type === 'checkpoint');
     this.finish = this.gates.at(-1);
+    this.bars = Course.bars(this.finish.s);
     this.curved = samples.some((s) => s.curve);
     const place = (o) => {
       const s = samples[index(o.at)];
@@ -633,6 +635,14 @@ export class Course {
   spawnAt(i) {
     const s = this.samples[Math.min(i, this.samples.length - 2)];
     return { p: this.stand(s, 0), f: s.t.clone(), n: s.n.clone() };
+  }
+
+  // The posts and the crossbar of a finish gate, as boxes: where the middle is, and half of each side along
+  // r, n and t. They are drawn like this in course-mesh.js.
+  static bars(s) {
+    const edge = Course.edge(s, EDGE), up = Math.max(0, edge), w = s.w / 2 + EDGE + 0.36;
+    const box = (x, y, ...half) => ({ s, half, p: s.p.clone().addScaledVector(s.r, x).addScaledVector(s.n, up + y) });
+    return [...[-w, w].map((x) => box(x, 2.7 - (up - edge) / 2, 0.35, 3.9 + (up - edge) / 2, 0.35)), box(0, 5.15, w, 0.8, 0.2)];
   }
 
   // How high the edges are, compared to the middle. Below 0 where the sides are lowered.

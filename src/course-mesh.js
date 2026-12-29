@@ -1,6 +1,6 @@
 // Draws a course: snow ribbon, kerbs, walls, gates, rocks and supports.
 import * as T from '../vendor/three.module.min.js';
-import { Course, WALL_H, WALL_W, SLAB, BOARD, EDGE, clods, patchy, rampTop } from './course.js';
+import { Course, LINE, WALL_H, WALL_W, SLAB, BOARD, EDGE, clods, patchy, rampTop } from './course.js';
 import { ICE_ON, PAINT, SNOW, SNOW_ON, SOIL_ON, groundIn, groundOf } from './pieces.js';
 import { merge, paint, treeGeometry } from './scenery.js';
 import { SOIL } from './matter.js';
@@ -212,7 +212,7 @@ export function courseMesh(course, look, height) {
   };
   arch(samples[8], look.second, look.accent);
   for (const gate of course.gates) {
-    if (gate.type === 'finish') arch(gate.s, look.accent, 0xffffff, true);
+    if (gate.type === 'finish') { arch(gate.s, look.accent, 0xffffff, true); group.add(lineMesh(course, gate.s)); }
     else arch(gate.s, 0xffffff, 0xffb800);
   }
   if (solid.length) {
@@ -222,6 +222,26 @@ export function courseMesh(course, look, height) {
   }
   group.userData = { picks, ramps, paint: paintwork, gates: flags.slice(1) };
   return group;
+}
+
+// The finish line, in checks across the snow.
+function lineMesh(course, s) {
+  const pos = [], colour = [];
+  const w = s.w / 2 - WALL_W, n = 2 * Math.round(w / LINE * 1.5), rows = 3;
+  const at = (i, j) => onSnow(course, s.s + (LINE * j) / rows, -w + (2 * w * i) / n, 0.02);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < rows; j++) {
+      const k = new T.Color((i + j) % 2 ? 0x15233a : 0xffffff);
+      for (const v of [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1)]) { pos.push(v.x, v.y, v.z); colour.push(k.r, k.g, k.b); }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(colour, 3));
+  g.computeVertexNormals();
+  const m = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.receiveShadow = true;
+  return m;
 }
 
 // Follows the snow: a place along (in metres, over the whole course), across, and above it.

@@ -19,8 +19,7 @@ Then go to http://localhost:8080.
 | Left, right | Tap to carve. After 0.5 s of holding, the skis swing sideways and brake, harder the longer you hold | Roll |
 | Up | Walk below 15 km/h, with extra push, even uphill. Push off below about 40 km/h, tuck above it | Tip forward |
 | Down | Lean back and dig both poles into the snow ahead, which slows you to a stop. Weaker on ice | Tip back |
-| R | Back to the last checkpoint at a standstill, clock still running. You wait there until you press an arrow. Press R again before moving to start over | |
-| T | Restart | |
+| R or T | Start over | |
 | C | First or third person, also while paused. In first person the view leans, rolls and falls with the skier | |
 | Esc | Pause | |
 
@@ -32,7 +31,11 @@ Every arrow leans the skier, on the snow and off it.
 
 In the air the arrows are for lining up the landing: holding one for a second turns you about 60 degrees. Let go and the spin dies down. A full flip takes a very long fall.
 
-On landing it is the height you fall that hurts, not how fast you are going forward. Coming down askew only costs speed, unless you land on your back or head. Running into a rock below about 45 km/h only takes most of your speed. Hard landings, walls, trees and rocks at speed knock you down, which costs speed and a second or two. Hit anything else before you are back on your skis and the run is over. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running, and the body still hits whatever is in its way, checkpoints and the finish included. It stops almost where it lands, though. The path is solid exactly where it is drawn: it holds you up to the outer edge of the coloured strip, and its sides, underside and walls can be hit from any direction. Each ski is held up by itself, so with one out over the edge you can still steer back, with less grip, and any further out you tip off sideways. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
+On landing it is the height you fall that hurts, not how fast you are going forward. Coming down askew only costs speed, unless you land on your back or head. Running into a rock below about 45 km/h only takes most of your speed. Hard landings, walls, trees and rocks at speed knock you down, which costs speed and a second or two. Hit anything else before you are back on your skis and the run is over. The worst ones, such as a bad landing from a great height, end the run. Even then the clock keeps running, and the body still hits whatever is in its way, checkpoints and the finish included. In the most powerful crashes arms, legs and even the head come off, more of them the harder the hit. It stops almost where it lands, though. The path is solid exactly where it is drawn: it holds you up to the outer edge of the coloured strip, and its sides, underside and walls can be hit from any direction. Each ski is held up by itself, so with one out over the edge you can still steer back, with less grip, and any further out you tip off sideways. Cones only slow you a little, and go flying. Ice gives the skis almost nothing to hold.
+
+Every part of the body has its own hitbox: head, torso, upper and lower arms and legs, and skis. Clip a tree with an arm and it knocks you aside and turns you a little, while the same tree with your head, body or legs takes you down.
+
+A level is finished by touching the finish line, or the posts or crossbar of the finish gate, with any part of the body. Flying past without touching either does not count, but you can go back for it. Checkpoints are not places to restart from. They show how your time and speed compare with your best run, and all of them have to be passed, in order, for the finish to count.
 
 ## Skier
 
@@ -82,6 +85,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/admin.js` | Admin sign-in |
 | `src/tracks.js` | Built-in runs |
 | `src/skier.js` | Skier model, poses and ragdoll |
+| `src/body.js` | How the skier stands, and the hitbox of each part of the body |
 | `src/looks.js` | What the skier can wear |
 | `src/wardrobe.js` | The Skier screen's view |
 | `src/signs.js` | Signs beside turns |

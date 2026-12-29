@@ -366,7 +366,7 @@ function preview() {
   stage.load(selected);
   // The skier in the background is your own best run, once there is one.
   const tape = bestFor(trackKey(selected))?.tape;
-  setRace({ bot: !tape, tape: tape ? new Tape(tape, bestFor(trackKey(selected)).edges) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; if (e.type === 'bear') race.endAt = 5.5; } });
+  setRace({ bot: !tape, tape: tape ? new Tape(tape, bestFor(trackKey(selected)).rules) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; if (e.type === 'bear') race.endAt = 5.5; } });
   race.first = false;
   const { course } = stage;
   const info = document.createElement('p');
@@ -411,7 +411,7 @@ function watch(track) {
   sound.wake();
   setRace(null);
   if (stage.track !== track) stage.load(track);
-  setRace({ onEvent: raceEvent, tape: new Tape(best.tape, best.edges) });
+  setRace({ onEvent: raceEvent, tape: new Tape(best.tape, best.rules) });
   race.best = best;
   show('race');
   resetHud();
@@ -462,40 +462,32 @@ function restart() {
   else { race.restart(); clearKeys(); resetHud(); }
 }
 
-// R: the last checkpoint. From the top if there is none, or if you are already standing at it.
-function backToCheckpoint() {
-  if (race.replay || (ended && !race.soft) || race.held || race.sim.finished || !race.toCheckpoint()) return restart();
-  clearKeys();
-  $('hint').hidden = false;
-  $('hint').querySelector('dl').hidden = $('hint').querySelector('.keys').hidden = true;
-  $('hint').lastElementChild.textContent = touchOn() ? 'Press a button to go' : 'Press an arrow or WASD to go, R to start over';
-  $('card').hidden = true;
-  paused = false;
-  setEnded(false);
-}
-
 function raceEvent(e) {
   sound.event(e);
   if (e.type === 'bounce') sound.thump(Math.min(0.6, e.impact / 25));
   if (e.type === 'go') { $('hint').hidden = true; hintDone = true; }
-  if (e.type === 'checkpoint') {
-    gates();
-    const el = $('hud-split');
-    el.replaceChildren(...compare(e.index, e.time));
-    el.hidden = false;
-    clearTimeout(splitTimer);
-    splitTimer = setTimeout(() => { el.hidden = true; }, 2600);
-  }
+  if (e.type === 'checkpoint') { gates(); flash(compare(e.index, e.time)); }
+  if (e.type === 'missed' && !race.replay) flash([chip(e.index === null ? 'Touch the finish line or the gate' : `Missed checkpoint ${e.index + 1}`, -1)], 4000);
   if (e.type === 'wipe') { race.cause = e; race.cardAt = e.soft ? 0.8 : 1.5; }
   if (e.type === 'bear') race.cardAt = race.over + 4.4; // time enough to see it
   if (e.type === 'finish') finish(e);
 }
 
+// A word at the top of the screen for a moment.
+function flash(what, ms = 2600) {
+  const el = $('hud-split');
+  el.replaceChildren(...what);
+  el.hidden = false;
+  clearTimeout(splitTimer);
+  splitTimer = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+const chip = (text, gain) => Object.assign(document.createElement('span'), { textContent: text, className: gain > 0 ? 'ahead' : gain < 0 ? 'behind' : '' });
+
 // Time and speed at a checkpoint or the finish, set against your best run: green gained, red lost.
 function compare(i, time) {
   const best = race.practice || race.replay ? null : race.best;
   const speed = race.sim.speeds[i];
-  const chip = (text, gain) => Object.assign(document.createElement('span'), { textContent: text, className: gain > 0 ? 'ahead' : gain < 0 ? 'behind' : '' });
   const old = best?.splits[i];
   const was = best?.speeds[i];
   const dv = Math.round(speed * 3.6) - Math.round(was * 3.6);
@@ -513,7 +505,7 @@ function finish(e) {
   $('hud-split').hidden = true;
   const best = !race.practice && (!old || e.time < old.time);
   if (best) {
-    saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), speeds: race.sim.speeds.slice(), frames: race.frames.slice(), tape: race.tape.data, edges: true });
+    saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), speeds: race.sim.speeds.slice(), frames: race.frames.slice(), tape: race.tape.data, rules: race.sim.rules });
     race.beaten = true;
   }
   const lines = [];
@@ -521,7 +513,7 @@ function finish(e) {
   else if (best && old) lines.push('New personal best');
   else if (best) lines.push('First time on the board');
   else lines.push(`Your best is ${clock(old.time)}`);
-  if (race.sim.mode === 'wiped') lines.push('Slid over the line');
+  if (race.sim.mode === 'wiped') lines.push(e.by === 'gate' ? 'Hit the finish gate' : 'Slid over the line');
   const buttons = [['Ski again', restart, true]];
   if (!race.practice && bestFor(trackKey(track))?.tape) buttons.push(['Watch best run', () => watch(track)]);
   const others = testing || track.review ? [] : levelsIn(tabOf(track)).filter((t) => !t.review);
@@ -547,17 +539,14 @@ const CAUSES = {
   sign: 'Hit a sign at full speed.',
   ramp: 'Hit the side of a ramp at full speed.',
   under: 'Hit the back of the track at full speed.',
+  gate: 'Hit the finish gate, with a checkpoint missing.',
   bear: 'Mauled by a bear.',
   edge: 'Came up short and hit the landing.',
   off: 'Fell from the run.',
 };
 
 function wiped() {
-  const soft = race.soft && race.saved;
-  const buttons = [['Restart (T)', restart, true]];
-  if (soft) buttons.unshift(['Last checkpoint (R)', backToCheckpoint, true]);
-  if (soft) buttons[1][2] = false;
-  buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
+  const buttons = [['Restart (R)', restart, true], [testing ? 'Back to editor' : 'Menu', leaveRace]];
   card({
     title: race.soft ? 'Off the run' : 'Wipeout',
     text: race.soft ? 'You slid off into the snow.' : race.cause.again && race.cause.cause !== 'bear' ? 'Took another hit before getting up.' : CAUSES[race.cause.cause],
@@ -571,7 +560,7 @@ function pause(on) {
   paused = on;
   clearKeys();
   if (on) {
-    card({ title: 'Paused', text: '', buttons: [['Resume', () => pause(false), true], ...(race.saved && !race.replay ? [['Last checkpoint', backToCheckpoint]] : []), [race.replay ? 'Watch from the start' : 'Restart', restart], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
+    card({ title: 'Paused', text: '', buttons: [['Resume', () => pause(false), true], [race.replay ? 'Watch from the start' : 'Restart', restart], [testing ? 'Back to editor' : 'Menu', leaveRace]] });
     $('card-sound').hidden = false;
     $('card-tune').hidden = !settings.levelMusic;
   } else $('card').hidden = true;
@@ -606,14 +595,13 @@ addEventListener('keydown', (e) => {
     if (k) { if (!paused && !e.repeat) keys[k] = true; e.preventDefault(); return; }
     if (e.repeat) return;
     const letter = e.key.toLowerCase();
-    if (letter === 't') restart();
-    else if (letter === 'r') backToCheckpoint();
+    if (letter === 'r' || letter === 't') restart();
     else if (letter === 'c') changeView();
     else if (e.key === 'Enter') {
       if (e.target.closest?.('#card')) return; // let the focused button work
       e.preventDefault();
       if (paused) pause(false);
-      else if (ended) race.soft ? backToCheckpoint() : restart();
+      else if (ended) restart();
     } else if (e.key === 'Escape') { if (ended) leaveRace(); else pause(!paused); } else return;
     e.preventDefault();
   } else if (screen === 'editor' && (!typing || (e.target.matches('select') && (e.ctrlKey || e.metaKey)))) {

@@ -1,7 +1,7 @@
 // One attempt at a course: steps the simulation, draws the skier, moves the camera,
 // and records the run so a best time can be raced as a ghost.
 import * as T from '../vendor/three.module.min.js';
-import { SkierSim, DT } from './physics.js';
+import { SkierSim, DT, LATEST } from './physics.js';
 import { Course, clods } from './course.js';
 import { Skier, Ragdoll, newJoints, JOINTS } from './skier.js';
 import { Trails, Spray, Powder } from './effects.js';
@@ -83,7 +83,7 @@ export class Race {
       if (at > 4) speed = this.startSpeed;
     }
     sim.reset(course.spawnAt(at), speed);
-    sim.edges = this.replay?.edges ?? true;
+    sim.rules = this.replay?.rules ?? LATEST;
     sim.startRun(course.gates.filter((g) => g.i < at).length);
     this.practice = at > 4;
     if (this.isBot) {
@@ -111,7 +111,8 @@ export class Race {
     this.snapCamera();
   }
 
-  // Back to the last checkpoint, at a standstill, waiting for a key. The clock keeps running, so waiting costs time.
+  // Back to the last checkpoint, at a standstill, waiting for a key while the clock runs. There is no key for this
+  // any more. It is here for best runs from when there was, so that they can still be watched.
   toCheckpoint() {
     const { sim, saved } = this;
     if (!saved || sim.finished || (sim.mode === 'wiped' && !this.soft)) return false;
@@ -195,7 +196,7 @@ export class Race {
     const { sim } = this;
     if (sim.mode === 'wiped' || sim.mode === 'tumble') {
       this.ragdoll?.copyTo(this.skier.joints);
-      this.skier.draw(true);
+      this.skier.draw(true, this.ragdoll?.cut);
     } else {
       const deep = this.skier.s.first ? 0 : this.skier.s.sink;
       this.skier.pose(this.p.clone().addScaledVector(sim.lastN, (this.jolt - deep) * this.give()), this.q);
@@ -306,6 +307,7 @@ export class Race {
         this.skier.pose(sim.p, sim.q);
         this.ragdoll = new Ragdoll(this.skier.joints, v, this.stage.course, this.stage.mountain.height, { loseSkis: e.type === 'wipe' });
       } else if (e.type === 'wipe') this.ragdoll.sticks = this.ragdoll.sticks.filter((s) => !isSki(this.ragdoll, s));
+      if (e.type === 'wipe') this.ragdoll.shatter(e.impact, e.limb, e.again);
       this.debris(sim.p, v.multiplyScalar(0.35), e.type === 'wipe' ? 130 : 70, 5 + speed * 0.12, 36, 4 + speed * 0.08, this.stuff(e.cause === 'off' ? 'mountain' : e.cause));
       this.over = 0;
     } else if (e.type === 'bear') {
@@ -537,10 +539,12 @@ export class Race {
     const { camera } = this.stage;
     const { joints, s } = skier;
     const down = sim.mode !== 'ski';
+    // The view stays with the body if the head comes off.
+    const head = this.ragdoll?.cut.head ? joints.chest.clone().sub(joints.pelvis).setLength(0.27).add(joints.chest) : joints.head;
     const look = new T.Vector3(), up = new T.Vector3();
     if (down) {
       // Out of the front of the body as it lies.
-      up.subVectors(joints.head, joints.pelvis).normalize();
+      up.subVectors(head, joints.pelvis).normalize();
       look.crossVectors(up, joints.shR.clone().sub(joints.shL)).normalize();
       if (look.lengthSq() < 0.5) look.copy(this.camDir);
       // Face down there is nothing but snow to see, so look up along the way it is sliding.
@@ -564,7 +568,7 @@ export class Race {
     this.eye = (this.eye || new T.Quaternion()).slerp(want, this.wasFirst ? k(Math.min(this.steady, sim.wobble > 0.05 && sim.grounded ? 6 : 18)) : 1).normalize();
     this.wasFirst = true;
     camera.quaternion.copy(this.eye);
-    camera.position.copy(joints.head).add(look.set(0, 0.12, down ? 0 : 0.12).applyQuaternion(this.eye));
+    camera.position.copy(head).add(look.set(0, 0.12, down ? 0 : 0.12).applyQuaternion(this.eye));
     if (down) this.aboveSnow(camera.position, 0.3);
     this.lens(80 + v * v * 22, k);
     this.stage.focus.copy(this.focus);

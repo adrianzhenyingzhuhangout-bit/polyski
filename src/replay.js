@@ -6,10 +6,10 @@ export const BACK = 17; // went back to a checkpoint
 const MAX = 200000; // numbers
 
 export class Tape {
-  // `edges` is whether each ski was held up by itself at the edges of the run back then.
-  constructor(data = [], edges = true) {
+  // `rules` is which ones it was recorded under (see LATEST in physics.js).
+  constructor(data = [], rules = undefined) {
     this.data = data;
-    this.edges = edges;
+    this.rules = rules;
     this.rewind();
   }
 

@@ -418,7 +418,7 @@ test('after a wipeout the clock runs on, and the body still hits cones and gates
   const slid = go(-0.8, 0, 40);
   assert.equal(slid.types.filter((t) => t === 'cone').length, 2);
   assert.ok(slid.sim.time > 4.9 && slid.sim.speed < 0.5);
-  const flung = go(8, 3, 34); // through the air, over both gates
+  const flung = go(8, 3, 34); // through the air over the checkpoint, and down at the finish
   assert.equal(flung.sim.mode, 'wiped');
   assert.ok(flung.types.includes('checkpoint') && flung.types.includes('finish'), flung.types.join());
   assert.ok(!flung.types.includes('wipe'), 'only once');
@@ -648,7 +648,7 @@ test('someone going over the edge tips off it, without a ski or a leg in the boa
   const go = (edges, speed, slide, steer = {}) => {
     const sim = new SkierSim(course);
     sim.reset({ p: course.stand(a, a.w / 2 + EDGE - 0.12), f: a.t.clone(), n: a.n.clone() }, speed);
-    sim.edges = edges;
+    sim.rules = edges ? 1 : 0;
     sim.startRun();
     sim.v.addScaledVector(a.r, slide);
     let deep = 0, loose = 0;
@@ -695,4 +695,79 @@ test('a body thrown at a wall stays on its side of it, however fast', () => {
       }
     }
   }
+});
+
+// ---- The finish, and what each part of the body hits ----
+
+const plainRun = (pieces) => buildCourse(cleanTrack({ pieces: [makePiece('straight', { len: 60, steep: 15 }), ...pieces] }));
+// Set off `from` metres past the finish line (before it if below 0), `across` from the middle and `up` in the air.
+function toLine(course, { from = -8, across = 0, up = 0, speed = 15, gates = course.gates.length - 1, way = 1, steps = 240, keys = {} } = {}) {
+  const { s } = course.finish;
+  const sim = new SkierSim(course);
+  const f = s.t.clone().multiplyScalar(way);
+  sim.reset({ p: s.p.clone().addScaledVector(s.t, from).addScaledVector(s.r, across).addScaledVector(s.n, up + 0.02), f, n: s.n.clone() }, speed);
+  sim.startRun(gates);
+  if (up) Object.assign(sim, { grounded: false, air: 1 });
+  const events = [];
+  for (let i = 0; i < steps; i++) { sim.step(keys); events.push(...sim.events.splice(0)); }
+  return { sim, events, finish: events.find((e) => e.type === 'finish'), missed: events.find((e) => e.type === 'missed') };
+}
+
+test('only touching the line or the gate finishes a level', () => {
+  const course = plainRun([makePiece('checkpoint')]);
+  const over = toLine(course, {});
+  assert.equal(over.finish?.by, 'line');
+  assert.ok(Math.abs(over.finish.time - 8 / 15) < 0.05, `${over.finish.time}`);
+  const flying = toLine(course, { from: -5, up: 2, speed: 30 });
+  assert.ok(!flying.finish && flying.missed.index === null, 'over the line and under the bar');
+  assert.ok(!toLine(course, { from: -5, up: 9, speed: 30 }).finish, 'over the bar');
+  assert.equal(toLine(course, { from: 5, way: -1, speed: 12 }).finish?.by, 'line', 'coming back for it');
+  for (const speed of [8, 30, 60]) {
+    assert.equal(toLine(course, { from: -4, up: 4.3, speed }).finish?.by, 'gate', `the bar at ${speed} m/s`);
+    assert.equal(toLine(course, { from: -4, up: 2, across: course.finish.s.w / 2 + 0.7, speed }).finish?.by, 'gate', `a post at ${speed} m/s`);
+  }
+  assert.ok(toLine(course, { from: -4, up: 4.3, speed: 50 }).events.some((e) => e.type === 'wipe' && e.limb === 'head'), 'it is solid');
+});
+
+test('the finish does not count with a checkpoint missing', () => {
+  const course = plainRun([makePiece('checkpoint')]);
+  const { finish, missed, sim } = toLine(course, { gates: 0 });
+  assert.ok(!finish && !sim.finished);
+  assert.equal(missed.index, 0);
+  assert.ok(!toLine(course, { gates: 0, from: -4, up: 4.3, speed: 30 }).finish, 'nor by the gate');
+});
+
+test('each part of the body hits things by itself', () => {
+  const course = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 80, steep: 10, width: 20 }), items: [['tree', 40, 0, 1]] }] }));
+  const [tree] = course.trees;
+  const pass = (across, speed = 14) => {
+    const sim = new SkierSim(course);
+    sim.reset({ p: tree.p.clone().addScaledVector(tree.t, -5).addScaledVector(tree.right, across).addScaledVector(tree.n, 0.02), f: tree.t.clone(), n: tree.n.clone() }, speed);
+    const seen = [];
+    for (let i = 0; i < 100; i++) { sim.step({}); seen.push(...sim.events.splice(0)); }
+    return { sim, seen, hit: seen.find((e) => e.type === 'tree'), fell: seen.some((e) => e.type === 'crash' || e.type === 'wipe') };
+  };
+  const head = pass(0);
+  assert.ok(head.fell);
+  const arm = pass(0.72);
+  assert.match(arm.hit?.limb || '', /^arm/, 'only the arm is in the way');
+  assert.ok(!arm.fell && arm.sim.speed > 9, `${arm.sim.speed}`);
+  assert.equal(arm.hit.limb, 'armL');
+  assert.equal(pass(-0.72).hit?.limb, 'armR');
+  assert.ok(!pass(1.3).hit);
+});
+
+test('landing upside down is on the head, not the skis', () => {
+  const course = buildCourse(cleanTrack({ pieces: [makePiece('straight', { len: 80, steep: 10 })] }));
+  const s = course.samples[60];
+  const sim = new SkierSim(course);
+  sim.reset({ p: s.p.clone().addScaledVector(s.n, 4), f: s.t.clone(), n: s.n.clone().negate() }, 10);
+  Object.assign(sim, { grounded: false, air: 1 });
+  let crash = null, high = 0;
+  for (let i = 0; i < 200 && !crash; i++) {
+    sim.step({});
+    crash = sim.events.find((e) => e.type === 'crash' || e.type === 'wipe');
+    high = course.query(sim.p, course.constructor.hit(), 1, -1, 6)?.h ?? high;
+  }
+  assert.ok(crash && ['head', 'armL', 'armR'].includes(crash.limb), JSON.stringify(crash));
 });

@@ -1,36 +1,17 @@
 // The skier you see: joints posed from the simulation, or handed over to a ragdoll.
 import * as T from '../vendor/three.module.min.js';
+import { ARM, JOINTS, LEG, V, clamp, lerp, nearest, newJoints, stance } from './body.js';
 import { Course, BOARD, EDGE, SLAB, WALL_H, WALL_W } from './course.js';
+import { TUNE } from './physics.js';
 import { markSkier } from './blur.js';
 import { merge, paint } from './scenery.js';
 import { cleanLook } from './looks.js';
 
-const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
-const JOINTS = ['pelvis', 'chest', 'head', 'shL', 'shR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'knL', 'knR', 'foL', 'foR', 'tipL', 'tipR', 'talL', 'talR'];
-export const newJoints = () => Object.fromEntries(JOINTS.map((n) => [n, V()]));
-const LEG = 0.46;
-const ARM = 0.29;
-const lerp = (a, b, t) => a + (b - a) * t;
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-
-function ik(a, c, l, pole, out) {
-  const d = V().subVectors(c, a);
-  const len = clamp(d.length(), 0.05, l * 1.995);
-  d.normalize();
-  const p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
-  out.copy(a).addScaledVector(d, len / 2).addScaledVector(p, Math.sqrt(Math.max(0, l * l - (len * len) / 4)));
-}
+export { newJoints };
 
 // Shortest distance between two line segments.
-function apart(a, b, c, d) {
-  const u = V().subVectors(b, a), v = V().subVectors(d, c), w = V().subVectors(a, c);
-  const uu = u.lengthSq(), vv = v.lengthSq(), uv = u.dot(v), uw = u.dot(w), vw = v.dot(w);
-  const den = uu * vv - uv * uv;
-  let s = den > 1e-9 ? clamp((uv * vw - vv * uw) / den, 0, 1) : 0;
-  const t = clamp((uv * s + vw) / (vv || 1e-9), 0, 1);
-  s = clamp((uv * t - uw) / (uu || 1e-9), 0, 1);
-  return a.clone().addScaledVector(u, s).distanceTo(c.clone().addScaledVector(v, t));
-}
+const apart = (a, b, c, d) => nearest(a, b, c, d, NA, NB);
+const NA = V(), NB = V();
 
 // Swings a pole outwards by just enough to miss the torso and both legs.
 const POLE = 1.0;
@@ -136,61 +117,9 @@ export class Skier {
 
   pose(p, q, s = this.s) {
     const j = this.target;
-    const { roll, leanF, leanS, slip, air, walk = 0, step = 0, loose = 0 } = s;
-    const push = s.push * (1 - walk);
-    // Leaning back on the snow, both poles are held out ahead and dug in.
-    const brace = Math.max(0, -leanF) * (1 - air) * (1 - walk) * clamp(s.speed / 2, 0, 1) * clamp(1.5 - Math.abs(slip) * 1.6, 0, 1);
-    const c = lerp(lerp(s.crouch, 0.16, walk), 0.95, brace);
-    const beat = Math.sin(s.phase);
-    const swing = push * beat;
-    // The body sways after a hit, but not when looking through its eyes.
-    const wob = (s.first ? 0 : s.shake || 0) * Math.sin(s.phase * 2.3) * 0.25;
-    const height = lerp(0.96, 0.52, c) - push * 0.05 * (1 + beat) + walk * 0.03 * Math.cos(step * 2);
-    // With a ski out over the edge, the weight shifts to the other one.
-    const phi = roll + wob - loose * 0.2 + walk * 0.07 * Math.sin(step);
-    j.pelvis.set(Math.sin(phi) * height, 0.1 + Math.cos(phi) * height,
-      c * 0.26 - leanF * 0.14 * (1 + air) + (leanF < 0 ? -leanF * 0.16 : 0));
-
-    const pitch = 0.42 * (1 - walk * 0.45) + Math.max(0, leanF) * (1 - walk * 0.6) * lerp(0.35, 0.72, clamp(s.speed / 14, 0, 1)) + Math.min(0, leanF) * lerp(0.75, 0.45, brace) + push * 0.35 * (1 - beat) * 0.6;
-    const qt = new T.Quaternion().setFromAxisAngle(V(0, 0, 1), -phi * 0.55)
-      .multiply(new T.Quaternion().setFromAxisAngle(V(0, 1, 0), slip * 0.62))
-      .multiply(new T.Quaternion().setFromAxisAngle(V(1, 0, 0), -pitch));
-    const up = V(0, 1, 0).applyQuaternion(qt), right = V(1, 0, 0).applyQuaternion(qt), front = V(0, 0, -1).applyQuaternion(qt);
-    j.chest.copy(j.pelvis).addScaledVector(up, 0.5);
-    j.head.copy(j.chest).addScaledVector(up, 0.24).addScaledVector(front, 0.05 + c * 0.05);
-    const face = V(0, 0, -1).applyAxisAngle(V(0, 1, 0), slip * 0.85);
-
-    const wide = 0.15 + Math.abs(slip) * 0.07 + air * 0.03;
-    for (const [side, k] of [['L', -1], ['R', 1]]) {
-      const sh = j['sh' + side].copy(j.chest).addScaledVector(right, 0.21 * k).addScaledVector(up, -0.04);
-      const hip = j['hip' + side].copy(j.pelvis).addScaledVector(V(1, 0, 0), 0.1 * k);
-      const lead = -k * leanS * 0.1 + push * beat * k * 0.22;
-      const foot = j['fo' + side].set(wide * k, 0.1 + push * Math.max(0, beat * k) * 0.08, lead);
-      // Walking: each foot swings forward while lifted, then stays planted as the body passes over it.
-      const swingUp = Math.max(0, Math.sin(step) * k) * walk;
-      const hang = Math.max(0, loose * k);
-      foot.y += swingUp * 0.26 - hang * 0.1;
-      foot.x += hang * 0.05 * k;
-      foot.z += Math.cos(step) * k * 0.31 * walk;
-      ik(hip, foot, LEG, V(k * 0.12, 0.1, -1), j['kn' + side]);
-      const splay = (push * 0.25 + walk * 0.16) * k;
-      const ski = V(Math.sin(splay), air * leanF * -0.12 + swingUp * 0.1 - hang * 0.1, -Math.cos(splay)).normalize();
-      j['tip' + side].copy(foot).addScaledVector(ski, 0.95).add(V(0, -0.085, 0));
-      j['tal' + side].copy(foot).addScaledVector(ski, -0.75).add(V(0, -0.085, 0));
-
-      const tuck = Math.max(0, leanF) * clamp((s.speed - 6) / 6, 0, 1);
-      const spread = air * 0.24 + Math.abs(slip) * 0.16 + Math.max(0, -leanF) * 0.12;
-      const hand = j['ha' + side].copy(sh)
-        .addScaledVector(right, k * (lerp(0.14, -0.1, tuck) + spread))
-        .addScaledVector(face, lerp(0.36, 0.42, tuck) + swing * 0.12 - push * 0.1)
-        .add(V(0, lerp(-0.26, -0.02, tuck) + air * 0.2 - k * leanS * lerp(0.2, 0.05, tuck) + push * beat * 0.16, 0))
-        .addScaledVector(face, -Math.cos(step) * k * 0.24 * walk); // arms swing against the legs
-      if (brace) hand.lerp(sh.clone().addScaledVector(right, k * 0.02).addScaledVector(face, 0.44).add(V(0, -0.38, 0)), brace);
-      if (s.first) hand.addScaledVector(face, 0.16).add(V(k * 0.1, 0.12, 0));
-      const d = V().subVectors(hand, sh);
-      if (d.length() > ARM * 1.9) hand.copy(sh).addScaledVector(d.normalize(), ARM * 1.9);
-      ik(sh, hand, ARM, V(k * 0.7, -0.8, 0.5), j['el' + side]);
-    }
+    const { leanF, slip, walk = 0 } = s;
+    const push = s.push * (1 - walk), beat = Math.sin(s.phase);
+    const { phi, right, face, brace } = stance(s, j);
     const back = V(0, lerp(-0.45, -0.12, Math.max(0, leanF)) - push * 0.4 * (1 - beat), 1).normalize();
     for (const [side, k] of [['L', -1], ['R', 1]]) {
       const dir = this.poleDir[side].copy(clearPole(j, side, k, back, right));
@@ -209,8 +138,12 @@ export class Skier {
     this.draw(false);
   }
 
-  draw(limp) {
+  // `cut` has the loose ends of the limbs that have come off, by the joint they came off at.
+  draw(limp, cut = NONE) {
     const j = this.joints;
+    const end = (n) => cut[n]?.p || j[n];
+    // Limbs that are on turn with what they hang on. One that is off just rolls about by itself.
+    const on = (n, part, from) => (cut[n] ? TURN2.copy(part.quaternion).normalize() : from);
     // Limbs only say which way they point. How they are turned about their own length goes by what they
     // hang on, `from`, and never by which way up the world is: a loop has no up.
     const place = (o, a, b, from) => {
@@ -235,38 +168,43 @@ export class Skier {
     basis(this.hips, V().subVectors(j.hipR, j.hipL).normalize(), up);
     this.head.position.copy(j.head);
     const look = limp ? back.clone().negate() : this.face;
-    const headUp = V().subVectors(j.head, j.chest).normalize();
-    if (!limp) headUp.lerp(V(0, 1, 0).applyQuaternion(this.frame), 0.6).normalize();
-    basis(this.head, V().crossVectors(look, headUp).normalize(), headUp);
+    const headUp = V().subVectors(j.head, end('head') === j.head ? j.chest : end('head')).normalize();
+    if (cut.head) {
+      const was = V(0, 1, 0).applyQuaternion(this.head.quaternion);
+      this.head.quaternion.premultiply(TURN.setFromUnitVectors(was, headUp)).normalize();
+    } else {
+      if (!limp) headUp.lerp(V(0, 1, 0).applyQuaternion(this.frame), 0.6).normalize();
+      basis(this.head, V().crossVectors(look, headUp).normalize(), headUp);
+    }
     // Reckoned from a limb held half forward, as the other way from that is where none can go.
     const legs = (limp ? this.hips.quaternion : this.frame).clone().multiply(AHEAD);
     const arms = (limp ? this.torso.quaternion : this.frame).clone().multiply(AHEAD);
     for (const s of ['L', 'R']) {
       const p = this.parts[s];
-      place(p.thigh, j['kn' + s], j['hip' + s], legs);
-      place(p.shin, j['fo' + s], j['kn' + s], p.thigh.quaternion);
-      place(p.upper, j['el' + s], j['sh' + s], arms);
-      place(p.fore, j['ha' + s], j['el' + s], p.upper.quaternion);
+      place(p.thigh, j['kn' + s], end('hip' + s), on('hip' + s, p.thigh, legs));
+      place(p.shin, j['fo' + s], end('kn' + s), on('kn' + s, p.shin, p.thigh.quaternion));
+      place(p.upper, j['el' + s], end('sh' + s), on('sh' + s, p.upper, arms));
+      place(p.fore, j['ha' + s], end('el' + s), on('el' + s, p.fore, p.upper.quaternion));
       p.hand.position.copy(j['ha' + s]);
       p.hand.quaternion.copy(p.fore.quaternion);
       p.shoulder.position.copy(j['sh' + s]);
-      p.shoulder.quaternion.copy(p.upper.quaternion);
+      p.shoulder.quaternion.copy(cut['sh' + s] ? this.torso.quaternion : p.upper.quaternion);
       p.elbow.position.copy(j['el' + s]);
-      p.elbow.quaternion.copy(p.fore.quaternion);
+      p.elbow.quaternion.copy(cut['el' + s] ? p.upper.quaternion : p.fore.quaternion);
       p.knee.position.copy(j['kn' + s]);
-      p.knee.quaternion.copy(p.shin.quaternion);
+      p.knee.quaternion.copy(cut['kn' + s] ? p.thigh.quaternion : p.shin.quaternion);
       const dir = V().subVectors(j['tal' + s], j['tip' + s]).normalize();
-      const skiUp = limp ? V().subVectors(j['kn' + s], j['fo' + s]).normalize() : this.skiUp;
+      const skiUp = limp ? V().subVectors(end('kn' + s), j['fo' + s]).normalize() : this.skiUp;
       const r = V().crossVectors(skiUp, dir).normalize();
       const m = new T.Matrix4().makeBasis(r, V().crossVectors(dir, r), dir);
       p.ski.quaternion.setFromRotationMatrix(m);
       p.ski.position.copy(j['tip' + s]).lerp(j['tal' + s], 0.55);
       p.boot.position.copy(j['fo' + s]).addScaledVector(dir, 0.03);
       if (limp) {
-        const shin = V().subVectors(j['kn' + s], j['fo' + s]).normalize();
-        basis(p.boot, right, shin);
+        const shin = V().subVectors(end('kn' + s), j['fo' + s]).normalize();
+        basis(p.boot, cut['hip' + s] || cut['kn' + s] ? V(1, 0, 0).applyQuaternion(p.shin.quaternion) : right, shin);
       } else p.boot.quaternion.copy(p.ski.quaternion);
-      const pd = limp ? V().subVectors(j['ha' + s], j['el' + s]).normalize() : this.poleDir[s];
+      const pd = limp ? V().subVectors(j['ha' + s], end('el' + s)).normalize() : this.poleDir[s];
       place(p.pole, j['ha' + s].clone().addScaledVector(pd, limp ? 0.6 : POLE), j['ha' + s].clone().addScaledVector(pd, -GRIP), limp ? p.fore.quaternion : this.frame);
     }
   }
@@ -275,7 +213,14 @@ export class Skier {
 const UP = V(0, 1, 0);
 const OVER = 1.4; // how far past the width a body is still brought back from
 const AHEAD = new T.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 3);
-const TURN = new T.Quaternion();
+const TURN = new T.Quaternion(), TURN2 = new T.Quaternion();
+const NONE = {};
+// Where a skier can come apart: the joint, what is loose beyond it, and how long that is.
+const BREAKS = { head: ['head', 'chest', 0.14], ...Object.fromEntries(['L', 'R'].flatMap((s) => [['sh' + s, ['el' + s, 'sh' + s, ARM]], ['el' + s, ['ha' + s, 'el' + s, ARM]], ['hip' + s, ['kn' + s, 'hip' + s, LEG]], ['kn' + s, ['fo' + s, 'kn' + s, LEG]]])) };
+const SNAP = 20; // m/s at which one part of a dead body hits something and comes off
+const BONES = [['pelvis', 'chest'], ...['L', 'R'].flatMap((s) => [['hip' + s, 'kn' + s], ['kn' + s, 'fo' + s], ['sh' + s, 'el' + s], ['el' + s, 'ha' + s]])];
+// The joint that gives when this part takes a blow
+const WEAK = { head: 'head', el: 'sh', ha: 'el', kn: 'hip', fo: 'kn' };
 
 // The shapes a skier is built from, painted. In every one, x is to the skier's right, y is up and
 // -z is ahead. Arms, legs and poles are one long, and stretched to fit.
@@ -394,6 +339,7 @@ export class Ragdoll {
       v.add(V(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(1.6));
       this.pt[n] = { p, q: p.clone().addScaledVector(v, -1 / 120), r: /^(tip|tal)/.test(n) ? 0.04 : n === 'head' ? 0.18 : /pelvis|chest/.test(n) ? 0.17 : 0.08 };
     }
+    this.cut = {}; // loose ends of limbs that are off, see break()
     const stick = (a, b, len, kind = 'rod') => ({ a: this.pt[a], b: this.pt[b], len: len ?? this.pt[a].p.distanceTo(this.pt[b].p), kind });
     this.sticks = [
       stick('pelvis', 'chest', 0.5), stick('chest', 'head', 0.27), stick('chest', 'shL', 0.215), stick('chest', 'shR', 0.215), stick('shL', 'shR', 0.42),
@@ -417,6 +363,40 @@ export class Ragdoll {
   }
 
   get centre() { return this.pt.pelvis.p; }
+
+  // Takes a limb off at a joint: that end of it gets a point of its own, and nothing ties it to the body any more.
+  break(joint) {
+    if (this.cut[joint] || !BREAKS[joint]) return false;
+    const [far, near, len] = BREAKS[joint];
+    const a = this.pt[near], b = this.pt[far];
+    const p = b.p.clone().add(V().subVectors(a.p, b.p).setLength(len));
+    const end = { p, q: p.clone().add(b.q).sub(b.p), r: 0.07, back: b.back, top: b.top };
+    this.cut[joint] = this.pt['cut ' + joint] = end;
+    this.sticks = this.sticks.filter((s) => !((s.a === a && s.b === b) || (s.a === b && s.b === a)));
+    this.sticks.push({ a: end, b, len, kind: 'rod' });
+    // What still hangs together. Ties between things that do not are gone.
+    const loose = new Set([end, b]);
+    for (let more = true; more;) {
+      more = false;
+      for (const s of this.sticks) if (s.kind === 'rod' && loose.has(s.a) !== loose.has(s.b)) { loose.add(s.a).add(s.b); more = true; }
+    }
+    this.sticks = this.sticks.filter((s) => loose.has(s.a) === loose.has(s.b));
+    // Away from the body, and spinning
+    const v = V().subVectors(b.p, this.centre).normalize().multiplyScalar(2.5 + Math.random() * 2).add(V(Math.random() - 0.5, 0.6 + Math.random() * 0.6, Math.random() - 0.5).multiplyScalar(3));
+    for (const o of loose) o.q.addScaledVector(v, -(o === end ? 0.4 : 1) / 120);
+    return true;
+  }
+
+  // Comes apart from a powerful crash, more so the harder it was. `limb` is what took it, and goes first.
+  shatter(impact, limb, again = false) {
+    const least = again ? 24 : TUNE.wipeImpact;
+    if (impact < least) return;
+    const count = Math.min(6, 1 + Math.floor((impact - least) / 6));
+    const side = limb?.slice(3) || (Math.random() < 0.5 ? 'L' : 'R');
+    const first = limb === 'head' ? 'head' : /^(arm|leg)/.test(limb) ? { arm: ['sh', 'el'], leg: ['hip', 'kn'] }[limb.slice(0, 3)][Math.random() < 0.5 ? 0 : 1] + side : null;
+    const rest = Object.keys(BREAKS).filter((n) => n !== first && (n !== 'head' || count > 3)).sort(() => Math.random() - 0.5);
+    [...(first ? [first] : []), ...rest].slice(0, count).forEach((n) => this.break(n));
+  }
 
   // onTop says that whoever this body belongs to is on top of the run. Then no part of it can be
   // underneath, or it would hang there, kicking for ever. The same goes if most of the body is on top.
@@ -458,7 +438,13 @@ export class Ragdoll {
     const { hold } = this;
     if (hold) this.pt[hold.part].p.copy(hold.at);
     this.near = this.course.solids.filter((o) => o.p.distanceToSquared(this.centre) < 80);
-    for (const n in this.pt) this.touch(this.pt[n]);
+    for (const [a, b] of BONES) if (this.near.length) this.bone(this.pt[a], this.pt[b]);
+    for (const n in this.pt) {
+      const hit = this.touch(this.pt[n]);
+      // A blow this hard to one part takes it off
+      if (this.dead && hit > SNAP && !this.hold) this.weak = WEAK[n.replace(/[LR]$/, '')] && [WEAK[n.replace(/[LR]$/, '')] + (n === 'head' ? '' : n.at(-1))];
+    }
+    if (this.weak) { this.break(this.weak[0]); this.weak = null; }
     if (hold) {
       const o = this.pt[hold.part];
       o.p.copy(hold.at);
@@ -477,12 +463,36 @@ export class Ragdoll {
     }
   }
 
+  // Keeps the middle of an arm, a leg or the back out of rocks, trunks and posts, which could slip in between two joints.
+  bone(a, b) {
+    for (const s of this.near) {
+      const top = d3.copy(s.p).addScaledVector(s.up, s.h);
+      const far = nearest(a.p, b.p, s.p, top, NA, NB);
+      const min = s.r + 0.07;
+      if (far >= min) continue;
+      const n = d2.subVectors(NA, NB);
+      n.addScaledVector(s.up, -n.dot(s.up));
+      if (n.lengthSq() < 1e-6) continue;
+      n.normalize();
+      const t = clamp(NA.distanceTo(a.p) / (a.p.distanceTo(b.p) || 1), 0, 1);
+      for (const [o, k] of [[a, 1 - t], [b, t]]) {
+        const into = -(o.p.x - o.q.x) * n.x - (o.p.y - o.q.y) * n.y - (o.p.z - o.q.z) * n.z;
+        const push = Math.min(0.2, min - far) * Math.min(1, k * 1.5);
+        o.p.addScaledVector(n, push);
+        o.q.addScaledVector(n, push - Math.max(0, into) * k); // stops there
+      }
+    }
+  }
+
+  // How hard it hit anything, in m/s.
   touch(o) {
+    let most = 0;
     const h = this.hit;
     const v = V().subVectors(o.p, o.q);
     const land = (kind, normal, depth, rub, soft = false) => {
       const drag = this.dead ? Math.min(0.5, rub * 5) : rub;
       const into = -v.dot(normal);
+      most = Math.max(most, into * 120);
       if (into * 120 > this.impact) {
         this.impact = into * 120;
         this.struck = { kind, i: h.i, on: { ice: h.ice, soil: h.soil } };
@@ -527,13 +537,23 @@ export class Ragdoll {
       const min = s.r + o.r * 0.6;
       if (away < min && away > 1e-4) land(s.kind, d2.divideScalar(away).clone(), min - away, 0.05);
     }
+    // The finish gate
+    for (const { s, p, half } of this.course.bars || []) {
+      d2.subVectors(o.p, p);
+      const at = [d2.dot(s.r), d2.dot(s.n), d2.dot(s.t)];
+      const over = at.map((v, i) => half[i] + o.r * 0.6 - Math.abs(v));
+      if (Math.min(...over) <= 0) continue;
+      const i = over.indexOf(Math.min(...over));
+      land('gate', [s.r, s.n, s.t][i].clone().multiplyScalar(Math.sign(at[i]) || 1), over[i], 0.05);
+    }
     const y = this.ground(o.p.x, o.p.z) + o.r;
     if (o.p.y < y) land('mountain', UP, y - o.p.y, 0.2, true);
+    return most;
   }
 
   copyTo(joints) { for (const n of JOINTS) joints[n].copy(this.pt[n].p); }
 }
 
-const d2 = V();
+const d2 = V(), d3 = V();
 
 export { JOINTS };

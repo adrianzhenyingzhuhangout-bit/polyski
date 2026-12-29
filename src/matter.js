@@ -23,6 +23,7 @@ export class Matter {
       bear: FUR.map(c),
       ramp: [look.second, look.second, look.accent, look.snow].map(c),
       wall: [c(look.second)],
+      gate: [look.accent, look.accent, WHITE, INK].map(c),
       kerb: [look.accent, WHITE].map(c),
       board: [c(look.slab), c(look.slab).multiplyScalar(0.7)],
       edge: [look.accent, look.accent, look.snowLow].map(c),
