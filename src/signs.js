@@ -64,15 +64,16 @@ export function signs(course, look, solid) {
 
 // Signs put up by hand, with a message on them.
 const NOTE = { w: 3, h: 1.5 }; // metres at size 1
-export function messages(course, look, solid) {
+// `put` takes each part, with the number of the sign it belongs to.
+export function messages(course, look, put) {
   const all = course.signs;
   if (!all.length || typeof document === 'undefined') return null;
   const boards = sheet(all, (o) => o.text, 512, 256, 4, drawText);
-  for (const o of all) {
+  for (const [i, o] of all.entries()) {
     const back = o.t.clone().setY(0).normalize().negate().applyAxisAngle(UP, (-o.turn * Math.PI) / 180);
     const m = new T.Matrix4().makeBasis(UP.clone().cross(back), UP, back).setPosition(o.p);
     const w = NOTE.w * o.size, h = NOTE.h * o.size;
-    const box = (g, c) => solid.push(paint(g.applyMatrix4(m), c));
+    const box = (g, c) => put(paint(g.applyMatrix4(m), c), i);
     box(new T.CylinderGeometry(o.r, o.r, o.mid + 0.5, 6).translate(0, (o.mid - 0.5) / 2, -0.06 - o.r), look.slab);
     box(new T.BoxGeometry(w + 0.14, h + 0.14, 0.12).translate(0, o.mid, 0), INK);
     boards.put(o, m, w, h, o.mid, 0.08);

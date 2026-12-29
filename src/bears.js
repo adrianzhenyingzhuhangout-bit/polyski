@@ -67,19 +67,27 @@ export class Bears {
     }));
   }
 
-  // Where they all are at some moment of the run. `still` is one to leave at the start of its path.
-  draw(time, dt, still = -1) {
+  // Where they all are at some moment of the run. `still` is one to leave at the start of its path, and `shy` how
+  // they are getting out of someone's way.
+  draw(time, dt, still = -1, shy = null) {
     this.course.bears.forEach((o, i) => {
       const b = this.list[i];
       if (this.attacker?.b !== b) {
-        this.course.bearAt(o, i === still ? 0 : time, b);
+        const g = shy?.[i];
+        this.course.bearAt(o, i === still ? 0 : time - (g ? g.late : 0), b, g);
+        const runs = g?.v > 0.4;
         const walks = o.total > 0 && o.speed > 0 && i !== still;
         // Turns around bends in its path instead of snapping
         if (!b.look || !dt) b.look = b.f.clone();
-        else turnTo(b.look, b.f, b.n, dt * (4 + o.speed));
+        else turnTo(b.look, b.f, b.n, dt * (runs ? 12 : 4 + o.speed));
         b.stride = walks ? Math.min(0.75, 0.3 + o.speed * 0.05) : 0;
         b.step = walks ? (time * o.speed * 2.6) / (o.size * (1 + o.speed * 0.12)) : 0;
         b.yaw = walks ? 0 : Math.sin(time * 0.7 + i) * 0.5;
+        if (g && (runs || g.x)) { // legs go by how fast it runs
+          b.stride = runs ? Math.min(0.85, 0.35 + g.v * 0.08) : 0;
+          b.trot = (b.trot || 0) + (dt * g.v * 2.4) / o.size;
+          b.step = b.trot;
+        }
         b.pitch = 0.12 + Math.sin(walks ? b.step * 2 : time * 1.3) * 0.05;
       }
       this.place(b, i);

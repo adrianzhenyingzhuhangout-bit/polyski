@@ -82,6 +82,9 @@ export const TUNE = {
   sledTurn: 2.4, // rad/s
   sledRoll: 3.5, // m/s^2 lost with nothing held
   sledDrag: 0.0008,
+  mowCost: { rock: 0.04, tree: 0.03, sign: 0.01, cone: 0.005 }, // share of speed lost by going through one
+  shyAhead: 2.2, // seconds before it gets there that bears start to move
+  shySpeed: 7, // m/s, as they do
 };
 
 export function skiQuat(f, n, out) {
@@ -174,6 +177,8 @@ export class SkierSim {
     this.lying = 0; // how long since the fall
     this.tame = null; // bears that were already here, until they are clear of the skier
     this.mauled = false;
+    this.mown = new Set(); // rocks, trees and signs the snowmobile has taken down
+    this.shy = null; // bears getting out of its way
     this.grounded = true;
     this.air = 0;
     this.hold = 0;
@@ -729,12 +734,13 @@ export class SkierSim {
 
   // Rocks, trees and signs against each part of the body.
   limbs() {
-    for (const o of this.course.solids) {
+    for (const [i, o] of this.course.solids.entries()) {
+      if (this.mown.has(i)) continue;
       const d = A.copy(this.p).sub(o.p);
       const h = d.dot(o.up);
       if (h < -REACH || h > o.h + REACH || d.addScaledVector(o.up, -h).lengthSq() > (o.r + REACH) ** 2) continue;
       const rock = o.kind === 'rock';
-      const wide = rock ? o.size * 0.93 : o.r;
+      const wide = rock ? o.size * 0.93 : o.r + (this.sled && o.kind === 'tree' ? 0.45 * o.size : 0); // it catches the branches as well
       const low = LOW.copy(o.p).addScaledVector(o.up, rock ? o.size * 0.3 : 0), high = HIGH.copy(low).addScaledVector(o.up, rock ? 0 : o.h);
       const j = this.posed();
       const limits = rock ? ROCKS : TREES;
@@ -752,8 +758,18 @@ export class SkierSim {
         const bad = -this.v.dot(n) / limits[part.kind] + over * 0.01;
         if (bad > most) { most = bad; worst = part; deep = over; AT.copy(SA); NA.copy(n); }
       }
-      if (worst) this.knock(worst, AT, NA, deep, limits, o.kind, o.kind, o);
+      if (worst && this.sled) this.mow(i, o);
+      else if (worst) this.knock(worst, AT, NA, deep, limits, o.kind, o.kind, o);
     }
+  }
+
+  // The snowmobile goes straight through, and hardly notices.
+  mow(i, o) {
+    this.mown.add(i);
+    const v = this.v.clone();
+    if (v.lengthSq() < 36) v.copy(this.fwd(A)).multiplyScalar(6 * (Math.sign(this.v.dot(A)) || 1));
+    this.v.multiplyScalar(1 - TUNE.mowCost[o.kind]);
+    this.events.push({ type: 'mow', index: i, kind: o.kind, at: o, v });
   }
 
   // The finish gate, which is as solid as it looks. Whatever hits it has finished, however it goes on from there.
@@ -810,7 +826,8 @@ export class SkierSim {
   obstacles() {
     const limbs = this.rules >= 2 && this.mode === 'ski';
     if (limbs) this.limbs();
-    else for (const o of this.course.solids) {
+    else for (const [i, o] of this.course.solids.entries()) {
+      if (this.mown.has(i)) continue;
       const d = A.copy(this.p).sub(o.p);
       const h = d.dot(o.up);
       if (h < -0.5 || h > o.h) continue;
@@ -844,33 +861,26 @@ export class SkierSim {
       } else if (h < -0.5 || h > 0.95 || d.addScaledVector(o.n, -h).length() > (this.mode === 'wiped' ? 0.85 : 0.62)) return;
       this.down.add(i);
       this.events.push({ type: 'cone', index: i, v: this.v.clone(), away: d.dot(o.right) < 0 ? 1 : -1 });
-      this.v.multiplyScalar(1 - TUNE.coneCost);
+      this.v.multiplyScalar(1 - (this.sled ? TUNE.mowCost.cone : TUNE.coneCost));
       if (this.mode === 'ski') this.wobble = Math.min(0.5, this.wobble + 0.18);
     });
   }
 
   // Touching a bear, at any speed, is the end of the run. High enough in the air is safe.
   bears() {
-    if (this.finished || this.mauled) return;
+    this.shoo();
+    if (this.finished || this.mauled || this.sled) return;
     const first = !this.tame;
     if (first) this.tame = new Set();
     for (const [i, o] of this.course.bears.entries()) {
       if (this.p.distanceToSquared(o.p) > 14400) continue;
-      const { p, n, f } = this.course.bearAt(o, this.time, SPOT);
+      const { p, n, f } = this.bearNow(o, i);
       const d = A.copy(this.p).sub(p);
       const h = d.dot(n);
       d.addScaledVector(n, -h);
       d.addScaledVector(f, -clamp(d.dot(f), -0.75 * o.size, 0.85 * o.size)); // from the line down its back
       const gap = d.length();
       if (this.rules >= 2 && this.mode === 'ski' ? !this.touches(o, p, n, f) : h < -1 || h > 1.45 * o.size || gap > 0.5 * o.size + 0.35) { this.tame.delete(i); continue; }
-      if (this.sled) { // shoves against it, no worse
-        if (gap > 0.01) d.divideScalar(gap); else d.copy(f);
-        const against = -this.v.dot(d);
-        this.p.addScaledVector(d, 0.05);
-        if (against > 0) this.v.addScaledVector(d, against * 1.2);
-        if (against > 1.5) this.events.push({ type: 'wall', impact: against, of: 'bear' });
-        continue;
-      }
       if (first) this.tame.add(i);
       if (this.tame.has(i)) continue;
       this.mauled = true;
@@ -882,6 +892,59 @@ export class SkierSim {
       this.events.push({ type: 'bear', index: i });
       return;
     }
+  }
+
+  bearNow(o, i) {
+    const g = this.shy?.[i];
+    return this.course.bearAt(o, this.time - (g ? g.late : 0), SPOT, g);
+  }
+
+  // Bears run from the snowmobile: sideways out of its way, over the edge if there is no room on the run, and
+  // back to their path once it is well past. They walk that later from then on.
+  shoo() {
+    const { bears, samples } = this.course;
+    if (!bears.length || (!this.sled && !this.shy)) return;
+    this.shy ??= bears.map(() => null);
+    const { hit } = this;
+    const gone = this.v.dot(hit.t);
+    bears.forEach((o, i) => {
+      if (!this.shy[i] && (!this.sled || this.p.distanceToSquared(o.p) > 40000)) return;
+      const g = (this.shy[i] ??= { x: 0, up: 0, v: 0, way: 0, late: 0, fell: 0 });
+      if (g.fell < 0) return;
+      const spot = this.bearNow(o, i);
+      const ahead = (spot.s - this.sample - hit.u) * (gone < 0 ? -1 : 1);
+      const apart = spot.x - hit.x, need = o.size + 0.9;
+      const near = this.sled && this.onTop && ahead > -2.5 - o.size && ahead < Math.max(9, Math.abs(gone) * TUNE.shyAhead);
+      const { w, wall } = samples[Math.max(0, Math.min(samples.length - 1, Math.round(spot.s)))];
+      const flee = near && (g.fell || Math.abs(apart) < need);
+      if (flee) {
+        if (!g.way || g.v < 0.4) { // whichever way is shorter, if there is room to stand there
+          g.way = Math.sign(apart) || 1;
+          const fits = (k) => Math.abs(hit.x + k * need) < w / 2 - 0.45 * o.size;
+          if (!fits(g.way) && (fits(-g.way) || hit.x * g.way > 0.3)) g.way *= -1;
+        }
+        // Nobody waits for one that is too slow
+        const push = Math.abs(ahead) < 3 + 0.8 * o.size && Math.abs(apart) < 0.7 * need;
+        g.v = push ? 22 : Math.min(TUNE.shySpeed, Math.max(2, g.v) + 30 * DT);
+        g.x += g.way * g.v * DT;
+      } else if (g.x && !g.fell && !near && Math.abs(ahead) > 12) {
+        g.way = -Math.sign(g.x);
+        g.v = Math.min(1.8, Math.abs(g.x) / DT);
+        g.x += g.way * g.v * DT;
+        if (Math.abs(g.x) < 0.02) g.x = g.v = 0;
+      } else g.v = Math.max(0, g.v - 25 * DT);
+      if (g.x || near) g.late += DT;
+      // Up over a wall, and down the other side
+      const past = Math.abs(spot.x) - w / 2;
+      if (!g.fell) g.up = wall ? (WALL_H + 0.15) * smoothstep(1.3, 0.2, Math.abs(past)) : 0;
+      if (past > EDGE + 0.45 * o.size || g.fell) {
+        g.fell += 20 * DT;
+        g.up -= g.fell * DT;
+        g.x += g.way * 3 * DT;
+        const low = this.ground ? this.ground(spot.p.x, spot.p.z) : -Infinity;
+        if (spot.p.y <= low || g.up < -80) { g.up += Math.max(0, low - spot.p.y); g.v = 0; g.fell = -1; } // stays down there
+      }
+    });
   }
 
   // How much of the outer ski is out over the edge, when there is no wall.

@@ -38,7 +38,7 @@ Every part of the body has its own hitbox: head, torso, upper and lower arms and
 
 A level is finished by touching the finish line, or the posts or crossbar of the finish gate, with any part of the body. Flying past without touching either does not count, but you can go back for it. Checkpoints are not places to restart from. They show how your time and speed compare with your best run, and all of them have to be passed, in order, for the finish to count.
 
-The snowmobile is for admins. It goes where it points, does 0 to 100 km/h in about a second, stops as hard, climbs anything, and backs up when you hold down at a standstill. It grips a good third better than skis, and slews a little in fast bends. Nothing knocks you off it: only leaving the run ends the ride. A run with any time on it is never kept as a best run.
+The snowmobile is for admins. It goes where it points, does 0 to 100 km/h in about a second, stops as hard, climbs anything, and backs up when you hold down at a standstill. It grips a good third better than skis, and slews a little in fast bends. Nothing knocks you off it: only leaving the run ends the ride. It mows down cones, rocks, trees and signs, which are gone until you start over, and bears run out of its way. A run with any time on it is never kept as a best run.
 
 ## Skier
 
@@ -92,6 +92,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/skier.js` | Skier model, poses and ragdoll |
 | `src/body.js` | How the skier stands, and the hitbox of each part of the body |
 | `src/snowmobile.js` | The admins' snowmobile: its looks, and where it ends up without its rider |
+| `src/wreckage.js` | What the snowmobile mows down, flying off |
 | `src/looks.js` | What the skier can wear |
 | `src/wardrobe.js` | The Skier screen's view |
 | `src/signs.js` | Signs beside turns and before jumps, and the ones with messages |

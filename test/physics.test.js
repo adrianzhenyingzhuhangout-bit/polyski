@@ -812,14 +812,23 @@ test('the snowmobile pulls away, stops and turns far harder than skis, and stays
 });
 
 test('nothing but leaving the run ends a ride on the snowmobile', () => {
-  const items = [['tree', 60, 0, 1.2], ['rock', 60, 3, 1.4], ['sign', 60, -3], ['bear', 60, 6, 1.2, 0]];
-  for (const x of [0, 3, -3, 6]) {
+  const items = [['tree', 60, 0, 1.2], ['rock', 60, 3, 1.4], ['sign', 60, -3], ['cone', 50, 0], ['cone', 50, 3]];
+  for (const x of [0, 3, -3]) {
     const sim = sledOn({ items, walls: true });
     const s = sim.course.samples[30];
-    sim.reset({ p: sim.course.stand(s, x), f: s.t.clone(), n: s.n.clone() }, 45);
-    let hit = false;
-    for (let i = 0; i < 400; i++) { sim.step({ up: true }); hit ||= sim.speed < 30; assert.equal(sim.mode, 'ski'); }
-    assert.ok(hit, `went into it at ${x}`);
+    sim.reset({ p: sim.course.stand(s, x), f: s.t.clone(), n: s.n.clone() }, 40);
+    sim.startRun(99);
+    for (let i = 0; i < 150; i++) { sim.step({ up: true }); assert.equal(sim.mode, 'ski'); }
+    assert.ok(sim.speed > 38 && sim.sample > 80, `straight through at ${x}`);
+    assert.equal(sim.events.filter((e) => e.type === 'mow').length, 1);
+    if (x >= 0) assert.equal(sim.down.size, 1);
+    // What is gone is gone for skis as well, until starting over
+    sim.sled = false;
+    Object.assign(sim, { events: [] });
+    sim.p.copy(sim.course.stand(s, x)); sim.v.copy(s.t).multiplyScalar(12); sim.q.copy(sledOn({}).q); sim.grounded = true;
+    for (let i = 0; i < 600; i++) sim.step({});
+    assert.ok(sim.mode === 'ski' && !sim.events.some((e) => ['tree', 'rock', 'sign'].includes(e.type)));
+    assert.equal(sim.reset(sim.course.spawnAt(4)).mown.size, 0);
   }
   for (const turned of [0, 1.6, Math.PI]) { // dropped from 40 m, on its belt, its side and its back
     const sim = sledOn({});
@@ -834,4 +843,26 @@ test('nothing but leaving the run ends a ride on the snowmobile', () => {
   hold(off, { up: true, right: true }, 6);
   assert.equal(off.mode, 'wiped');
   assert.equal(off.events.find((e) => e.type === 'wipe').cause, 'off');
+});
+
+test('bears get out of the way of the snowmobile and then go back', () => {
+  for (const [width, walls] of [[20, false], [8, true], [4, false]]) for (const speed of [8, 30, 58]) for (const x of [0, 1]) {
+    const course = buildCourse(cleanTrack({ pieces: [...Array(3).fill(makePiece('straight', { len: 120, steep: 5, width, walls })), makePiece('straight', { len: 120, width, walls })].map((p, i) => (i === 1 ? { ...p, items: [['bear', 60, x, 1.2, 0]] } : p)) }));
+    const sim = new SkierSim(course, () => course.finish.s.p.y - 20);
+    const s = course.samples[20];
+    sim.reset({ p: s.p.clone(), f: s.t.clone(), n: s.n.clone() }, speed);
+    sim.startRun(99);
+    sim.sled = true;
+    const [bear] = course.bears;
+    let least = Infinity;
+    for (let i = 0; i < 120 * 40 && sim.sample < bear.path[0].s + 60; i++) {
+      sim.step({ up: sim.speed < speed });
+      least = Math.min(least, sim.bearNow(bear, 0).p.distanceTo(sim.p));
+    }
+    const what = `${width} m wide at ${speed} m/s: ${least}`;
+    assert.ok(sim.mode === 'ski' && !sim.events.some((e) => e.type === 'bear' || e.type === 'wall'), what);
+    assert.ok(least > 1.3, what);
+    for (let i = 0; i < 120 * 6; i++) sim.step({ down: sim.speed > 1 });
+    if (width === 20) assert.ok(Math.abs(sim.shy[0].x) < 0.05, `${sim.shy[0].x}`);
+  }
 });

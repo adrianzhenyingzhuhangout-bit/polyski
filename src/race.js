@@ -9,6 +9,7 @@ import { Cones } from './cones.js';
 import { Bears } from './bears.js';
 import { Matter } from './matter.js';
 import { Snowmobile } from './snowmobile.js';
+import { Wreckage } from './wreckage.js';
 import { Pilot } from './pilot.js';
 import { dispose } from './course-mesh.js';
 import { Tape, WAIT, BACK } from './replay.js';
@@ -70,6 +71,7 @@ export class Race {
   }
 
   remove() {
+    this.wrecks?.reset();
     this.stage.scene.remove(this.group);
     dispose(this.group);
   }
@@ -93,6 +95,7 @@ export class Race {
       this.plan = null;
     }
     this.waiting = !this.isBot && !this.replay;
+    this.wrecks?.reset();
     this.rode = false; // used the snowmobile, so this run does not count
     this.sled?.reset();
     this.tape = new Tape();
@@ -118,7 +121,12 @@ export class Race {
   mount(on = !this.sim.sled) {
     const { sim } = this;
     if (this.isBot || this.replay || sim.mode !== 'ski' || sim.finished) return false;
-    if (!this.sled) this.group.add((this.sled = new Snowmobile()).group);
+    if (!this.sled) {
+      const { course, courseGroup, look, mountain } = this.stage;
+      this.sled = new Snowmobile();
+      this.wrecks = new Wreckage(course, courseGroup?.userData.things, look, mountain.height);
+      this.group.add(this.sled.group, this.wrecks.group);
+    }
     this.sled.reset();
     sim.sled = this.sled.group.visible = on;
     sim.gas = sim.braking = 0;
@@ -183,7 +191,7 @@ export class Race {
     this.jolt += ((this.onSoil ? this.clods() - this.sim.mire * 0.14 : 0) - this.jolt) * Math.min(1, 35 * dt);
     this.drawSkier(dt);
     this.hurt = Math.max(0, this.hurt - dt * 1.8);
-    this.bears.draw(sim.time + this.extra, dt);
+    this.bears.draw(sim.time + this.extra, dt, -1, sim.shy);
     this.marks(dt);
     this.spray.update(dt);
     this.powder.update(dt);
@@ -283,6 +291,7 @@ export class Race {
       this.righting = RIGHTING;
     }
     this.steps++;
+    this.wrecks?.step(DT);
     this.sled?.slide(DT, this.stage.course, this.stage.mountain.height);
     this.cones.step(sim);
     if (sim.finished) this.extra += DT;
@@ -326,6 +335,7 @@ export class Race {
       if (!this.ragdoll) {
         this.skier.pose(sim.p, sim.q);
         this.ragdoll = new Ragdoll(this.skier.joints, v, this.stage.course, this.stage.mountain.height, { loseSkis: sim.sled || e.type === 'wipe' });
+        this.ragdoll.mown = sim.mown;
         if (sim.sled) this.sled.leave(v);
       } else if (e.type === 'wipe') this.ragdoll.sticks = this.ragdoll.sticks.filter((s) => !isSki(this.ragdoll, s));
       if (e.type === 'wipe') this.ragdoll.shatter(e.impact, e.limb, e.again);
@@ -337,6 +347,11 @@ export class Race {
     } else if (e.type === 'cone') {
       this.cones.knock(e.index, e.v, e.away);
       this.debris(this.stage.course.cones[e.index].p, e.v.clone().multiplyScalar(0.35), 11, 3.5, 4, 2, this.stuff('cone'));
+    } else if (e.type === 'mow') {
+      this.wrecks?.fell(e.index, e.v);
+      const at = e.at.p.clone().addScaledVector(e.at.up, e.kind === 'rock' ? e.at.size * 0.6 : 1), big = Math.min(2, e.at.size);
+      this.debris(at, e.v.clone().multiplyScalar(0.55), (e.kind === 'sign' ? 14 : 34) * big, 7, (e.kind === 'sign' ? 6 : 24) * big, 4, this.stuff(e.kind));
+      if (e.kind === 'tree') this.debris(at.addScaledVector(e.at.up, 3 * e.at.size), e.v.clone().multiplyScalar(0.3), 40 * big, 4, 26 * big, 4, this.stuff('tree'));
     } else if (e.type === 'tree') {
       // Snow and needles shaken out of the branches
       const top = e.at.p.clone();

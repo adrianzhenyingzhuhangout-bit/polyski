@@ -351,16 +351,20 @@ export class Course {
     return { ...o, path, legs, round: o.round, total: legs.reduce((n, l) => n + l.len, 0) };
   }
 
-  // Where a bear is at some moment of the run: on the snow at p, facing f.
-  bearAt(o, time, out) {
+  // Where a bear is at some moment of the run: on the snow at p, facing f. `aside` is how it is getting out of the
+  // way, if it is: { x, up, v, way } (see shoo in physics.js).
+  bearAt(o, time, out, aside = null) {
     let d = o.total ? (o.speed * time) % o.total : 0;
     let leg = o.legs[0];
     for (const l of o.legs) { leg = l; if (d <= l.len) break; d -= l.len; }
     const u = leg ? Math.min(1, d / leg.len) : 0;
     out.s = leg ? leg.a.s + (leg.b.s - leg.a.s) * u : o.path[0].s;
     out.x = leg ? leg.a.x + (leg.b.x - leg.a.x) * u : o.path[0].x;
+    if (aside) out.x += aside.x;
     const { t, r } = this.spot(out.s, out.x, out);
-    if (leg) out.f.copy(t).multiplyScalar((leg.b.s - leg.a.s) / leg.len).addScaledVector(r, (leg.b.x - leg.a.x) / leg.len);
+    if (aside?.up) out.p.addScaledVector(out.n, aside.up);
+    if (aside?.v > 0.4) out.f.copy(r).multiplyScalar(aside.way);
+    else if (leg) out.f.copy(t).multiplyScalar((leg.b.s - leg.a.s) / leg.len).addScaledVector(r, (leg.b.x - leg.a.x) / leg.len);
     else out.f.copy(t).negate(); // facing whoever comes down
     out.f.addScaledVector(out.n, -out.f.dot(out.n)).normalize();
     return out;

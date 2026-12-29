@@ -170,9 +170,11 @@ export function courseMesh(course, look, height) {
     const m = new T.Matrix4().makeBasis(s.r, s.n, s.t.clone().negate()).setPosition(foot);
     solid.push(paint(new T.BoxGeometry(s.curve < 0 ? Math.min(2, s.w * 0.6) : s.w * 0.6, 0.6, 1.4).applyMatrix4(m), look.slab));
   }
+  // Rocks, trees and signs are in a mesh of their own, as the snowmobile can take them out of it (wreckage.js).
+  const things = course.solids.map(() => []);
   course.rocks.forEach((o, i) => {
     const m = new T.Matrix4().makeBasis(o.right, o.n, o.t.clone().negate()).setPosition(o.p);
-    const put = (geo, c) => solid.push(paint(geo.applyMatrix4(m), c));
+    const put = (geo, c) => things[i].push(paint(geo.applyMatrix4(m), c));
     const tone = col(look.rock).multiplyScalar(0.78 + (i % 3) * 0.12);
     const z = o.size;
     put(new T.DodecahedronGeometry(z, 0).scale(1, 0.98, 0.9).rotateY(o.turn).translate(0, z * 0.32, 0), tone);
@@ -181,9 +183,11 @@ export function courseMesh(course, look, height) {
   });
   course.trees.forEach((o, i) => {
     const g = treeGeometry(look).rotateY(o.turn).scale(o.size, o.size * (0.92 + (i % 4) * 0.06), o.size).translate(o.p.x, o.p.y - 0.25, o.p.z);
-    solid.push(g);
+    things[course.rocks.length + i].push(g);
   });
-  for (const boards of [signs(course, look, solid), messages(course, look, solid)]) if (boards) group.add(boards);
+  const firstSign = course.rocks.length + course.trees.length;
+  const words = messages(course, look, (g, i) => things[firstSign + i].push(g));
+  for (const boards of [signs(course, look, solid), words]) if (boards) group.add(boards);
   const flags = [];
   const arch = (s, main, trim, check) => {
     const m = new T.Matrix4().makeBasis(s.r, s.n, s.t.clone().negate()).setPosition(s.p);
@@ -220,7 +224,20 @@ export function courseMesh(course, look, height) {
     m.castShadow = m.receiveShadow = true;
     group.add(m);
   }
-  group.userData = { picks, ramps, paint: paintwork, gates: flags.slice(1) };
+  const standing = things.flat();
+  let mown = null;
+  if (standing.length) {
+    const mesh = new T.Mesh(merge(standing), new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    let at = 0;
+    const ranges = things.map((list) => {
+      const count = list.reduce((n, g) => n + (g.index || g.attributes.position).count, 0);
+      return [(at += count) - count, count];
+    });
+    mown = { mesh, ranges, boards: words, signs: firstSign };
+  }
+  group.userData = { things: mown, picks, ramps, paint: paintwork, gates: flags.slice(1) };
   return group;
 }
 

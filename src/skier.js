@@ -445,7 +445,7 @@ export class Ragdoll {
     }
     const { hold } = this;
     if (hold) this.pt[hold.part].p.copy(hold.at);
-    this.near = this.course.solids.filter((o) => o.p.distanceToSquared(this.centre) < 80);
+    this.near = this.course.solids.filter((o, i) => !this.mown?.has(i) && o.p.distanceToSquared(this.centre) < 80);
     for (const [a, b] of BONES) if (this.near.length) this.bone(this.pt[a], this.pt[b]);
     for (const n in this.pt) {
       const hit = this.touch(this.pt[n]);
