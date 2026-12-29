@@ -2,7 +2,7 @@
 // The skier is a point at the skis plus an orientation. Skis point where you steer,
 // momentum keeps going where it was, and edge grip pulls the two together.
 import { Vector3, Quaternion, Matrix4 } from '../vendor/three.module.min.js';
-import { PARTS, clamp, lerp, nearest, newJoints, stance } from './body.js';
+import { PARTS, RIDER, V, clamp, lerp, nearest, newJoints, ride, stance } from './body.js';
 import { Course, LINE, WALL_H, WALL_W, EDGE, BOARD } from './course.js';
 
 export const DT = 1 / 120;
@@ -72,6 +72,15 @@ export const TUNE = {
   // Down but not out: hitting anything else before getting up ends the run
   againHit: 4, // m/s into a rock, tree, wall or ramp
   againDrop: 10, // and onto the snow
+  // The snowmobile, for admins
+  sledPush: 28, // m/s^2, 0 to 100 km/h in about a second
+  sledTop: 62, // m/s, 220 km/h
+  sledBrake: 48,
+  sledBack: 7, // m/s in reverse
+  sledGrip: 75, // m/s^2 sideways
+  sledTurn: 2.4, // rad/s
+  sledRoll: 3.5, // m/s^2 lost with nothing held
+  sledDrag: 0.0008,
 };
 
 export function skiQuat(f, n, out) {
@@ -139,6 +148,7 @@ export class SkierSim {
   constructor(course, ground = null) {
     this.course = course;
     this.ground = ground; // optional (x, z) => height of the mountain below the track
+    this.sled = false; // on the snowmobile. No run on that is ever kept, so replays know nothing of it
     this.rules = LATEST; // runs recorded under older ones are played back by those
     this.p = new Vector3();
     this.v = new Vector3();
@@ -180,6 +190,7 @@ export class SkierSim {
     this.poling = 0; // how hard the poles are dug in, 0 to 1
     this.mire = 0; // how stuck in soil, 0 to 1
     this.walking = false;
+    this.gas = this.braking = 0; // of the snowmobile
     this.sample = 0;
     this.scrape = 0;
     this.loose = 0; // how much of a ski sticks out over the edge: -1 for all of the left one, 1 for the right
@@ -227,7 +238,7 @@ export class SkierSim {
     this.walking = false;
     this.poling = 0;
     this.readInput(active ? input : NONE, dt);
-    const muddy = this.grounded && this.hit.soil;
+    const muddy = this.grounded && this.hit.soil && !this.sled;
     if (muddy && active) this.wobble = Math.max(this.wobble, TUNE.soilShake * smoothstep(3, 14, this.v.length()));
     this.mire = clamp(this.mire + (muddy ? dt / TUNE.mireTime : -dt / TUNE.mireFree), 0, 1);
 
@@ -235,10 +246,11 @@ export class SkierSim {
     this.v.y -= TUNE.gravity * (this.grounded && this.hit.guide ? 0.5 : 1) * dt;
     if (this.mode === 'wiped') this.sprawl(dt);
     else if (this.mode === 'tumble' || this.mode === 'rise') this.tumble(dt);
+    else if (this.grounded && this.sled) this.drive(input, dt);
     else if (this.grounded) this.ski(input, dt);
     else this.fly(dt);
 
-    const k = this.leanF > 0 ? lerp(TUNE.drag, TUNE.tuckDrag, this.leanF) : lerp(TUNE.drag, TUNE.backDrag, -this.leanF);
+    const k = this.sled ? TUNE.sledDrag : this.leanF > 0 ? lerp(TUNE.drag, TUNE.tuckDrag, this.leanF) : lerp(TUNE.drag, TUNE.backDrag, -this.leanF);
     this.v.multiplyScalar(1 - Math.min(0.5, k * this.v.length() * dt));
     this.p.addScaledVector(this.v, dt);
 
@@ -259,6 +271,10 @@ export class SkierSim {
     this.leanS += (dir - this.leanS) * Math.min(1, 8 * dt);
     this.compress = Math.max(0, this.compress - this.compress * 3.2 * dt);
     this.wobble = Math.max(0, this.wobble - dt * 1.1);
+    if (!this.sled) return;
+    this.gas = input.up && !input.down && !this.finished ? 1 : 0;
+    this.braking = input.down && !this.finished ? 1 : 0;
+    this.hold = this.brake = 0; // it does not slide
   }
 
   ski(input, dt) {
@@ -340,6 +356,39 @@ export class SkierSim {
 
     if (this.finished) this.pullUp(f, n, speed, dt);
 
+    skiQuat(f, n, Q);
+    this.q.copy(Q);
+  }
+
+  // The snowmobile: goes where it points, pulls hard up any slope, stops dead, and stays put when left alone.
+  drive(input, dt) {
+    const n = this.lastN;
+    const f = this.fwd(A).addScaledVector(n, -A.dot(n)).normalize();
+    const hold = this.hit.ice ? 0.55 : this.hit.soil ? 0.85 : 1;
+    const speed = B.copy(this.v).addScaledVector(n, -this.v.dot(n)).length();
+    const ahead = B.dot(f);
+    const { sledTop, sledPush, sledBrake, sledBack, sledGrip, sledTurn, sledRoll } = TUNE;
+    const slow = (rate) => this.v.addScaledVector(f, -Math.sign(ahead) * Math.min(Math.abs(ahead), rate * dt));
+    if (this.finished) this.pullUp(f, n, speed, dt);
+    else if (this.gas) { if (ahead < 0) slow(sledBrake * hold); this.v.addScaledVector(f, sledPush * hold * Math.max(0, 1 - (Math.max(0, ahead) / sledTop) ** 2) * dt); }
+    else if (this.braking) { if (ahead > 0.3) slow(sledBrake * hold); else if (ahead > -sledBack) this.v.addScaledVector(f, -sledPush * 0.5 * hold * dt); }
+    else slow(Math.abs(ahead) < 1.5 ? 40 : sledRoll);
+
+    const rate = Math.min(sledTurn, (sledGrip * hold) / Math.max(1, Math.abs(ahead))) * smoothstep(0, 2.5, Math.abs(ahead));
+    f.applyAxisAngle(n, -this.steer * rate * Math.sign(ahead) * dt);
+    const side = D.crossVectors(f, n);
+    const across = this.v.dot(side);
+    const was = this.v.length();
+    this.v.addScaledVector(side, -Math.sign(across) * Math.min(Math.abs(across), sledGrip * hold * dt));
+    // Turning costs next to nothing. Coming down sideways does.
+    const now = this.v.length();
+    if (now > 1 && now < was) this.v.multiplyScalar(1 + ((was - now) / now) * 0.95 * Math.min(1, Math.abs(ahead) / (speed || 1)));
+    if (this.hit.guide && speed > 3) {
+      const off = E.crossVectors(this.v, this.hit.t).dot(n) / speed;
+      f.applyAxisAngle(n, off * 5 * dt);
+      this.v.applyAxisAngle(n, off * 5 * dt);
+    }
+    this.slip = this.pushing = 0;
     skiQuat(f, n, Q);
     this.q.copy(Q);
   }
@@ -590,7 +639,7 @@ export class SkierSim {
     if (!hit.wall) return;
     if ((this.course.curved ? hit.over : hit.h + (hit.lift || 0)) > WALL_H) { this.within = Course.inside(hit); return; }
     // Either face can be hit: the inner one, or the outer one by someone who is beside the run
-    const edge = this.within ? hit.w / 2 - WALL_W - BESIDE : hit.w / 2 + EDGE;
+    const edge = this.within ? hit.w / 2 - WALL_W - (this.sled ? Math.min(0.55, hit.w / 6) : BESIDE) : hit.w / 2 + EDGE;
     const way = this.within ? 1 : -1;
     const side = Math.sign(hit.x) * way;
     const deep = (Math.abs(hit.x) - edge) * way;
@@ -628,8 +677,15 @@ export class SkierSim {
     if (this.over(into, 11)) this.crash(into * 1.15, 'wall');
   }
 
+  get parts() { return this.sled ? RIDER : PARTS; }
+
   // The joints of the skier where they are right now, as close as can be told to how they are drawn.
   posed() {
+    if (this.sled) {
+      ride(this, RIDEJ);
+      for (const n in RIDEJ) RIDEJ[n].applyQuaternion(this.q).add(this.p);
+      return RIDEJ;
+    }
     const speed = this.v.length(), air = this.grounded ? 0 : 1;
     const { leanF, leanS, slip, compress, pushing, loose } = this;
     const crouch = clamp(0.3 + Math.max(0, leanF) * clamp((speed - 6) / 6, 0, 1) * 0.62 + Math.max(0, -leanF) * 0.3 + Math.abs(slip) * 0.25 - air * 0.12 + compress * 0.55, 0, 1);
@@ -673,7 +729,7 @@ export class SkierSim {
       const j = this.posed();
       const limits = rock ? ROCKS : TREES;
       let worst = null, most = -Infinity, deep = 0;
-      for (const part of PARTS) {
+      for (const part of this.parts) {
         const far = nearest(j[part.a], j[part.b], low, high, SA, SB);
         const over = part.r + wide - far;
         if (over <= 0) continue;
@@ -697,7 +753,7 @@ export class SkierSim {
     const d = A.copy(this.p).sub(s.p);
     if (Math.abs(d.dot(s.t)) > 4 || Math.abs(d.dot(s.r)) > s.w / 2 + 4 || Math.abs(d.dot(s.n)) > 12) return;
     let j = null, parts = LUMP;
-    if (this.mode === 'ski') { j = this.posed(); parts = PARTS; } else BODYJ.pelvis.copy(this.p).addScaledVector(this.lastN, 0.3);
+    if (this.mode === 'ski') { j = this.posed(); parts = this.parts; } else BODYJ.pelvis.copy(this.p).addScaledVector(this.lastN, 0.3);
     j ??= BODYJ;
     // In short stretches of the way it came in this step, so that nothing is too fast for it
     const steps = Math.ceil((this.v.length() * DT) / 0.12) || 1;
@@ -774,7 +830,7 @@ export class SkierSim {
       if (limbs && this.mode === 'ski') {
         const j = this.posed();
         HIGH.copy(o.p).addScaledVector(o.n, 0.75);
-        if (!PARTS.some((part) => nearest(j[part.a], j[part.b], o.p, HIGH, SA, SB) < part.r + 0.16)) return;
+        if (!this.parts.some((part) => nearest(j[part.a], j[part.b], o.p, HIGH, SA, SB) < part.r + 0.16)) return;
       } else if (h < -0.5 || h > 0.95 || d.addScaledVector(o.n, -h).length() > (this.mode === 'wiped' ? 0.85 : 0.62)) return;
       this.down.add(i);
       this.events.push({ type: 'cone', index: i, v: this.v.clone(), away: d.dot(o.right) < 0 ? 1 : -1 });
@@ -812,7 +868,7 @@ export class SkierSim {
 
   // How much of the outer ski is out over the edge, when there is no wall.
   hanging(hit) {
-    if (hit.wall || hit.guide) return 0;
+    if (hit.wall || hit.guide || this.sled) return 0;
     const out = Math.abs(hit.x) + STANCE - hit.w / 2 - EDGE;
     return out <= 0 ? 0 : Math.sign(hit.x) * Math.sign(this.fwd(A).dot(hit.t) || 1) * Math.min(1, out / 0.12);
   }
@@ -898,7 +954,7 @@ export class SkierSim {
     return [0.35, 0.95].some((high) => {
       LOW.copy(p).addScaledVector(n, high * o.size).addScaledVector(f, -0.75 * o.size);
       HIGH.copy(LOW).addScaledVector(f, 1.6 * o.size);
-      return PARTS.some((part) => nearest(j[part.a], j[part.b], LOW, HIGH, SA, SB) < part.r + 0.46 * o.size);
+      return this.parts.some((part) => nearest(j[part.a], j[part.b], LOW, HIGH, SA, SB) < part.r + 0.46 * o.size);
     });
   }
 
@@ -1037,6 +1093,7 @@ const ROCKS = { core: TUNE.rockHit, ski: TUNE.rockHit, arm: 18 };
 const BARS = { core: 7, ski: 9, arm: Infinity }; // an arm can reach a post from between the walls
 const LUMP = [{ a: 'pelvis', b: 'pelvis', r: 0.35, limb: 'body', kind: 'core' }]; // someone who is down
 const BODYJ = newJoints();
+const RIDEJ = { ...newJoints(), noseL: V(), noseR: V(), rearL: V(), rearR: V() };
 const LOW = new Vector3(), HIGH = new Vector3(), SA = new Vector3(), SB = new Vector3(), NA = new Vector3(), NB = new Vector3(), AT = new Vector3();
 const BESIDE = 0.3; // from the middle of the body to its side
 const TIPS = 0.9; // and to the end of the skis

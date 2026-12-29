@@ -1,6 +1,6 @@
 // The skier you see: joints posed from the simulation, or handed over to a ragdoll.
 import * as T from '../vendor/three.module.min.js';
-import { ARM, JOINTS, LEG, V, clamp, lerp, nearest, newJoints, stance } from './body.js';
+import { ARM, JOINTS, LEG, V, clamp, lerp, nearest, newJoints, ride, stance } from './body.js';
 import { Course, BOARD, EDGE, SLAB, WALL_H, WALL_W } from './course.js';
 import { TUNE } from './physics.js';
 import { markSkier } from './blur.js';
@@ -83,6 +83,13 @@ export class Skier {
     for (const [o, m] of this.body) o.material = on ? this.unseen : m;
   }
 
+  // Sitting on the snowmobile, with the skis and poles left behind.
+  setRide(on) {
+    if (!!this.s.sled === on) return;
+    this.s.sled = on;
+    for (const s of ['L', 'R']) this.parts[s].ski.visible = this.parts[s].pole.visible = !on;
+  }
+
   // Ease the pose toward what the simulation is doing.
   animate(sim, dt) {
     const s = this.s;
@@ -101,6 +108,7 @@ export class Skier {
     ease('roll', room * (air ? sim.leanS * 0.3 : sim.leanS * lerp(0.2, 0.62, clamp(sim.speed / 24, 0, 1)) + Math.sin(clamp(sim.slip, -1.4, 1.4)) * 0.32), 10);
     ease('loose', (sim.loose || 0) * clamp(1.4 - Math.abs(sim.slip) * 3, 0, 1), 16);
     ease('push', sim.pushing, 8);
+    s.steer = (s.steer || 0) + (sim.steer - (s.steer || 0)) * Math.min(1, 14 * dt);
     // Skis float higher with speed. Landings go in deep, and come back up slowly without a bounce.
     const deep = air || sim.hit.ice || sim.hit.soil || sim.mode !== 'ski' ? 0
       : 0.025 + 0.055 * (1 - clamp(sim.speed / 8, 0, 1)) + 0.05 * Math.abs(Math.sin(sim.slip)) + sim.compress * 0.24;
@@ -119,9 +127,9 @@ export class Skier {
     const j = this.target;
     const { leanF, slip, walk = 0 } = s;
     const push = s.push * (1 - walk), beat = Math.sin(s.phase);
-    const { phi, right, face, brace } = stance(s, j);
+    const { phi, right, face, brace } = (s.sled ? ride : stance)(s, j);
     const back = V(0, lerp(-0.45, -0.12, Math.max(0, leanF)) - push * 0.4 * (1 - beat), 1).normalize();
-    for (const [side, k] of [['L', -1], ['R', 1]]) {
+    if (!s.sled) for (const [side, k] of [['L', -1], ['R', 1]]) {
       const dir = this.poleDir[side].copy(clearPole(j, side, k, back, right));
       if (brace > 0.01) {
         // Reaching the snow in front, by way of the outside.

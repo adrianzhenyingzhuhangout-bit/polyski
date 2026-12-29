@@ -8,6 +8,7 @@ import { Trails, Spray, Powder } from './effects.js';
 import { Cones } from './cones.js';
 import { Bears } from './bears.js';
 import { Matter } from './matter.js';
+import { Snowmobile } from './snowmobile.js';
 import { Pilot } from './pilot.js';
 import { dispose } from './course-mesh.js';
 import { Tape, WAIT, BACK } from './replay.js';
@@ -27,7 +28,7 @@ function facing(look, up, out) {
 export const slice = (dt) => Math.min(30, Math.max(5, dt * 300));
 
 export class Race {
-  constructor(stage, { bot = false, startPiece = null, startSpeed = 18, ghost = null, tape = null, look = null, onEvent = () => {} } = {}) {
+  constructor(stage, { bot = false, startPiece = null, startSpeed = 18, ghost = null, tape = null, look = null, admin = false, onEvent = () => {} } = {}) {
     this.stage = stage;
     this.onEvent = onEvent;
     this.ghostData = ghost;
@@ -38,7 +39,7 @@ export class Race {
     this.replay = tape; // a recorded run to play back instead of reading the keys
     this.group = new T.Group();
     this.skier = new Skier({ look });
-    this.trails = new Trails(stage.look);
+    this.trails = new Trails(stage.look, admin ? 5000 : undefined); // the snowmobile leaves far more behind
     this.spray = new Spray(stage.look);
     this.powder = new Powder(stage.look);
     this.matter = new Matter(stage.look);
@@ -92,6 +93,8 @@ export class Race {
       this.plan = null;
     }
     this.waiting = !this.isBot && !this.replay;
+    this.rode = false; // used the snowmobile, so this run does not count
+    this.sled?.reset();
     this.tape = new Tape();
     this.replay?.rewind();
     this.held = false; // waiting at a checkpoint, with the clock running
@@ -109,6 +112,19 @@ export class Race {
     this.righting = 0;
     this.hurt = 0; // from 1 down to 0 after every blow from a bear
     this.snapCamera();
+  }
+
+  // On or off the snowmobile. Not in the middle of a fall. True if that worked.
+  mount(on = !this.sim.sled) {
+    const { sim } = this;
+    if (this.isBot || this.replay || sim.mode !== 'ski' || sim.finished) return false;
+    if (!this.sled) this.group.add((this.sled = new Snowmobile()).group);
+    this.sled.reset();
+    sim.sled = this.sled.group.visible = on;
+    sim.gas = sim.braking = 0;
+    this.skier.setRide(on);
+    this.trails.lift();
+    return true;
   }
 
   // Back to the last checkpoint, at a standstill, waiting for a key while the clock runs. There is no key for this
@@ -165,7 +181,7 @@ export class Race {
     if (this.skier.stepped && !this.waiting && this.onSoil) this.powder.burst(this.p, ZERO, 5 * this.fine, 1.2, this.powder.dust); // a puff under each boot
     if (this.skier.stepped && !this.waiting) this.onEvent({ type: 'step', ice: sim.hit.ice, soil: sim.hit.soil });
     this.jolt += ((this.onSoil ? this.clods() - this.sim.mire * 0.14 : 0) - this.jolt) * Math.min(1, 35 * dt);
-    this.drawSkier();
+    this.drawSkier(dt);
     this.hurt = Math.max(0, this.hurt - dt * 1.8);
     this.bears.draw(sim.time + this.extra, dt);
     this.marks(dt);
@@ -192,14 +208,16 @@ export class Race {
     return T.MathUtils.clamp((hit.w / 2 - 0.4 - Math.abs(hit.x) - wide) / 0.3, 0, 1);
   }
 
-  drawSkier() {
+  drawSkier(dt = 0) {
     const { sim } = this;
+    const deep = this.skier.s.first && !sim.sled ? 0 : this.skier.s.sink;
+    const at = this.p.clone().addScaledVector(sim.lastN, (this.jolt - deep) * this.give());
+    if (sim.sled && (sim.mode === 'ski' || sim.mode === 'rise')) this.sled.place(at, this.q, sim, dt);
     if (sim.mode === 'wiped' || sim.mode === 'tumble') {
       this.ragdoll?.copyTo(this.skier.joints);
       this.skier.draw(true, this.ragdoll?.cut);
     } else {
-      const deep = this.skier.s.first ? 0 : this.skier.s.sink;
-      this.skier.pose(this.p.clone().addScaledVector(sim.lastN, (this.jolt - deep) * this.give()), this.q);
+      this.skier.pose(at, this.q);
       if (sim.mode === 'rise') {
         const t = T.MathUtils.smoothstep(1 - sim.timer / 0.55, 0, 1);
         for (const n of JOINTS) this.skier.joints[n].lerpVectors(this.from[n], this.skier.joints[n], t);
@@ -255,6 +273,7 @@ export class Race {
     const { sim } = this;
     this.prevQ.copy(sim.q);
     if (!this.isBot && !this.replay && !this.practice && !sim.finished) this.tape.add(Tape.code(keys));
+    this.rode ||= sim.sled;
     sim.step(sim.finished ? COAST : keys);
     if (sim.mode !== 'ski') this.righting = 0;
     else if (sim.events.some((e) => e.type === 'land')) {
@@ -264,6 +283,7 @@ export class Race {
       this.righting = RIGHTING;
     }
     this.steps++;
+    this.sled?.slide(DT, this.stage.course, this.stage.mountain.height);
     this.cones.step(sim);
     if (sim.finished) this.extra += DT;
     this.maul();
@@ -305,7 +325,8 @@ export class Race {
       const speed = v.length();
       if (!this.ragdoll) {
         this.skier.pose(sim.p, sim.q);
-        this.ragdoll = new Ragdoll(this.skier.joints, v, this.stage.course, this.stage.mountain.height, { loseSkis: e.type === 'wipe' });
+        this.ragdoll = new Ragdoll(this.skier.joints, v, this.stage.course, this.stage.mountain.height, { loseSkis: sim.sled || e.type === 'wipe' });
+        if (sim.sled) this.sled.leave(v);
       } else if (e.type === 'wipe') this.ragdoll.sticks = this.ragdoll.sticks.filter((s) => !isSki(this.ragdoll, s));
       if (e.type === 'wipe') this.ragdoll.shatter(e.impact, e.limb, e.again);
       this.debris(sim.p, v.multiplyScalar(0.35), e.type === 'wipe' ? 130 : 70, 5 + speed * 0.12, 36, 4 + speed * 0.08, this.stuff(e.cause === 'off' ? 'mountain' : e.cause));
@@ -366,6 +387,7 @@ export class Race {
   marks(dt) {
     const { sim } = this;
     if (!sim.grounded || sim.mode !== 'ski' || sim.speed < 0.6) return;
+    if (sim.sled) return this.waiting ? undefined : this.tracks(dt);
     const travel = sim.v.clone().normalize();
     const n = sim.lastN;
     const side = new T.Vector3().crossVectors(sim.fwd(new T.Vector3()), n);
@@ -422,6 +444,47 @@ export class Race {
       const s = this.p.clone().addScaledVector(sim.fwd(new T.Vector3()), -Math.random() * (0.9 - bite * 0.4)).addScaledVector(n, 0.1);
       const v = sim.v.clone().multiplyScalar(0.35 + bite * 0.15).addScaledVector(out, bite * sim.speed * 0.16).addScaledVector(n, 0.5 + bite * 1.8);
       this.powder.emit(s, v, 0.8 + bite * 1.6, 0.5 + bite * 1.3, 0.16 + bite * 0.14, 0.7 + bite * 0.7);
+    }
+  }
+
+  // What the snowmobile leaves behind: its tracks, what the belt throws up at the back, and what the skis
+  // plough aside when it brakes.
+  tracks(dt) {
+    const { sim } = this;
+    const n = sim.lastN, f = sim.fwd(new T.Vector3()), side = new T.Vector3().crossVectors(f, n);
+    const place = (x, z) => this.p.clone().addScaledVector(side, x).addScaledVector(f, z).addScaledVector(n, 0.1);
+    const print = (x, z) => {
+      const c = place(x, z), hit = (this.treadHit ??= Course.hit());
+      if (!this.stage.course.query(c, hit, 0, -0.6, 0.8) || hit.block) return null;
+      const end = hit.w / 2 - 0.4, turned = side.dot(hit.r);
+      if (Math.abs(hit.x) > end) return null; // on the border
+      const room = Math.abs(turned) < 0.2 ? [-Infinity, Infinity] : [(-end - hit.x) / turned, (end - hit.x) / turned].sort((a, b) => a - b);
+      return { c: c.addScaledVector(hit.n, (hit.soil ? clods(hit.i + hit.u, hit.x) + 0.025 : 0) - hit.h), n: hit.n.clone(), side: side.clone(), room, on: hit.ice ? 'ice' : hit.soil ? 'soil' : 'snow' };
+    };
+    this.trails.tread([print(-0.5, 0.95), print(0.5, 0.95), print(0, -0.5)]);
+
+    const { ice, soil } = sim.hit;
+    const of = ice ? this.matter.of.ice : soil ? this.matter.of.soil : undefined;
+    const ground = this.ground();
+    const spin = sim.gas * (1 - 0.55 * Math.min(1, sim.speed / 62)), fast = Math.min(1, sim.speed / 30);
+    this.spray.due += dt * (ice ? 0.35 : 1) * (spin * 150 + fast * 35 + sim.braking * fast * 150);
+    for (let i = Math.min(14, Math.floor(this.spray.due)); i > 0; i--) {
+      if (Math.random() * (spin * 150 + fast * 35 + 1) < spin * 150 + fast * 35 && !(sim.braking && i % 2)) {
+        const v = sim.v.clone().multiplyScalar(0.45).addScaledVector(f, -spin * (2 + Math.random() * 5)).addScaledVector(n, 1.2 + (spin * 3.6 + fast) * Math.random());
+        this.spray.emit(place((Math.random() - 0.5) * 0.4, -1.35), v, 1.3 + spin, ice ? 0.03 : 0.05 + Math.random() * 0.08, ice ? 0.3 : 0.9, ice ? null : ground, of);
+      } else {
+        const k = i % 4 < 2 ? -1 : 1;
+        this.spray.emit(place(k * 0.5, 1.3), sim.v.clone().multiplyScalar(0.8).addScaledVector(side, k * (1 + Math.random() * 3)).addScaledVector(n, 1 + Math.random() * 2.4), 1.2, ice ? 0.03 : 0.08, 0.6, ice ? null : ground, of);
+      }
+    }
+    this.spray.due -= Math.floor(this.spray.due);
+    if (ice) return;
+    this.powder.due += dt * this.fine * (spin * 95 + fast * 40 + sim.braking * fast * 60);
+    for (; this.powder.due >= 1; this.powder.due--) {
+      const v = sim.v.clone().multiplyScalar(0.35).addScaledVector(f, -spin * 3).addScaledVector(n, 0.7 + spin * 2.2 * Math.random());
+      const at = place((Math.random() - 0.5) * 0.5, -1.3 - Math.random() * 0.4);
+      if (soil) this.powder.emit(at, v, 1.4, 1.0 + spin * 0.6, 0.5, 1.4, this.powder.dust, 0.3);
+      else this.powder.emit(at, v, 1.2 + spin, 0.6 + spin * 0.8, 0.2 + spin * 0.1, 0.9 + spin * 0.4);
     }
   }
 
@@ -511,7 +574,7 @@ export class Race {
     // Leaning forward brings the camera in close behind the skier.
     this.zoom += ((rag ? 0 : Math.max(0, sim.leanF)) - this.zoom) * k(3.5);
     const near = 1 - this.zoom * 0.36;
-    const dist = rag ? 7.5 : (5.4 + v * 0.8) * near;
+    const dist = rag ? 7.5 : (5.4 + v * 0.8 + (sim.sled ? 1.3 : 0)) * near;
     const right = new T.Vector3().crossVectors(this.camDir, this.camUp).normalize();
     const up = new T.Vector3().crossVectors(right, this.camDir).normalize().lerp(this.camUp, 0.6).normalize();
     camera.position.copy(this.focus).addScaledVector(this.camDir, -dist).addScaledVector(up, rag ? 3 : 2.35 * (near + 0.12 * this.zoom));

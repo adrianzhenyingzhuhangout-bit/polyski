@@ -123,3 +123,25 @@ test('first person leans with the skier, turns with the body in the air, and sta
     }
   }
 });
+
+test('a run with any time on the snowmobile is marked, and starting over clears that', () => {
+  const stage = stageFor(buildCourse(TRACKS[0]));
+  const race = new Race(stage, { admin: true });
+  const go = (n, keys = { up: true }) => { for (let i = 0; i < n; i++) race.update(1 / 60, keys); };
+  assert.ok(race.mount() && race.mount() && !race.sim.sled);
+  go(30);
+  assert.ok(!race.rode, 'on and off again before the start is nothing');
+  assert.ok(race.mount());
+  go(5);
+  assert.ok(race.mount() && !race.sim.sled && race.rode, 'back on skis, but it still does not count');
+  race.restart();
+  assert.ok(!race.rode);
+  race.mount();
+  go(60, { up: true, left: true });
+  for (const v of [...race.sled.group.position, ...race.trails.pos]) assert.ok(Number.isFinite(v));
+  race.sim.crash(20, 'tree');
+  go(10);
+  assert.ok(race.sled.loose && !race.mount(), 'not while lying in the snow');
+  const again = new Race(stage, { tape: new Tape([1, 100]) });
+  assert.ok(!again.mount(), 'nor in a replay');
+});

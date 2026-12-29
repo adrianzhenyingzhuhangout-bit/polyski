@@ -24,6 +24,12 @@ export const PARTS = [
   ]),
 ];
 
+// On the snowmobile the machine takes the place of the legs and skis.
+export const RIDER = [
+  ...PARTS.filter((p) => p.limb === 'body' || p.limb === 'head' || p.kind === 'arm'),
+  ...['L', 'R'].map((s) => ({ a: 'nose' + s, b: 'rear' + s, r: 0.2, limb: 'sled', kind: 'core' })),
+];
+
 // The closest two line segments, a to b and c to d, get to each other. Puts the spot on each in `p` and `q`.
 export function nearest(a, b, c, d, p, q) {
   U.subVectors(b, a); W.subVectors(d, c); O.subVectors(a, c);
@@ -104,4 +110,35 @@ export function stance(s, j) {
     ik(sh, hand, ARM, V(k * 0.7, -0.8, 0.5), j['el' + side]);
   }
   return { phi, right, face, brace };
+}
+
+// The handlebar: how high and how far ahead it is, how far out the hands are, and how far it turns.
+export const BAR = { y: 1.0, z: -0.26, wide: 0.33, turn: 0.28 };
+
+// The same as stance(), for someone sitting on the snowmobile. It stands on the snow at 0.
+export function ride(s, j) {
+  const { leanF = 0, leanS = 0, steer = 0 } = s;
+  const phi = leanS * 0.26;
+  const qt = new Quaternion().setFromAxisAngle(V(0, 0, 1), -phi).multiply(new Quaternion().setFromAxisAngle(V(1, 0, 0), -0.32 - leanF * 0.2));
+  const up = V(0, 1, 0).applyQuaternion(qt), right = V(1, 0, 0).applyQuaternion(qt), front = V(0, 0, -1).applyQuaternion(qt);
+  j.pelvis.set(leanS * 0.12, 0.8, 0.24);
+  j.chest.copy(j.pelvis).addScaledVector(up, 0.5);
+  j.head.copy(j.chest).addScaledVector(up, 0.24).addScaledVector(front, 0.05);
+  const face = V(0, 0, -1).applyAxisAngle(V(0, 1, 0), -steer * 0.25);
+  const turn = steer * BAR.turn;
+  for (const [side, k] of [['L', -1], ['R', 1]]) {
+    const sh = j['sh' + side].copy(j.chest).addScaledVector(right, 0.21 * k).addScaledVector(up, -0.04);
+    const hip = j['hip' + side].copy(j.pelvis).addScaledVector(right, 0.1 * k);
+    const foot = j['fo' + side].set(0.36 * k, 0.42, -0.12);
+    ik(hip, foot, LEG, V(k * 0.5, 0.5, -1), j['kn' + side]);
+    j['tip' + side].copy(foot).add(V(0, -0.085, -0.95));
+    j['tal' + side].copy(foot).add(V(0, -0.085, 0.75));
+    const hand = j['ha' + side].set(k * BAR.wide * Math.cos(turn), BAR.y + 0.02, BAR.z + k * BAR.wide * Math.sin(turn));
+    const d = V().subVectors(hand, sh);
+    if (d.length() > ARM * 1.98) hand.copy(sh).addScaledVector(d.normalize(), ARM * 1.98);
+    ik(sh, hand, ARM, V(k * 0.8, -0.5, 0.4), j['el' + side]);
+    j['nose' + side]?.set(0.36 * k, 0.32, -1.25);
+    j['rear' + side]?.set(0.2 * k, 0.36, 1.25);
+  }
+  return { phi, right, face, brace: 0 };
 }

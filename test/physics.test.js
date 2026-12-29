@@ -771,3 +771,45 @@ test('landing upside down is on the head, not the skis', () => {
   }
   assert.ok(crash && ['head', 'armL', 'armR'].includes(crash.limb), JSON.stringify(crash));
 });
+
+// ---- The snowmobile ----
+
+const sledOn = (piece, speed = 0) => {
+  const course = buildCourse(cleanTrack({ pieces: [{ ...makePiece('straight', { len: 120, steep: 0, width: 24 }), ...piece }, makePiece('straight', { len: 120, steep: 0, width: 24 })] }));
+  const sim = new SkierSim(course);
+  const s = course.samples[20];
+  sim.reset({ p: s.p.clone(), f: s.t.clone(), n: s.n.clone() }, speed);
+  sim.startRun(99);
+  sim.sled = true;
+  return sim;
+};
+const hold = (sim, keys, secs) => { for (let i = 0; i < secs * 120; i++) sim.step(keys); return sim; };
+
+test('the snowmobile pulls away, stops and turns far harder than skis, and stays where it is left', () => {
+  const sled = hold(sledOn({}), { up: true }, 1).speed;
+  const skis = sledOn({});
+  skis.sled = false;
+  assert.ok(sled > 24 && sled > hold(skis, { up: true }, 1).speed * 2, `${sled}`);
+  const stop = hold(sledOn({}, 30), { down: true }, 0.7);
+  assert.ok(stop.v.dot(stop.fwd(stop.v.clone())) < 1, 'stops from 108 km/h in 0.7 s');
+  assert.ok(hold(stop, { down: true }, 1).v.dot(stop.fwd(stop.v.clone())) < -4, 'and backs up');
+  const turn = sledOn({}, 20), was = turn.v.clone().normalize();
+  hold(turn, { up: true, right: true }, 0.5);
+  assert.ok(turn.v.clone().normalize().dot(was) < 0.72 && turn.speed > 20, 'over 45 degrees in half a second, without losing speed');
+  assert.ok(turn.v.clone().normalize().dot(turn.fwd(was.clone())) > 0.99, 'and goes where it points');
+  assert.equal(turn.brake, 0);
+  const hill = sledOn({ steep: 40 });
+  const at = hill.p.clone();
+  hold(hill, {}, 2);
+  assert.ok(hill.p.distanceTo(at) < 0.5, `${hill.p.distanceTo(at)}`);
+  const soil = hold(sledOn({ soil: true }), { up: true }, 3);
+  assert.ok(soil.speed > 30 && !soil.walking, 'soil does not hold it');
+});
+
+test('someone knocked off the snowmobile gets back on it', () => {
+  const sim = sledOn({}, 15);
+  sim.crash(20, 'tree');
+  assert.equal(sim.mode, 'tumble');
+  hold(sim, { up: true }, 4);
+  assert.ok(sim.mode === 'ski' && sim.sled && sim.speed > 15);
+});

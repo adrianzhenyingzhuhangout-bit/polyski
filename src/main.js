@@ -261,6 +261,7 @@ function list() {
   $('menu').classList.toggle('none', $('menu').dataset.view === 'levels' && here !== tab);
   $('picked').textContent = selected.name;
   $('replay').hidden = !bestFor(trackKey(selected))?.tape;
+  $('edit').hidden = here !== 'custom' && !admin; // only admins may copy the levels that come with the game
   $('edit').textContent = here === 'custom' ? 'Edit' : 'Edit a copy';
   $('submit').hidden = $('delete').hidden = here !== 'custom';
   $('delete').textContent = 'Delete';
@@ -300,6 +301,7 @@ function adminActions() {
   const box = $('admin-actions');
   $('admin-bar').hidden = !admin && !asking;
   $('admin-in').hidden = !asking;
+  $('admin-tip').hidden = !admin;
   $('admin-off').textContent = asking ? 'Cancel' : 'Leave admin';
   const t = selected;
   const custom = tabOf(t) === 'custom';
@@ -344,6 +346,7 @@ async function unlock() {
   asking = ok === 'sign in';
   admin = ok === true || ok === null;
   if (screen === 'editor') { editor.say(admin ? 'Admin is on. Press Done to manage levels.' : asking ? 'Press Done, then sign in under Levels.' : NOT_YOURS); return; }
+  if (screen === 'race' && admin) flash([chip('Admin is on. Press 1 for the snowmobile', 1)], 5000);
   if (screen !== 'menu') return;
   openLevels();
   if (ok === null) say('Admin is on, but shared levels are not available here.');
@@ -398,7 +401,7 @@ function play() {
 
 function startRace(track, startPiece, startSpeed) {
   const best = bestFor(trackKey(track));
-  setRace({ onEvent: raceEvent, startPiece, startSpeed, ghost: settings.ghost && startPiece === null ? best?.frames : null });
+  setRace({ onEvent: raceEvent, admin, startPiece, startSpeed, ghost: settings.ghost && startPiece === null ? best?.frames : null });
   race.best = best;
   show('race');
   resetHud();
@@ -448,7 +451,7 @@ function resetHud() {
 
 function gates() {
   const total = stage.course.checkpoints.length;
-  $('hud-gates').textContent = race.replay ? 'Replay of your best run' : race.practice ? 'Practice, not timed for records' : total ? `Checkpoint ${Math.min(race.sim.nextGate, total)} of ${total}` : '';
+  $('hud-gates').textContent = race.replay ? 'Replay of your best run' : race.rode || race.sim.sled ? 'Snowmobile, does not count' : race.practice ? 'Practice, not timed for records' : total ? `Checkpoint ${Math.min(race.sim.nextGate, total)} of ${total}` : '';
 }
 
 function restart() {
@@ -486,7 +489,7 @@ const chip = (text, gain) => Object.assign(document.createElement('span'), { tex
 
 // Time and speed at a checkpoint or the finish, set against your best run: green gained, red lost.
 function compare(i, time) {
-  const best = race.practice || race.replay ? null : race.best;
+  const best = race.practice || race.rode || race.replay ? null : race.best;
   const speed = race.sim.speeds[i];
   const old = best?.splits[i];
   const was = best?.speeds[i];
@@ -503,13 +506,15 @@ function finish(e) {
   const old = race.best;
   const diff = compare(race.sim.splits.length - 1, e.time);
   $('hud-split').hidden = true;
-  const best = !race.practice && (!old || e.time < old.time);
+  const counts = !race.practice && !race.rode;
+  const best = counts && (!old || e.time < old.time);
   if (best) {
     saveBest(trackKey(track), { time: e.time, splits: race.sim.splits.slice(), speeds: race.sim.speeds.slice(), frames: race.frames.slice(), tape: race.tape.data, rules: race.sim.rules });
     race.beaten = true;
   }
   const lines = [];
-  if (race.practice) lines.push('Practice run');
+  if (race.rode) lines.push('On the snowmobile, so this run does not count');
+  else if (race.practice) lines.push('Practice run');
   else if (best && old) lines.push('New personal best');
   else if (best) lines.push('First time on the board');
   else lines.push(`Your best is ${clock(old.time)}`);
@@ -520,7 +525,7 @@ function finish(e) {
   const next = others[others.findIndex((t) => t.id === track.id) + 1];
   if (next && next.id !== track.id && others.some((t) => t.id === track.id)) buttons.push(['Next level', () => { selected = next; tab = tabOf(next); play(); }]);
   buttons.push([testing ? 'Back to editor' : 'Menu', leaveRace]);
-  card({ title: 'Finished', big: clock(e.time), text: lines.join('\n'), buttons, diff: race.practice ? [] : diff.slice(old ? 0 : 1) });
+  card({ title: 'Finished', big: clock(e.time), text: lines.join('\n'), buttons, diff: !counts ? [] : diff.slice(old ? 0 : 1) });
   setEnded(true);
   if (best && old) confetti.fire();
 }
@@ -597,6 +602,7 @@ addEventListener('keydown', (e) => {
     const letter = e.key.toLowerCase();
     if (letter === 'r' || letter === 't') restart();
     else if (letter === 'c') changeView();
+    else if (e.code === 'Digit1' || e.code === 'Numpad1' || letter === '1') { if (admin && !paused && !ended && race.mount()) gates(); }
     else if (e.key === 'Enter') {
       if (e.target.closest?.('#card')) return; // let the focused button work
       e.preventDefault();
@@ -692,6 +698,7 @@ $('send-go').onclick = async () => {
 $('hud-menu').onclick = (e) => { e.currentTarget.blur(); if (!ended) pause(!paused); };
 $('edit').onclick = () => {
   let t = selected;
+  if (tabOf(t) !== 'custom' && !admin) return;
   if (t.grade !== 'custom') {
     t = cleanTrack({ ...JSON.parse(JSON.stringify(t)), id: newId(), name: `${t.name} copy`, grade: 'custom' });
     saveCustom(t);

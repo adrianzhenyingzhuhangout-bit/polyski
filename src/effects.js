@@ -24,6 +24,7 @@ export class Trails {
     this.ridge = new T.Color(look.snow).lerp(new T.Color(look.snowLow), 0.35);
     this.groove = new T.Color(look.snowLow).lerp(new T.Color(look.slab), 0.3);
     this.tones = [this.snow, this.ridge, this.groove]; // from the outside in
+    this.deep = this.groove.clone().multiplyScalar(0.82);
     this.damp = [0x4b301f, 0x553722, 0x432a1a].map((c) => new T.Color(c));
     this.torn = [0x664329, 0x6f4b2f, 0x5e3d25].map((c) => new T.Color(c));
     this.clod = [SOIL[2], SOIL[1], 0xa57f59, SOIL[3], 0x553722].map((c) => new T.Color(c));
@@ -54,7 +55,7 @@ export class Trails {
   // The next track does not join up with the last. On ice, that can go for one ski alone.
   lift(k = null) {
     if (k !== null) { this.cuts[k] = null; return; }
-    this.last = this.rut = null;
+    this.last = this.rut = this.belt = null;
     this.cuts = [null, null];
   }
 
@@ -92,7 +93,7 @@ export class Trails {
   // `room` is how far the snow goes to either side.
   plough(mid, travel, n, slip, deep = 0, room = WIDE) {
     this.cuts = [null, null];
-    this.rut = null;
+    this.rut = this.belt = null;
     const old = this.last;
     if (old && old.c.distanceTo(mid) < 0.45) return;
     const across = Math.abs(Math.sin(slip));
@@ -176,7 +177,7 @@ export class Trails {
   // Each stretch goes on from the ends of the one before, with edges that wander.
   till(mid, travel, n, slip, deep = 0, room = WIDE) {
     this.cuts = [null, null];
-    this.last = null;
+    this.last = this.belt = null;
     const old = this.rut;
     if (old && old.c.distanceTo(mid) < 0.4) return;
     const across = Math.abs(Math.sin(slip)), slide = across > 0.3;
@@ -233,7 +234,7 @@ export class Trails {
   // ---- Ice ----
 
   scratch(foot, k, travel, n, slip) {
-    this.last = this.rut = null;
+    this.last = this.rut = this.belt = null;
     const old = this.cuts[k];
     if (old && old.c.distanceTo(foot) < 0.35) return;
     const side = new T.Vector3().crossVectors(travel, n).normalize();
@@ -266,7 +267,66 @@ export class Trails {
     });
     return { lines };
   }
+
+  // ---- The snowmobile ----
+
+  // Two narrow grooves from its skis, and between them the wide bed its belt packs down, with the print of
+  // every lug across it. `marks` are the left ski, the right one and the belt, each { c, n, side, room, on } or
+  // null where it is not on the ground. `on` is what it runs on: snow, ice or soil.
+  tread(marks) {
+    this.last = this.rut = null;
+    this.cuts = [null, null];
+    const old = this.belt;
+    const gone = old ? Math.max(...marks.map((m, i) => (m && old.marks[i] ? m.c.distanceTo(old.marks[i].c) : 0))) : 1;
+    if (gone < 0.5) return;
+    const now = this.belt = { marks, along: 0 };
+    if (!old) return;
+    const quads = [];
+    marks.forEach((b, i) => {
+      const a = old.marks[i];
+      if (!a || !b || a.on !== b.on || a.c.distanceTo(b.c) > 4) return;
+      const belt = i === 2, half = belt ? 0.2 : 0.075;
+      const at = (t, x, h) => {
+        const side = A.copy(a.side).lerp(b.side, t), held = Math.max(b.room[0], Math.min(b.room[1], x));
+        return a.c.clone().lerp(b.c, t).addScaledVector(side, held).addScaledVector(B.copy(a.n).lerp(b.n, t), h);
+      };
+      const strip = (t0, t1, x0, x1, h0, h1, tone) => quads.push([at(t0, x0, h0), at(t0, x1, h0), at(t1, x1, h1), at(t1, x0, h1), tone]);
+      const level = FLOOR + (this.age % 8) * 0.0015;
+      if (b.on === 'snow') {
+        const high = belt ? 0.1 : 0.06;
+        this.furrow({ ...a, gap: 0, high }, { ...b, gap: 0, high: high + Math.random() * 0.025 }, 0, half, half);
+        if (!belt) strip(0, 1, -0.012, 0.012, FLOOR + 0.006, FLOOR + 0.006, this.deep); // the runner under the ski
+      } else if (b.on === 'soil') {
+        strip(0, 1, -half - 0.03, half + 0.03, level, level, pick(this.torn));
+        if (!belt) strip(0, 1, -0.04, 0.04, level + 0.006, level + 0.006, pick(this.damp));
+      } else if (!belt) strip(0, 1, -0.012, 0.012, level, level, this.frost);
+      if (!belt) return;
+      const len = a.c.distanceTo(b.c);
+      let d = LUG - old.along;
+      for (; d < len; d += LUG) {
+        const t = d / len, up = Math.min(1, t + 0.075 / len), end = Math.min(1, up + 0.03 / len);
+        if (b.on === 'ice') { // only scuffed, here and there
+          const x = (Math.random() - 0.5) * 0.2, wide = 0.04 + Math.random() * 0.12;
+          if (Math.random() < 0.75) strip(t, Math.min(1, t + 0.02 / len), x - wide, x + wide, level, level, this.frost);
+          continue;
+        }
+        const soil = b.on === 'soil', floor = soil ? level + 0.006 : FLOOR + 0.004, high = floor + (soil ? 0.045 : 0.035);
+        strip(t, up, -0.185, 0.185, floor, high, soil ? pick(this.torn) : this.ridge);
+        strip(up, end, -0.185, 0.185, high, floor, soil ? pick(this.damp) : this.deep);
+      }
+      now.along = LUG - (d - len);
+    });
+    for (let i = 0; i < quads.length; i += 5) {
+      let v = this.slot() * POINTS;
+      for (let k = 0; k < 5; k++) {
+        const [a, b, c, d, tone] = quads[i + k] || [quads[i][0], quads[i][0], quads[i][0], quads[i][0], this.deep];
+        for (const o of [a, b, c, a, c, d]) this.put(v++, o, tone);
+      }
+    }
+  }
 }
+
+const LUG = 0.17; // metres from one print to the next
 
 const WIDE = [-Infinity, Infinity];
 const A = new T.Vector3();

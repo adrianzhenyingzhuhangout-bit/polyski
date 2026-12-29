@@ -108,7 +108,35 @@ export class Sound {
     set(this.wind.g.gain, WIND * snow * gust);
     const bite = Math.min(1, Math.abs(Math.sin(sim?.slip || 0)) * 1.5) * Math.min(1, v * 2.2);
     fade(this.edge.g.gain, down * (bite * 0.42 + (sim?.mode === 'tumble' ? 0.25 : 0) + (sim?.poling || 0) * Math.min(1, v * 2.2) * 0.16));
+    this.engine(sim?.sled && live ? sim : null, t);
     set(this.edge.f.frequency, sim?.hit.ice ? 4300 : soil ? 900 + bite * 500 : 1700 + bite * 900);
+  }
+
+  // The snowmobile: a two-stroke buzz that climbs with the speed and the throttle. Made when first needed.
+  engine(sim, t) {
+    if (!sim && !this.motor) return;
+    if (!this.motor) {
+      const f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+      f.type = 'lowpass';
+      f.Q.value = 2;
+      g.gain.value = 0;
+      const tones = [['sawtooth', 1, 0.5], ['square', 0.5, 0.4], ['sawtooth', 1.012, 0.4]].map(([type, times, gain]) => {
+        const o = this.ctx.createOscillator(), own = this.ctx.createGain();
+        o.type = type;
+        own.gain.value = gain;
+        o.connect(own).connect(f);
+        o.start();
+        return { o, times };
+      });
+      f.connect(g).connect(this.out);
+      this.motor = { f, g, tones };
+    }
+    const { f, g, tones } = this.motor;
+    if (!sim) { g.gain.setTargetAtTime(0, t, 0.05); return; }
+    const rev = Math.min(1, 0.08 + (Math.abs(sim.speed) / 62) * 0.6 + sim.gas * (sim.grounded ? 0.3 : 0.45));
+    for (const { o, times } of tones) o.frequency.setTargetAtTime((48 + rev * 175 + Math.sin(t * 31) * 2.5) * times, t, 0.09);
+    f.frequency.setTargetAtTime(320 + rev * 1900, t, 0.08);
+    g.gain.setTargetAtTime(0.09 + rev * 0.13 + sim.gas * 0.05, t, 0.06);
   }
 
   tone(freq, at = 0, len = 0.16, gain = 0.16, type = 'triangle') {
