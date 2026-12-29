@@ -701,9 +701,9 @@ export class Editor {
       row.append(c, text);
       rows.push(row);
     }
-    if (p.type === 'turn') {
-      const turns = this.track.pieces.filter((o) => o.type === 'turn');
-      for (const [id, text, these] of [['signs', 'Turn signs', [p]], ['all-signs', 'On all turns', turns]]) {
+    if (p.type === 'turn' || p.type === 'jump') {
+      const alike = this.track.pieces.filter((o) => o.type === p.type);
+      for (const [id, text, these] of [['signs', p.type === 'turn' ? 'Turn signs' : 'Jump sign', [p]], ['all-signs', `On all ${p.type}s`, alike]]) {
         const row = document.createElement('label');
         row.className = 'check';
         const c = Object.assign(document.createElement('input'), { type: 'checkbox', id: 'param-' + id, checked: these.every((o) => o.signs !== false) });

@@ -8,7 +8,7 @@ import { cleanTrack, decodeTrack, encodeTrack, makePiece, PIECES, trackKey, GRAD
 import { SkierSim } from '../src/physics.js';
 import { Skier } from '../src/skier.js';
 import { cleanLook, randomLook } from '../src/looks.js';
-import { turnSigns } from '../src/signs.js';
+import { jumpSigns, turnSigns } from '../src/signs.js';
 import { Bot } from '../src/bot.js';
 import { Pilot } from '../src/pilot.js';
 import { Tape } from '../src/replay.js';
@@ -226,6 +226,31 @@ test('turns have signs with way, speed and slope unless switched off, which does
   assert.ok(a.kmh % 5 === 0 && a.kmh > 80 && a.kmh < 140 && b.kmh < a.kmh - 20, `${a.kmh} ${b.kmh}`);
   assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
   assert.equal(trackKey(track), trackKey({ ...track, pieces: track.pieces.map(({ signs, ...p }) => p) }));
+});
+
+test('jumps have a sign with the least speed that gets across, unless switched off or impossible', () => {
+  const straight = makePiece('straight', { len: 60, steep: 20 });
+  for (const o of [{}, { lip: 2, gap: 10, drop: 4 }, { lip: 8, gap: 44, drop: 20, steep: 34 }, { lip: -4, gap: 30, drop: 14, steep: 32 }, { lip: 12, gap: 45, drop: 12, soil: true }]) {
+    const course = buildCourse(cleanTrack({ pieces: [straight, makePiece('jump', o), straight] }));
+    const [sign] = jumpSigns(course);
+    assert.equal(sign.kmh % 5, 0);
+    const lands = (kmh) => {
+      const sim = new SkierSim(course), { at } = sign;
+      sim.reset({ p: course.stand(at, 0), f: at.t.clone(), n: at.n.clone() }, kmh / 3.6);
+      for (let i = 0; i < 700; i++) {
+        sim.step({});
+        if (sim.events.some((e) => e.type === 'crash' || e.type === 'wipe')) return false;
+        if (sim.grounded && course.samples[sim.sample].run > at.run) return true;
+      }
+      return false;
+    };
+    assert.ok(lands(sign.kmh + 2), `${sign.kmh} km/h is enough for ${JSON.stringify(o)}`);
+    assert.ok(!lands(sign.kmh * 0.85 - 5), `much less than ${sign.kmh} km/h is not for ${JSON.stringify(o)}`);
+  }
+  const track = cleanTrack({ pieces: [makePiece('jump', { lip: -30, gap: 60, drop: -5 }), makePiece('jump', { signs: false }), makePiece('jump')] });
+  assert.deepEqual(jumpSigns(buildCourse(track)).map((o) => o.piece), [2], 'none where no speed will do, or switched off');
+  assert.deepEqual(decodeTrack(encodeTrack(track)).pieces, track.pieces);
+  assert.equal(trackKey(track), trackKey({ ...track, pieces: track.pieces.map(({ signs, ...p }) => p) }), 'keeps records');
 });
 
 test('signs carry a message, stand upright, and changing the words keeps records', () => {

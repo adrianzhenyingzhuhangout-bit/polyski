@@ -234,7 +234,7 @@ function cleanPiece(raw) {
   if (raw.soil === true && !out.ice) out.soil = true; // only there when it is, so older levels stay just as they were
   const curve = Math.round(Math.min(CURVE.max, Math.max(CURVE.min, Number(raw.curve) || 0)));
   if (curve) out.curve = curve;
-  if (raw.type === 'turn' && raw.signs === false) out.signs = false; // turns have signs unless told not to
+  if ((raw.type === 'turn' || raw.type === 'jump') && raw.signs === false) out.signs = false; // these have signs unless told not to
   return cleanLoad(raw, out, raw.type === 'straight' ? ['cone', 'rock', 'tree', 'sign', 'bear', 'ramp'] : ['cone', 'rock', 'tree', 'sign', 'bear']);
 }
 
@@ -390,7 +390,7 @@ const RULES = 9;
 // Changes whenever the shape of the run changes, so old best times do not carry over.
 export function trackKey(track) {
   if (track.key) return track.id + '-' + track.key;
-  // In one set order, whichever was put on the piece first. Turn signs, and what is written on the
+  // In one set order, whichever was put on the piece first. Turn and jump signs, and what is written on the
   // others, change nothing about the skiing.
   const tidy = ({ items, paint, paint2, moguls, signs, curve, ...rest }) => ({ ...rest, items: items?.map((o) => (o[0] === 'sign' ? o.slice(0, 5) : o)), paint, moguls, paint2, curve });
   const { start, finish } = ends(track);

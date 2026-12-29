@@ -95,6 +95,42 @@ export function cornerSpeed(samples, i) {
   return Math.sqrt(cornerHold(a, a.r.y) / turn);
 }
 
+// The least speed, in m/s, to have where a jump piece begins to reach the other side of its gap, gliding with
+// nothing held. Null if no speed will do.
+export function jumpSpeed(course, piece) {
+  const mine = course.samples.filter((s) => s.piece === piece);
+  const lead = mine.filter((s) => s.run === mine[0].run), lip = lead.at(-1), far = mine.find((s) => s.run !== lip.run);
+  if (!far) return null;
+  const dt = 1 / 60;
+  const to = A.copy(far.p).sub(lip.p);
+  const wide = Math.hypot(to.x, to.z), high = to.y;
+  const flat = Math.hypot(lip.t.x, lip.t.z);
+  const clears = (start) => {
+    let e = start * start; // of speed, over the snow to the lip
+    for (const s of lead.slice(1)) {
+      const rub = s.soil ? TUNE.soilFriction : TUNE.friction * (s.ice ? 0.15 : 1);
+      e -= 2 * (TUNE.gravity * (s.t.y + Math.max(0, s.guide ? 0 : s.t.y) * TUNE.climb) + rub + TUNE.drag * e);
+      if (e <= 1) return false;
+    }
+    let vx = Math.sqrt(e) * flat, vy = Math.sqrt(e) * lip.t.y, x = 0, y = 0;
+    while (x < wide) {
+      const slow = TUNE.drag * Math.hypot(vx, vy) * dt;
+      vx -= vx * slow;
+      vy -= vy * slow + TUNE.gravity * dt;
+      const part = Math.min(1, (wide - x) / (vx * dt || 1e-9));
+      x += vx * dt * part;
+      y += vy * dt * part;
+      if (y < high - 60 || vx < 0.1) return false;
+      if (part < 1) break;
+    }
+    return y >= high;
+  };
+  let low = 0, top = 90;
+  if (!clears(top)) return null;
+  while (top - low > 0.1) { const mid = (low + top) / 2; if (clears(mid)) top = mid; else low = mid; }
+  return top;
+}
+
 // What has changed about how skiing works. 1: each ski is held up by itself at the edges of the run.
 // 2: every part of the body hits things by itself, and the finish has to be touched.
 export const LATEST = 2;

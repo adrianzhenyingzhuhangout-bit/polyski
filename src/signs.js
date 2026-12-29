@@ -1,8 +1,9 @@
 // Boards beside turns. A big one where the turn begins says which way and how far round it goes, how
 // fast skis can hold it, and how steep it is. Arrow boards then follow the outside of the bend.
+// Before a jump, a board says how fast to be going there to get across, and how wide the gap is.
 // They stand beyond the edge of the run, so nobody can hit them. Signs put up by hand are here too.
 import * as T from '../vendor/three.module.min.js';
-import { cornerSpeed } from './physics.js';
+import { cornerSpeed, jumpSpeed } from './physics.js';
 import { Course, SLAB } from './course.js';
 import { paint } from './scenery.js';
 
@@ -26,19 +27,31 @@ export function turnSigns(course) {
   return list;
 }
 
+// And of every jump that can be made at all: the least speed to pass the board with, rounded up.
+export function jumpSigns(course) {
+  const list = [];
+  course.track.pieces.forEach((p, id) => {
+    if (p.type !== 'jump' || p.signs === false) return;
+    const speed = jumpSpeed(course, id);
+    if (speed !== null) list.push({ jump: true, piece: id, gap: p.gap, kmh: Math.max(10, Math.ceil((speed * 3.6) / 5) * 5), at: course.samples.find((s) => s.piece === id) });
+  });
+  return list;
+}
+
 // Adds posts and arrow boards to `solid`, and returns the mesh of the big boards, if any.
 export function signs(course, look, solid) {
-  const all = turnSigns(course);
+  const all = [...turnSigns(course), ...jumpSigns(course)];
   if (!all.length || typeof document === 'undefined') return null;
   const boards = sheet(all, faceKey, W, H, PER_ROW, drawFace);
   for (const o of all) {
-    const at = stand(course, o.mine[0], -o.dir, 0.6 + BIG.w / 2);
+    const out = 0.6 + BIG.w / 2;
+    const at = o.jump ? stand(course, o.at, 1, out) || stand(course, o.at, -1, out) : stand(course, o.mine[0], -o.dir, out);
     if (at) {
       post(solid, at, BIG.y, look, 0.16);
       boards.put(o, at.m, BIG.w, BIG.h, BIG.y, 0.14);
       solid.push(paint(new T.BoxGeometry(BIG.w + 0.16, BIG.h + 0.16, 0.12).translate(0, BIG.y, 0.06).applyMatrix4(at.m), INK));
     }
-    for (let i = SPACING; i < o.mine.length - 2; i += SPACING) {
+    for (let i = SPACING; !o.jump && i < o.mine.length - 2; i += SPACING) {
       const a = stand(course, o.mine[i], -o.dir, 1.35);
       if (!a) continue;
       post(solid, a, 2.1, look, 0.1);
@@ -135,7 +148,7 @@ function drawText(g, x, y, { text }) {
   g.restore();
 }
 
-const faceKey = (o) => [o.dir, bend(o.angle), o.kmh, o.steep].join();
+const faceKey = (o) => (o.jump ? ['jump', o.kmh, o.gap] : [o.dir, bend(o.angle), o.kmh, o.steep]).join();
 const bend = (angle) => (angle <= 50 ? 45 : angle <= 120 ? 90 : 180);
 
 // A spot beyond the edge of the run, facing whoever comes down it. None where that is in the way of
@@ -155,7 +168,8 @@ function post(solid, { m, side, out }, top, look, r) {
   solid.push(paint(new T.BoxGeometry(out + 0.6, 0.22, 0.22).translate((-side * out) / 2, 0.11 - SLAB, -0.05 - r).applyMatrix4(m), look.slab));
 }
 
-function drawFace(g, x, y, { dir, angle, kmh, steep }) {
+function drawFace(g, x, y, o) {
+  const { dir, angle, kmh, steep } = o;
   g.save();
   g.translate(x, y);
   g.fillStyle = SUN;
@@ -163,6 +177,8 @@ function drawFace(g, x, y, { dir, angle, kmh, steep }) {
   g.fillStyle = g.strokeStyle = INK;
   g.lineWidth = 8;
   g.strokeRect(10, 10, W - 20, H - 20);
+
+  if (o.jump) { drawJump(g, o); g.restore(); return; }
 
   // The arrow is on the side the turn goes to.
   g.save();
@@ -203,4 +219,32 @@ function drawFace(g, x, y, { dir, angle, kmh, steep }) {
   g.font = `800 54px ${FONT}`;
   g.fillText(`${Math.abs(steep)}°`, mid + 42, 221, 100);
   g.restore();
+}
+
+// A lip, a gap and a landing with the way over them, beside the speed and the size of the gap.
+function drawJump(g, { kmh, gap }) {
+  g.beginPath();
+  g.moveTo(26, 222); g.lineTo(26, 176); g.quadraticCurveTo(58, 176, 82, 152); g.lineTo(82, 222);
+  g.moveTo(138, 222); g.lineTo(138, 180); g.lineTo(190, 204); g.lineTo(190, 222);
+  g.fill();
+  g.lineWidth = 14;
+  g.beginPath();
+  g.moveTo(74, 122);
+  g.quadraticCurveTo(118, 62, 152, 124);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(130, 126); g.lineTo(176, 108); g.lineTo(166, 160);
+  g.fill();
+  const mid = 284;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.font = `800 30px ${FONT}`;
+  g.fillText('MIN', mid, 48);
+  g.font = `800 92px ${FONT}`;
+  g.fillText(kmh, mid, 124, 170);
+  g.font = `800 32px ${FONT}`;
+  g.fillText('km/h', mid, 156);
+  g.fillRect(mid - 80, 168, 160, 5);
+  g.font = `800 48px ${FONT}`;
+  g.fillText(`${gap} m`, mid, 222, 160);
 }

@@ -57,6 +57,8 @@ Cmd+C and Cmd+V (Ctrl on Windows) copy and paste whatever is picked, also into a
 
 Turns come with signs: a board at the start with the way round, the speed good skis can hold through it and its slope, and arrows along the outside. They stand clear of the run. "Turn signs" switches them off for one turn, and "On all turns" for the whole level.
 
+Jumps have a board where they begin, with about the least speed to pass it at to reach the other side with nothing held, and the width of the gap. "Jump sign" and "On all jumps" switch those off. A jump that no speed can clear has no board.
+
 "Sides" curves any piece from side to side: raised makes a half-pipe that leads you back to the middle, and lowered makes a ridge that lets you slide off. One piece flows into the next.
 
 The buttons above the strip put things on the track:
@@ -88,7 +90,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/body.js` | How the skier stands, and the hitbox of each part of the body |
 | `src/looks.js` | What the skier can wear |
 | `src/wardrobe.js` | The Skier screen's view |
-| `src/signs.js` | Signs beside turns |
+| `src/signs.js` | Signs beside turns and before jumps, and the ones with messages |
 | `src/cones.js` | Cones that tumble when hit |
 | `src/bears.js` | Bears: looks, walk and attack |
 | `src/length.js` | Times levels in the background, and their length labels |
