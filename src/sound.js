@@ -134,7 +134,7 @@ export class Sound {
     const { f, g, tones } = this.motor;
     this.roar(sim?.boosted, t);
     if (!sim) { g.gain.setTargetAtTime(0, t, 0.05); return; }
-    const rev = Math.min(1, 0.08 + (Math.abs(sim.speed) / 62) * 0.6 + sim.gas * (sim.grounded ? 0.3 : 0.45) + (sim.boosted ? 0.35 : 0));
+    const rev = Math.min(1, 0.08 + (Math.abs(sim.speed) / 62) * 0.6 + sim.gas * (sim.grounded ? 0.3 : 0.45) + (sim.boosted ? 0.12 : 0));
     for (const { o, times } of tones) o.frequency.setTargetAtTime((48 + rev * 175 + Math.sin(t * 31) * 2.5) * times, t, 0.09);
     f.frequency.setTargetAtTime(320 + rev * 1900, t, 0.08);
     g.gain.setTargetAtTime(0.09 + rev * 0.13 + sim.gas * 0.05, t, 0.06);
@@ -154,10 +154,10 @@ export class Sound {
       this.fire = { f, g, on: false };
     }
     const { f, g } = this.fire;
-    if (on && !this.fire.on) { this.thump(0.7); f.frequency.setTargetAtTime(2400, t, 0.02); }
+    if (on && !this.fire.on) { this.thump(0.25); f.frequency.setTargetAtTime(1400, t, 0.02); }
     else f.frequency.setTargetAtTime(on ? 620 + 90 * Math.sin(t * 23) : 160, t, 0.25);
     this.fire.on = !!on;
-    g.gain.setTargetAtTime(on ? 0.5 : 0, t, on ? 0.04 : 0.12);
+    g.gain.setTargetAtTime(on ? 0.17 : 0, t, on ? 0.08 : 0.12);
   }
 
   tone(freq, at = 0, len = 0.16, gain = 0.16, type = 'triangle') {
