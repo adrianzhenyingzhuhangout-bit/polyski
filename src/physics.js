@@ -82,6 +82,8 @@ export const TUNE = {
   sledTurn: 2.4, // rad/s
   sledRoll: 3.5, // m/s^2 lost with nothing held
   sledDrag: 0.0008,
+  boostUp: 13, // m/s it climbs at while boosted
+  boostTop: 70, // m/s along
   mowCost: { rock: 0.04, tree: 0.03, sign: 0.01, cone: 0.005 }, // share of speed lost by going through one
   shyAhead: 2.2, // seconds before it gets there that bears start to move
   shySpeed: 7, // m/s, as they do
@@ -197,6 +199,8 @@ export class SkierSim {
     this.mire = 0; // how stuck in soil, 0 to 1
     this.walking = false;
     this.gas = this.braking = 0; // of the snowmobile
+    this.boosted = false; // right now
+    this.flying = false; // from then until it is back on the ground
     this.sample = 0;
     this.scrape = 0;
     this.loose = 0; // how much of a ski sticks out over the edge: -1 for all of the left one, 1 for the right
@@ -252,6 +256,7 @@ export class SkierSim {
     this.v.y -= TUNE.gravity * (this.grounded && this.hit.guide ? 0.5 : 1) * dt;
     if (this.mode === 'wiped') this.sprawl(dt);
     else if (this.mode === 'tumble' || this.mode === 'rise') this.tumble(dt);
+    else if (this.boosted) this.hover(dt);
     else if (this.grounded && this.sled) this.drive(input, dt);
     else if (this.grounded) this.ski(input, dt);
     else this.fly(dt);
@@ -281,6 +286,9 @@ export class SkierSim {
     this.gas = input.up && !input.down && !this.finished ? 1 : 0;
     this.braking = input.down && !this.finished ? 1 : 0;
     this.hold = this.brake = 0; // it does not slide
+    this.boosted = !!input.boost && !this.finished;
+    if (this.boosted) this.flying = true;
+    else if (this.grounded) this.flying = false;
   }
 
   ski(input, dt) {
@@ -404,6 +412,31 @@ export class SkierSim {
     this.pushing = 0;
     skiQuat(f, n, Q);
     this.q.copy(Q);
+  }
+
+  // Boosted, it climbs through the air. The keys do there what they do on the snow: ahead, brake and back up, and turn.
+  hover(dt) {
+    const { boostUp, boostTop } = TUNE;
+    this.q.premultiply(Q.setFromAxisAngle(UPWARD, -this.steer * 1.9 * dt));
+    const f = this.fwd(A).setY(0);
+    if (f.lengthSq() < 0.01) f.copy(this.v).setY(0);
+    if (f.lengthSq() < 0.01) f.copy(this.hit.t).setY(0);
+    f.normalize();
+    const side = D.crossVectors(f, UPWARD);
+    const ahead = this.v.dot(f), across = this.v.dot(side);
+    const go = this.gas ? 32 * Math.max(0, 1 - (Math.max(0, ahead) / boostTop) ** 2) : this.braking ? (ahead > -12 ? -38 : 0) : -Math.sign(ahead) * Math.min(5, Math.abs(ahead) / dt);
+    this.v.addScaledVector(f, go * dt).addScaledVector(side, -Math.sign(across) * Math.min(Math.abs(across) * Math.min(1, 3 * dt), 30 * dt));
+    this.v.y += (TUNE.gravity + clamp((boostUp - this.v.y) * 4, -60, 60)) * dt;
+    // Upright, nose up a little, leaning into turns
+    const u = E.copy(UPWARD).applyAxisAngle(side, 0.1 - this.gas * 0.16 + this.braking * 0.14).applyAxisAngle(f, this.steer * 0.45);
+    f.addScaledVector(u, -f.dot(u)).normalize();
+    skiQuat(f, u, Q);
+    this.q.slerp(Q, 1 - Math.exp(-(6 + 6 * Math.abs(this.steer)) * dt));
+    this.w.set(0, 0, 0);
+    this.groundPitch = this.groundRoll = 0;
+    this.sinking = this.v.y;
+    this.slip = this.pushing = 0;
+    this.air = Math.max(0.06, Math.min(this.air, 1));
   }
 
   // Feet can still be lifted out of soil that has hold of the skis.
@@ -598,13 +631,16 @@ export class SkierSim {
         this.p.y = y;
         this.v.y = Math.max(0, this.v.y);
         this.fallen = true;
+      } else if (this.p.y < y && this.boosted) { // brushes over the mountains
+        this.p.y = y;
+        this.v.y = Math.max(0, this.v.y);
       } else if (this.p.y < y) {
         this.p.y = y;
         this.wipe('off', Math.max(-this.v.y, 0));
         this.events.at(-1).soft = -this.v.y < TUNE.crashImpact;
       }
     }
-    if (this.air > 12) this.wipe('off', 0);
+    if (this.air > (this.flying ? 60 : 12)) this.wipe('off', 0);
   }
 
   // Rotate upright onto the surface without changing where the skis point.
@@ -1173,6 +1209,7 @@ const TREES = { core: 6, ski: 8, arm: 16 };
 const ROCKS = { core: TUNE.rockHit, ski: TUNE.rockHit, arm: 18 };
 const BARS = { core: 7, ski: 9, arm: Infinity }; // an arm can reach a post from between the walls
 const LUMP = [{ a: 'pelvis', b: 'pelvis', r: 0.35, limb: 'body', kind: 'core' }]; // someone who is down
+const UPWARD = V(0, 1, 0);
 const BODYJ = newJoints();
 const RIDEJ = { ...newJoints(), noseL: V(), noseR: V(), rearL: V(), rearR: V() };
 const LOW = new Vector3(), HIGH = new Vector3(), SA = new Vector3(), SB = new Vector3(), NA = new Vector3(), NB = new Vector3(), AT = new Vector3();

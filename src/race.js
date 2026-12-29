@@ -162,7 +162,7 @@ export class Race {
     const { sim } = this;
     if (this.isBot) this.pilot.work(slice(dt));
     if (this.waiting && !this.replay) {
-      if (keys.up || keys.left || keys.right || keys.down) {
+      if (keys.up || keys.left || keys.right || keys.down || (keys.boost && sim.sled)) {
         this.waiting = this.held = false;
         this.onEvent({ type: 'go' });
       }
@@ -548,6 +548,7 @@ export class Race {
   aim() {
     const { sim } = this;
     const dir = sim.fwd(new T.Vector3());
+    if (sim.flying && sim.mode === 'ski') return dir.setY(0).normalize().setY(Math.max(-0.45, Math.min(0.12, sim.v.y / 45))).normalize(); // ahead, not straight up
     if (sim.speed > 2.5) dir.multiplyScalar(0.3).add(sim.v.clone().divideScalar(sim.speed)).normalize();
     if (sim.mode === 'wiped') dir.copy(this.camDir);
     else if (sim.finished && sim.speed < 2.5) dir.copy(this.camDir);

@@ -133,7 +133,7 @@ export class Sound {
     }
     const { f, g, tones } = this.motor;
     if (!sim) { g.gain.setTargetAtTime(0, t, 0.05); return; }
-    const rev = Math.min(1, 0.08 + (Math.abs(sim.speed) / 62) * 0.6 + sim.gas * (sim.grounded ? 0.3 : 0.45));
+    const rev = Math.min(1, 0.08 + (Math.abs(sim.speed) / 62) * 0.6 + sim.gas * (sim.grounded ? 0.3 : 0.45) + (sim.boosted ? 0.35 : 0));
     for (const { o, times } of tones) o.frequency.setTargetAtTime((48 + rev * 175 + Math.sin(t * 31) * 2.5) * times, t, 0.09);
     f.frequency.setTargetAtTime(320 + rev * 1900, t, 0.08);
     g.gain.setTargetAtTime(0.09 + rev * 0.13 + sim.gas * 0.05, t, 0.06);

@@ -23,6 +23,7 @@ Then go to http://localhost:8080.
 | C | First or third person, also while paused. In first person the view leans, rolls and falls with the skier | |
 | Esc | Pause | |
 | 1 | Admins only: on or off the snowmobile | |
+| 0 | Held, on the snowmobile: it takes off and climbs. The arrows steer it as on the snow | |
 
 "Touch buttons" on the menu puts four buttons on the screen for left, right, down and up. They come on by themselves on phones and tablets, and stay off on computers, until you tick or untick the box yourself. Hold several at once, or slide from one to the next.
 

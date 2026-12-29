@@ -866,3 +866,29 @@ test('bears get out of the way of the snowmobile and then go back', () => {
     if (width === 20) assert.ok(Math.abs(sim.shy[0].x) < 0.05, `${sim.shy[0].x}`);
   }
 });
+
+test('holding the boost flies the snowmobile, with the same keys to steer', () => {
+  const up = sledOn({});
+  up.ground = () => up.course.samples[60].p.y - 30;
+  const from = up.p.clone();
+  hold(up, { boost: true }, 3);
+  assert.ok(up.p.y - from.y > 25 && Math.hypot(up.v.x, up.v.z) < 2, 'straight up from a standstill');
+  assert.ok(up.up(up.v.clone()).y > 0.95);
+  const f = up.fwd(up.v.clone());
+  hold(up, { boost: true, up: true }, 1);
+  assert.ok(up.v.dot(f) > 20);
+  hold(up, { boost: true, up: true, right: true }, 0.8);
+  const right = f.clone().cross({ x: 0, y: 1, z: 0 });
+  assert.ok(up.fwd(f.clone()).dot(right) > 0.7 && up.v.dot(right) > 6);
+  hold(up, { boost: true, down: true }, 2.5);
+  assert.ok(up.v.dot(up.fwd(f.clone())) < 0, 'brakes and backs up');
+  assert.equal(up.mode, 'ski');
+  // Down again: lands on the run without harm
+  const drop = hold(sledOn({}), { boost: true }, 2.5);
+  hold(drop, {}, 5);
+  assert.ok(drop.mode === 'ski' && drop.grounded && !drop.flying && !drop.boosted);
+  const skis = sledOn({}), plain = sledOn({});
+  skis.sled = plain.sled = false;
+  hold(skis, { up: true, boost: true }, 2); hold(plain, { up: true }, 2);
+  assert.deepEqual(skis.p, plain.p, 'nothing on skis');
+});

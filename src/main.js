@@ -23,7 +23,8 @@ const stage = new Stage($('view'));
 const sound = new Sound();
 const wardrobe = new Wardrobe(stage);
 const confetti = new Confetti($('confetti'));
-const keys = { left: false, right: false, up: false, down: false };
+const keys = { left: false, right: false, up: false, down: false, boost: false }; // boost is for the snowmobile
+const isBoost = (e) => e.code === 'Digit0' || e.code === 'Numpad0' || e.key === '0';
 
 let screen = 'menu';
 let selected = TRACKS[0];
@@ -346,7 +347,7 @@ async function unlock() {
   asking = ok === 'sign in';
   admin = ok === true || ok === null;
   if (screen === 'editor') { editor.say(admin ? 'Admin is on. Press Done to manage levels.' : asking ? 'Press Done, then sign in under Levels.' : NOT_YOURS); return; }
-  if (screen === 'race' && admin) flash([chip('Admin is on. Press 1 for the snowmobile', 1)], 5000);
+  if (screen === 'race' && admin) flash([chip('Admin is on. Press 1 for the snowmobile, hold 0 to fly it', 1)], 5000);
   if (screen !== 'menu') return;
   openLevels();
   if (ok === null) say('Admin is on, but shared levels are not available here.');
@@ -598,6 +599,7 @@ addEventListener('keydown', (e) => {
   if (screen === 'race') {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k) { if (!paused && !e.repeat) keys[k] = true; e.preventDefault(); return; }
+    if (isBoost(e)) { if (!paused && !e.repeat) keys.boost = admin; return; }
     if (e.repeat) return;
     const letter = e.key.toLowerCase();
     if (letter === 'r' || letter === 't') restart();
@@ -631,6 +633,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => {
   const k = dirOf(e);
   if (k) keys[k] = false;
+  if (isBoost(e)) keys.boost = false;
 });
 addEventListener('blur', clearKeys);
 document.addEventListener('visibilitychange', () => { if (document.hidden && race && !race.waiting) pause(true); });
