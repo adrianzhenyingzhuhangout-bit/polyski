@@ -871,6 +871,12 @@ test('the boost pushes the snowmobile the way it faces, and the keys point it', 
   const dir = (sim) => sim.fwd(sim.v.clone());
   const along = (sim) => sim.v.dot(dir(sim)) / sim.speed;
   const go = sledOn({}), f = dir(go);
+  // It builds up rather than kicking in
+  const soft = hold(sledOn({}, 20), { boost: true }, 0.4), first = soft.speed - 20;
+  hold(soft, { boost: true }, 1.2);
+  const before = soft.speed;
+  hold(soft, { boost: true }, 0.4);
+  assert.ok(first > 1 && first < 7 && soft.speed - before > first * 1.3, `${first} ${soft.speed - before}`);
   hold(go, { boost: true }, 2);
   assert.ok(go.v.dot(f) > 40 && go.v.y > 8 && go.v.y < go.v.dot(f) * 0.6, 'ahead more than up');
   assert.ok(along(go) > 0.98);

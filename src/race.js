@@ -611,7 +611,7 @@ export class Race {
 
   lens(fov, k) {
     const { camera } = this.stage;
-    fov += (this.boost?.on || 0) * 13;
+    fov += (this.boost?.on || 0) * this.sim.power * 13;
     this.fov = this.fov === null ? fov : this.fov + (fov - this.fov) * k(4);
     camera.fov = this.fov;
     // Narrow windows still need to see the sides of the run.

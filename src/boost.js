@@ -38,7 +38,7 @@ export class Boost {
     const t = this.time;
     this.flames.forEach((m, i) => {
       const beat = 1 + 0.13 * Math.sin(t * 61 + i * 2) + 0.1 * Math.sin(t * 97 + i);
-      m.scale.set(this.on * (0.9 + 0.1 * beat), this.on * (0.9 + 0.1 * beat), this.on * beat * (0.75 + 0.35 * Math.min(1, sim.speed / 60)));
+      m.scale.set(this.on * (0.9 + 0.1 * beat), this.on * (0.9 + 0.1 * beat), this.on * beat * (0.45 + 0.55 * sim.power) * (0.75 + 0.35 * Math.min(1, sim.speed / 60)));
       m.rotation.z = t * (i % 2 ? -7 : 5);
     });
     if (!lit || !dt) return;

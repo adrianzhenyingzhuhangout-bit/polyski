@@ -84,6 +84,7 @@ export const TUNE = {
   sledDrag: 0.0008,
   boostPush: 38, // m/s2, the way it faces
   boostTop: 78, // m/s
+  boostBuild: 1.5, // seconds until it pushes with all of that
   boostClimb: 0.38, // how far its nose comes up by itself to take off
   mowCost: { rock: 0.04, tree: 0.03, sign: 0.01, cone: 0.005 }, // share of speed lost by going through one
   shyAhead: 2.2, // seconds before it gets there that bears start to move
@@ -201,6 +202,7 @@ export class SkierSim {
     this.walking = false;
     this.gas = this.braking = 0; // of the snowmobile
     this.boosted = false; // right now
+    this.power = 0; // how far that has built up, from 0 to 1
     this.flying = false; // from then until it is back on the ground
     this.nose = this.bank = null; // how far up it points then, and leans over
     this.lifting = this.skims = false; // taking off, brushing over the mountains
@@ -239,6 +241,7 @@ export class SkierSim {
     return out;
   }
 
+  get thrust() { return 0.15 + 0.85 * this.power * this.power * (3 - 2 * this.power); }
   get speed() { return this.v.length(); }
   fwd(out) { return out.set(0, 0, -1).applyQuaternion(this.q); }
   up(out) { return out.set(0, 1, 0).applyQuaternion(this.q); }
@@ -262,7 +265,7 @@ export class SkierSim {
     else if (this.boosted && !(this.grounded && this.hit.guide)) this.hover(dt);
     else if (this.grounded && this.sled) {
       this.drive(input, dt);
-      if (this.boosted) this.v.addScaledVector(this.fwd(A), TUNE.boostPush * Math.max(0, 1 - this.speed / TUNE.boostTop) * dt); // round a loop
+      if (this.boosted) this.v.addScaledVector(this.fwd(A), TUNE.boostPush * this.thrust * Math.max(0, 1 - this.speed / TUNE.boostTop) * dt); // round a loop
       this.nose = this.bank = null;
     }
     else if (this.grounded) this.ski(input, dt);
@@ -294,6 +297,7 @@ export class SkierSim {
     this.braking = input.down && !this.finished ? 1 : 0;
     this.hold = this.brake = 0; // it does not slide
     this.boosted = !!input.boost && !this.finished;
+    this.power = approach(this.power, this.boosted ? 1 : 0, this.boosted ? dt / TUNE.boostBuild : 2 * dt);
     if (this.boosted) this.flying = true;
     else if (this.grounded) this.flying = false;
     if (!this.boosted) { this.nose = this.bank = null; this.lifting = false; }
@@ -460,7 +464,8 @@ export class SkierSim {
     this.v.y += TUNE.gravity * (this.grounded && this.hit.guide ? 0.5 : 1) * dt;
     const ahead = this.v.dot(f);
     const across = B.copy(this.v).addScaledVector(f, -ahead);
-    this.v.addScaledVector(across, -Math.min(1, 3.2 * dt)).addScaledVector(f, boostPush * Math.max(0, 1 - (Math.max(0, ahead) / boostTop) ** 2) * dt);
+    this.v.addScaledVector(across, -Math.min(1, 3.2 * dt)).addScaledVector(f, boostPush * this.thrust * Math.max(0, 1 - (Math.max(0, ahead) / boostTop) ** 2) * dt);
+    if (this.grounded && this.gas) this.v.addScaledVector(f, TUNE.sledPush * Math.max(0, 1 - (Math.max(0, ahead) / TUNE.sledTop) ** 2) * dt); // the belt still pulls
     this.w.set(0, 0, 0);
     this.groundPitch = this.groundRoll = 0;
     this.sinking = this.v.y;
