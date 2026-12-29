@@ -82,8 +82,9 @@ export const TUNE = {
   sledTurn: 2.4, // rad/s
   sledRoll: 3.5, // m/s^2 lost with nothing held
   sledDrag: 0.0008,
-  boostUp: 13, // m/s it climbs at while boosted
-  boostTop: 70, // m/s along
+  boostPush: 38, // m/s2, the way it faces
+  boostTop: 78, // m/s
+  boostClimb: 0.38, // how far its nose comes up by itself to take off
   mowCost: { rock: 0.04, tree: 0.03, sign: 0.01, cone: 0.005 }, // share of speed lost by going through one
   shyAhead: 2.2, // seconds before it gets there that bears start to move
   shySpeed: 7, // m/s, as they do
@@ -201,6 +202,8 @@ export class SkierSim {
     this.gas = this.braking = 0; // of the snowmobile
     this.boosted = false; // right now
     this.flying = false; // from then until it is back on the ground
+    this.nose = null; // how far up it points then
+    this.lifting = this.skims = false; // taking off, brushing over the mountains
     this.sample = 0;
     this.scrape = 0;
     this.loose = 0; // how much of a ski sticks out over the edge: -1 for all of the left one, 1 for the right
@@ -256,8 +259,12 @@ export class SkierSim {
     this.v.y -= TUNE.gravity * (this.grounded && this.hit.guide ? 0.5 : 1) * dt;
     if (this.mode === 'wiped') this.sprawl(dt);
     else if (this.mode === 'tumble' || this.mode === 'rise') this.tumble(dt);
-    else if (this.boosted) this.hover(dt);
-    else if (this.grounded && this.sled) this.drive(input, dt);
+    else if (this.boosted && !(this.grounded && this.hit.guide)) this.hover(dt);
+    else if (this.grounded && this.sled) {
+      this.drive(input, dt);
+      if (this.boosted) this.v.addScaledVector(this.fwd(A), TUNE.boostPush * Math.max(0, 1 - this.speed / TUNE.boostTop) * dt); // round a loop
+      this.nose = null;
+    }
     else if (this.grounded) this.ski(input, dt);
     else this.fly(dt);
 
@@ -289,6 +296,7 @@ export class SkierSim {
     this.boosted = !!input.boost && !this.finished;
     if (this.boosted) this.flying = true;
     else if (this.grounded) this.flying = false;
+    if (!this.boosted) { this.nose = null; this.lifting = false; }
   }
 
   ski(input, dt) {
@@ -414,29 +422,41 @@ export class SkierSim {
     this.q.copy(Q);
   }
 
-  // Boosted, it climbs through the air. The keys do there what they do on the snow: ahead, brake and back up, and turn.
+  // Boosted, it is pushed the way it faces, and flies there. Left and right turn it, back brings the nose up and
+  // forward puts it down, as in any jump. Off the snow it lifts its nose by itself, unless leaning forward.
   hover(dt) {
-    const { boostUp, boostTop } = TUNE;
+    const { boostPush, boostTop, boostClimb } = TUNE;
     this.q.premultiply(Q.setFromAxisAngle(UPWARD, -this.steer * 1.9 * dt));
-    const f = this.fwd(A).setY(0);
+    const f = this.fwd(A);
+    this.nose ??= Math.asin(clamp(f.y, -1, 1));
+    f.setY(0);
     if (f.lengthSq() < 0.01) f.copy(this.v).setY(0);
     if (f.lengthSq() < 0.01) f.copy(this.hit.t).setY(0);
     f.normalize();
+    if (this.grounded || this.skims) this.lifting = true;
+    if (this.gas || this.braking) this.lifting = false;
+    if (this.lifting) { this.nose = Math.max(this.nose, approach(this.nose, boostClimb, 1.6 * dt)); this.lifting = this.nose < boostClimb; }
+    this.nose = clamp(this.nose + (this.braking - this.gas) * 1.5 * dt, -1.3, 1.3);
+    // Not into the ground
+    const n = this.lastN;
+    if (this.grounded && n.y > 0.3) this.nose = Math.max(this.nose, Math.atan2(-f.dot(n), n.y));
+    if (this.skims) this.nose = Math.max(this.nose, 0.1);
     const side = D.crossVectors(f, UPWARD);
-    const ahead = this.v.dot(f), across = this.v.dot(side);
-    const go = this.gas ? 32 * Math.max(0, 1 - (Math.max(0, ahead) / boostTop) ** 2) : this.braking ? (ahead > -12 ? -38 : 0) : -Math.sign(ahead) * Math.min(5, Math.abs(ahead) / dt);
-    this.v.addScaledVector(f, go * dt).addScaledVector(side, -Math.sign(across) * Math.min(Math.abs(across) * Math.min(1, 3 * dt), 30 * dt));
-    this.v.y += (TUNE.gravity + clamp((boostUp - this.v.y) * 4, -60, 60)) * dt;
-    // Upright, nose up a little, leaning into turns
-    const u = E.copy(UPWARD).applyAxisAngle(side, 0.1 - this.gas * 0.16 + this.braking * 0.14).applyAxisAngle(f, this.steer * 0.45);
-    f.addScaledVector(u, -f.dot(u)).normalize();
+    f.applyAxisAngle(side, this.nose);
+    const u = E.copy(UPWARD).applyAxisAngle(side, this.nose).applyAxisAngle(f, this.steer * 0.45);
     skiQuat(f, u, Q);
-    this.q.slerp(Q, 1 - Math.exp(-(6 + 6 * Math.abs(this.steer)) * dt));
+    this.q.slerp(Q, 1 - Math.exp(-12 * dt));
+
+    this.fwd(f);
+    this.v.y += TUNE.gravity * (this.grounded && this.hit.guide ? 0.5 : 1) * dt;
+    const ahead = this.v.dot(f);
+    const across = B.copy(this.v).addScaledVector(f, -ahead);
+    this.v.addScaledVector(across, -Math.min(1, 3.2 * dt)).addScaledVector(f, boostPush * Math.max(0, 1 - (Math.max(0, ahead) / boostTop) ** 2) * dt);
     this.w.set(0, 0, 0);
     this.groundPitch = this.groundRoll = 0;
     this.sinking = this.v.y;
     this.slip = this.pushing = 0;
-    this.air = Math.max(0.06, Math.min(this.air, 1));
+    this.air = Math.min(this.air, 1);
   }
 
   // Feet can still be lifted out of soil that has hold of the skis.
@@ -574,7 +594,7 @@ export class SkierSim {
     if (on) {
       this.sample = hit.i;
       let vn = this.v.dot(hit.n);
-      const held = hit.h > 0 && hit.h < 0.1 && this.air === 0 && this.mode === 'ski' && !hit.ice && !hit.guide && vn < TUNE.cling * dt;
+      const held = hit.h > 0 && hit.h < 0.1 && this.air === 0 && this.mode === 'ski' && !hit.ice && !hit.guide && !this.boosted && vn < TUNE.cling * dt;
       if (held && vn > 0) { this.v.addScaledVector(hit.n, -vn); vn = 0; }
       if (floor && (held || (hit.h <= 0.02 && vn < 2))) {
         // Clipping the edge of a landing from below
@@ -624,7 +644,7 @@ export class SkierSim {
     this.bears();
     if (!on || hit.h < -0.5) this.faces();
 
-    this.fallen = false;
+    this.fallen = this.skims = false;
     if (this.ground) {
       const y = this.ground(this.p.x, this.p.z);
       if (this.p.y < y && this.mode === 'wiped') {
@@ -634,6 +654,7 @@ export class SkierSim {
       } else if (this.p.y < y && this.boosted) { // brushes over the mountains
         this.p.y = y;
         this.v.y = Math.max(0, this.v.y);
+        this.skims = true;
       } else if (this.p.y < y) {
         this.p.y = y;
         this.wipe('off', Math.max(-this.v.y, 0));

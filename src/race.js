@@ -10,6 +10,7 @@ import { Bears } from './bears.js';
 import { Matter } from './matter.js';
 import { Snowmobile } from './snowmobile.js';
 import { Wreckage } from './wreckage.js';
+import { Boost } from './boost.js';
 import { Pilot } from './pilot.js';
 import { dispose } from './course-mesh.js';
 import { Tape, WAIT, BACK } from './replay.js';
@@ -96,6 +97,7 @@ export class Race {
     }
     this.waiting = !this.isBot && !this.replay;
     this.wrecks?.reset();
+    if (this.boost) this.boost.on = 0;
     this.rode = false; // used the snowmobile, so this run does not count
     this.sled?.reset();
     this.tape = new Tape();
@@ -125,7 +127,8 @@ export class Race {
       const { course, courseGroup, look, mountain } = this.stage;
       this.sled = new Snowmobile();
       this.wrecks = new Wreckage(course, courseGroup?.userData.things, look, mountain.height);
-      this.group.add(this.sled.group, this.wrecks.group);
+      this.boost = new Boost();
+      this.group.add(this.sled.group, this.wrecks.group, this.boost.group);
     }
     this.sled.reset();
     sim.sled = this.sled.group.visible = on;
@@ -193,6 +196,7 @@ export class Race {
     this.hurt = Math.max(0, this.hurt - dt * 1.8);
     this.bears.draw(sim.time + this.extra, dt, -1, sim.shy);
     this.marks(dt);
+    this.boost?.update(sim, this.p, this.q, dt, this.powder, this.spray, this.fine);
     this.spray.update(dt);
     this.powder.update(dt);
     this.playGhost();
@@ -548,7 +552,10 @@ export class Race {
   aim() {
     const { sim } = this;
     const dir = sim.fwd(new T.Vector3());
-    if (sim.flying && sim.mode === 'ski') return dir.setY(0).normalize().setY(Math.max(-0.45, Math.min(0.12, sim.v.y / 45))).normalize(); // ahead, not straight up
+    if (sim.flying && sim.mode === 'ski') { // up and down with it, but never quite straight
+      const up = Math.max(-0.7, Math.min(0.7, sim.boosted ? dir.y * 0.85 : sim.v.y / 45));
+      return dir.setY(0).normalize().multiplyScalar(Math.sqrt(1 - up * up)).setY(up);
+    }
     if (sim.speed > 2.5) dir.multiplyScalar(0.3).add(sim.v.clone().divideScalar(sim.speed)).normalize();
     if (sim.mode === 'wiped') dir.copy(this.camDir);
     else if (sim.finished && sim.speed < 2.5) dir.copy(this.camDir);
@@ -604,6 +611,7 @@ export class Race {
 
   lens(fov, k) {
     const { camera } = this.stage;
+    fov += (this.boost?.on || 0) * 13;
     this.fov = this.fov === null ? fov : this.fov + (fov - this.fov) * k(4);
     camera.fov = this.fov;
     // Narrow windows still need to see the sides of the run.

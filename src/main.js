@@ -347,7 +347,7 @@ async function unlock() {
   asking = ok === 'sign in';
   admin = ok === true || ok === null;
   if (screen === 'editor') { editor.say(admin ? 'Admin is on. Press Done to manage levels.' : asking ? 'Press Done, then sign in under Levels.' : NOT_YOURS); return; }
-  if (screen === 'race' && admin) flash([chip('Admin is on. Press 1 for the snowmobile, hold 0 to fly it', 1)], 5000);
+  if (screen === 'race' && admin) flash([chip('Admin is on. Press 1 for the snowmobile', 1)], 5000);
   if (screen !== 'menu') return;
   openLevels();
   if (ok === null) say('Admin is on, but shared levels are not available here.');

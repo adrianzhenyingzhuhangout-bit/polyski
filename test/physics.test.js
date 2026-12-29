@@ -867,25 +867,29 @@ test('bears get out of the way of the snowmobile and then go back', () => {
   }
 });
 
-test('holding the boost flies the snowmobile, with the same keys to steer', () => {
-  const up = sledOn({});
-  up.ground = () => up.course.samples[60].p.y - 30;
-  const from = up.p.clone();
-  hold(up, { boost: true }, 3);
-  assert.ok(up.p.y - from.y > 25 && Math.hypot(up.v.x, up.v.z) < 2, 'straight up from a standstill');
-  assert.ok(up.up(up.v.clone()).y > 0.95);
-  const f = up.fwd(up.v.clone());
-  hold(up, { boost: true, up: true }, 1);
-  assert.ok(up.v.dot(f) > 20);
-  hold(up, { boost: true, up: true, right: true }, 0.8);
+test('the boost pushes the snowmobile the way it faces, and the keys point it', () => {
+  const dir = (sim) => sim.fwd(sim.v.clone());
+  const along = (sim) => sim.v.dot(dir(sim)) / sim.speed;
+  const go = sledOn({}), f = dir(go);
+  hold(go, { boost: true }, 2);
+  assert.ok(go.v.dot(f) > 40 && go.v.y > 8 && go.v.y < go.v.dot(f) * 0.6, 'ahead more than up');
+  assert.ok(along(go) > 0.98);
+  hold(go, { boost: true, right: true }, 0.8);
   const right = f.clone().cross({ x: 0, y: 1, z: 0 });
-  assert.ok(up.fwd(f.clone()).dot(right) > 0.7 && up.v.dot(right) > 6);
-  hold(up, { boost: true, down: true }, 2.5);
-  assert.ok(up.v.dot(up.fwd(f.clone())) < 0, 'brakes and backs up');
-  assert.equal(up.mode, 'ski');
+  assert.ok(dir(go).dot(right) > 0.7 && go.v.dot(right) > 20);
+  hold(go, { boost: true, down: true }, 1);
+  hold(go, { boost: true }, 1);
+  assert.ok(dir(go).y > 0.85 && along(go) > 0.95, 'nose up, so up it goes');
+  hold(go, { boost: true, up: true }, 1.6);
+  hold(go, { boost: true }, 1);
+  assert.ok(dir(go).y < -0.4 && go.v.y < -15, 'nose down, and down');
+  assert.equal(go.mode, 'ski');
+  // Leaning forward keeps it on the snow, only faster
+  const low = hold(sledOn({}), { boost: true, up: true }, 1.5);
+  assert.ok(low.grounded && low.speed > hold(sledOn({}), { up: true }, 1.5).speed + 5, `${low.speed} ${low.air}`);
   // Down again: lands on the run without harm
-  const drop = hold(sledOn({}), { boost: true }, 2.5);
-  hold(drop, {}, 5);
+  const drop = hold(sledOn({}), { boost: true }, 1.2);
+  hold(drop, {}, 4);
   assert.ok(drop.mode === 'ski' && drop.grounded && !drop.flying && !drop.boosted);
   const skis = sledOn({}), plain = sledOn({});
   skis.sled = plain.sled = false;

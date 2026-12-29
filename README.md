@@ -23,7 +23,6 @@ Then go to http://localhost:8080.
 | C | First or third person, also while paused. In first person the view leans, rolls and falls with the skier | |
 | Esc | Pause | |
 | 1 | Admins only: on or off the snowmobile | |
-| 0 | Held, on the snowmobile: it takes off and climbs. The arrows steer it as on the snow | |
 
 "Touch buttons" on the menu puts four buttons on the screen for left, right, down and up. They come on by themselves on phones and tablets, and stay off on computers, until you tick or untick the box yourself. Hold several at once, or slide from one to the next.
 
@@ -94,6 +93,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/body.js` | How the skier stands, and the hitbox of each part of the body |
 | `src/snowmobile.js` | The admins' snowmobile: its looks, and where it ends up without its rider |
 | `src/wreckage.js` | What the snowmobile mows down, flying off |
+| `src/boost.js` | Fire, sparks and smoke |
 | `src/looks.js` | What the skier can wear |
 | `src/wardrobe.js` | The Skier screen's view |
 | `src/signs.js` | Signs beside turns and before jumps, and the ones with messages |
