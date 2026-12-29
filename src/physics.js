@@ -77,7 +77,8 @@ export const TUNE = {
   sledTop: 62, // m/s, 220 km/h
   sledBrake: 48,
   sledBack: 7, // m/s in reverse
-  sledGrip: 75, // m/s^2 sideways
+  sledGrip: 34, // m/s^2 sideways, a good third more than skis
+  sledSlide: 14 * RAD, // about how far it slews when thrown into a bend
   sledTurn: 2.4, // rad/s
   sledRoll: 3.5, // m/s^2 lost with nothing held
   sledDrag: 0.0008,
@@ -374,21 +375,28 @@ export class SkierSim {
     else if (this.braking) { if (ahead > 0.3) slow(sledBrake * hold); else if (ahead > -sledBack) this.v.addScaledVector(f, -sledPush * 0.5 * hold * dt); }
     else slow(Math.abs(ahead) < 1.5 ? 40 : sledRoll);
 
-    const rate = Math.min(sledTurn, (sledGrip * hold) / Math.max(1, Math.abs(ahead))) * smoothstep(0, 2.5, Math.abs(ahead));
-    f.applyAxisAngle(n, -this.steer * rate * Math.sign(ahead) * dt);
+    // At speed the nose turns in quicker than the grip can bring the rest round, so it slews a little. Pulling or
+    // braking hard leaves less of that grip for the bend.
+    const grip = sledGrip * hold * (1 - 0.15 * Math.max(this.gas, this.braking));
     const side = D.crossVectors(f, n);
+    const slewed = speed > 3 && ahead > 0 ? Math.atan2(-this.v.dot(side), ahead) : 0;
+    const more = 1.35 - 0.7 * clamp((slewed * Math.sign(this.steer)) / TUNE.sledSlide, 0, 1);
+    const rate = Math.min(sledTurn, (grip * more) / Math.max(1, Math.abs(ahead))) * smoothstep(0, 2.5, Math.abs(ahead));
+    f.applyAxisAngle(n, -this.steer * rate * Math.sign(ahead) * dt);
+    side.crossVectors(f, n);
     const across = this.v.dot(side);
     const was = this.v.length();
-    this.v.addScaledVector(side, -Math.sign(across) * Math.min(Math.abs(across), sledGrip * hold * dt));
-    // Turning costs next to nothing. Coming down sideways does.
+    this.v.addScaledVector(side, -Math.sign(across) * Math.min(Math.abs(across) * Math.min(1, 12 * dt), grip * dt));
+    // Turning costs little. Coming down sideways costs more.
     const now = this.v.length();
-    if (now > 1 && now < was) this.v.multiplyScalar(1 + ((was - now) / now) * 0.95 * Math.min(1, Math.abs(ahead) / (speed || 1)));
+    if (now > 1 && now < was) this.v.multiplyScalar(1 + ((was - now) / now) * 0.85 * Math.min(1, Math.abs(ahead) / (speed || 1)));
     if (this.hit.guide && speed > 3) {
       const off = E.crossVectors(this.v, this.hit.t).dot(n) / speed;
       f.applyAxisAngle(n, off * 5 * dt);
       this.v.applyAxisAngle(n, off * 5 * dt);
     }
-    this.slip = this.pushing = 0;
+    this.slip = speed > 3 ? slewed : 0;
+    this.pushing = 0;
     skiQuat(f, n, Q);
     this.q.copy(Q);
   }
@@ -463,6 +471,7 @@ export class SkierSim {
   // Hitting something. Bigger impacts move up from a stumble, to a fall, to the end of the run.
   // `limb` is what took the knock, if it was one in particular.
   crash(impact, cause, limb = null) {
+    if (this.sled) return; // nothing knocks anyone off the snowmobile
     if ((this.finished && cause !== 'gate') || this.mode === 'wiped') return; // already won, or already down for good
     if (this.mode === 'tumble') {
       // What knocked you down may touch you twice, so that does not count as another hit.
@@ -482,6 +491,7 @@ export class SkierSim {
   over(into, limit) { return into > (this.mode === 'tumble' ? Math.min(limit, TUNE.againHit) : limit); }
 
   wipe(cause, impact, again = false, limb = null) {
+    if (this.sled && cause !== 'off') return;
     if (this.mode === 'wiped' || (this.finished && cause !== 'off' && cause !== 'gate')) return;
     this.mode = 'wiped';
     this.fallen = false; // off the run, on the mountain below
@@ -557,7 +567,7 @@ export class SkierSim {
       this.back(hit);
     }
     this.low = floor && hit.h < (this.mode === 'ski' ? TOUCH : 0.45); // someone lying down takes up more room
-    if (this.rules >= 2 && !contact && this.mode === 'ski' && this.air > 0.1) this.headFirst();
+    if (this.rules >= 2 && !contact && this.mode === 'ski' && this.air > 0.1 && !this.sled) this.headFirst(); // the snowmobile rolls back onto its belt
     this.onTop = contact || (floor && hit.h > -STEP);
     if (!contact) {
       this.air += dt;
@@ -853,6 +863,14 @@ export class SkierSim {
       d.addScaledVector(f, -clamp(d.dot(f), -0.75 * o.size, 0.85 * o.size)); // from the line down its back
       const gap = d.length();
       if (this.rules >= 2 && this.mode === 'ski' ? !this.touches(o, p, n, f) : h < -1 || h > 1.45 * o.size || gap > 0.5 * o.size + 0.35) { this.tame.delete(i); continue; }
+      if (this.sled) { // shoves against it, no worse
+        if (gap > 0.01) d.divideScalar(gap); else d.copy(f);
+        const against = -this.v.dot(d);
+        this.p.addScaledVector(d, 0.05);
+        if (against > 0) this.v.addScaledVector(d, against * 1.2);
+        if (against > 1.5) this.events.push({ type: 'wall', impact: against, of: 'bear' });
+        continue;
+      }
       if (first) this.tame.add(i);
       if (this.tame.has(i)) continue;
       this.mauled = true;

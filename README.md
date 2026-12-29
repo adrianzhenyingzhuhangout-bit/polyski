@@ -38,7 +38,7 @@ Every part of the body has its own hitbox: head, torso, upper and lower arms and
 
 A level is finished by touching the finish line, or the posts or crossbar of the finish gate, with any part of the body. Flying past without touching either does not count, but you can go back for it. Checkpoints are not places to restart from. They show how your time and speed compare with your best run, and all of them have to be passed, in order, for the finish to count.
 
-The snowmobile is for admins. It goes where it points, does 0 to 100 km/h in about a second, stops as hard, climbs anything, and backs up when you hold down at a standstill. A run with any time on it is never kept as a best run.
+The snowmobile is for admins. It goes where it points, does 0 to 100 km/h in about a second, stops as hard, climbs anything, and backs up when you hold down at a standstill. It grips a good third better than skis, and slews a little in fast bends. Nothing knocks you off it: only leaving the run ends the ride. A run with any time on it is never kept as a best run.
 
 ## Skier
 

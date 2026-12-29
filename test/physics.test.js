@@ -7,7 +7,7 @@ import { SkierSim, DT, TUNE } from '../src/physics.js';
 import { Cones } from '../src/cones.js';
 import { Ragdoll, Skier } from '../src/skier.js';
 import { LOOKS } from '../src/scenery.js';
-import { Vector3 } from '../vendor/three.module.min.js';
+import { Quaternion, Vector3 } from '../vendor/three.module.min.js';
 
 const DEG = 180 / Math.PI;
 const flat = () => buildCourse({ pieces: Array.from({ length: 6 }, () => makePiece('straight', { len: 120, steep: 0, width: 20 })) });
@@ -794,9 +794,14 @@ test('the snowmobile pulls away, stops and turns far harder than skis, and stays
   assert.ok(stop.v.dot(stop.fwd(stop.v.clone())) < 1, 'stops from 108 km/h in 0.7 s');
   assert.ok(hold(stop, { down: true }, 1).v.dot(stop.fwd(stop.v.clone())) < -4, 'and backs up');
   const turn = sledOn({}, 20), was = turn.v.clone().normalize();
-  hold(turn, { up: true, right: true }, 0.5);
-  assert.ok(turn.v.clone().normalize().dot(was) < 0.72 && turn.speed > 20, 'over 45 degrees in half a second, without losing speed');
-  assert.ok(turn.v.clone().normalize().dot(turn.fwd(was.clone())) > 0.99, 'and goes where it points');
+  const skid = sledOn({}, 20);
+  skid.sled = false;
+  hold(turn, { right: true }, 0.5);
+  hold(skid, { right: true }, 0.5);
+  const bend = (sim) => Math.acos(sim.v.clone().normalize().dot(was)) * 57.3;
+  assert.ok(bend(turn) > bend(skid) * 1.2 && bend(turn) < 50 && turn.speed > 16, `${bend(turn)} degrees, on skis ${bend(skid)}`);
+  hold(turn, { right: true }, 0.5);
+  assert.ok(turn.slip > 0.05 && turn.slip < 0.3, `slews a little: ${turn.slip}`);
   assert.equal(turn.brake, 0);
   const hill = sledOn({ steep: 40 });
   const at = hill.p.clone();
@@ -806,10 +811,27 @@ test('the snowmobile pulls away, stops and turns far harder than skis, and stays
   assert.ok(soil.speed > 30 && !soil.walking, 'soil does not hold it');
 });
 
-test('someone knocked off the snowmobile gets back on it', () => {
-  const sim = sledOn({}, 15);
-  sim.crash(20, 'tree');
-  assert.equal(sim.mode, 'tumble');
-  hold(sim, { up: true }, 4);
-  assert.ok(sim.mode === 'ski' && sim.sled && sim.speed > 15);
+test('nothing but leaving the run ends a ride on the snowmobile', () => {
+  const items = [['tree', 60, 0, 1.2], ['rock', 60, 3, 1.4], ['sign', 60, -3], ['bear', 60, 6, 1.2, 0]];
+  for (const x of [0, 3, -3, 6]) {
+    const sim = sledOn({ items, walls: true });
+    const s = sim.course.samples[30];
+    sim.reset({ p: sim.course.stand(s, x), f: s.t.clone(), n: s.n.clone() }, 45);
+    let hit = false;
+    for (let i = 0; i < 400; i++) { sim.step({ up: true }); hit ||= sim.speed < 30; assert.equal(sim.mode, 'ski'); }
+    assert.ok(hit, `went into it at ${x}`);
+  }
+  for (const turned of [0, 1.6, Math.PI]) { // dropped from 40 m, on its belt, its side and its back
+    const sim = sledOn({});
+    sim.p.y += 40;
+    sim.q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), turned));
+    Object.assign(sim, { grounded: false, air: 1 });
+    hold(sim, {}, 4);
+    assert.ok(sim.mode === 'ski' && sim.grounded && sim.up(sim.v.clone()).y > 0.99);
+  }
+  const off = sledOn({ walls: false });
+  off.ground = () => off.course.samples[60].p.y - 30;
+  hold(off, { up: true, right: true }, 6);
+  assert.equal(off.mode, 'wiped');
+  assert.equal(off.events.find((e) => e.type === 'wipe').cause, 'off');
 });

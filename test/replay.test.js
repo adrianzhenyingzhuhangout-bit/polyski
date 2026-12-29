@@ -139,7 +139,7 @@ test('a run with any time on the snowmobile is marked, and starting over clears 
   race.mount();
   go(60, { up: true, left: true });
   for (const v of [...race.sled.group.position, ...race.trails.pos]) assert.ok(Number.isFinite(v));
-  race.sim.crash(20, 'tree');
+  race.sim.wipe('off', 20);
   go(10);
   assert.ok(race.sled.loose && !race.mount(), 'not while lying in the snow');
   const again = new Race(stage, { tape: new Tape([1, 100]) });
