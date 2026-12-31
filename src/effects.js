@@ -59,6 +59,18 @@ export class Trails {
     this.cuts = [null, null];
   }
 
+  // Takes away the tracks around a spot, where there is nothing left for them to be on.
+  wipe(p, room) {
+    const { pos } = this;
+    for (let seg = 0; seg < this.max; seg++) {
+      const k = seg * POINTS * 3;
+      if (this.born[seg] < 0 || (pos[k] - p.x) ** 2 + (pos[k + 1] - p.y) ** 2 + (pos[k + 2] - p.z) ** 2 > room * room) continue;
+      this.born[seg] = -1;
+      pos.fill(0, k, k + POINTS * 3);
+      this.dirty(k, POINTS * 3);
+    }
+  }
+
   // Claims the oldest slot and returns where its numbers start.
   slot() {
     const seg = this.at;

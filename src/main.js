@@ -28,6 +28,7 @@ const isBoost = (e) => e.code === 'Digit0' || e.code === 'Numpad0' || e.key === 
 
 let screen = 'menu';
 let selected = TRACKS[0];
+let scenery = null; // the official level behind the home screen, another one each time
 let race = null;
 let paused = false;
 let ended = false; // the run is over and a card is up
@@ -80,10 +81,19 @@ function show(name) {
   frameView();
 }
 
+// On the home screen or its settings, which have a run going on behind them, out of focus.
+const atHome = () => screen === 'menu' && ['home', 'settings'].includes($('menu').dataset.view);
+
+function wander() {
+  const others = TRACKS.filter((t) => t !== scenery);
+  scenery = others[Math.floor(Math.random() * others.length)];
+}
+
 // Keep the skier, or the piece being edited, clear of the panels.
 function frameView() {
   const phone = innerWidth <= 620;
-  if (screen === 'menu') stage.inset(phone ? 0 : $('menu').offsetWidth, phone ? $('menu').offsetHeight : 0);
+  if (atHome()) stage.inset(0, 0);
+  else if (screen === 'menu') stage.inset(phone ? 0 : $('menu').offsetWidth, phone ? $('menu').offsetHeight : 0);
   else if (screen === 'editor') stage.inset(phone ? 0 : -290, phone ? innerHeight * 0.45 : 60);
   else stage.inset(0, 0);
 }
@@ -102,6 +112,7 @@ function showMenu() {
   testing = false;
   show('menu');
   reveal($('runs'));
+  if (atHome()) wander();
   list();
   preview();
 }
@@ -118,10 +129,11 @@ const sameLevel = (a, b) => a === b || (trackKey(a) === trackKey(b) && a.theme =
 function openLevels(name = tab) {
   $('menu').dataset.view = 'levels';
   for (const id of ['menu', 'runs', 'run-info']) reveal($(id));
-  undress();
+  wardrobe.close();
   tab = name;
   say('');
   list();
+  if (!race || stage.track !== selected) preview();
   frameView();
 }
 
@@ -135,12 +147,6 @@ function openWardrobe() {
   setRace(null);
   dress(settings.look);
   frameView();
-}
-
-function undress() {
-  if (!wardrobe.skier) return;
-  wardrobe.close();
-  preview();
 }
 
 function dress(look) {
@@ -186,11 +192,17 @@ function dress(look) {
 }
 
 function goHome() {
+  const stay = atHome() && race; // back from the settings, with the same run still going
   $('menu').dataset.view = 'home';
-  for (const id of ['menu', 'run-info']) reveal($(id));
-  undress();
-  list();
+  reveal($('menu'));
+  wardrobe.close();
+  if (!stay) { wander(); preview(); }
   frameView();
+}
+
+function openSettings() {
+  $('menu').dataset.view = 'settings';
+  reveal($('menu'));
 }
 
 function pickTab(name) {
@@ -260,7 +272,6 @@ function list() {
 
   const here = tabOf(selected);
   $('menu').classList.toggle('none', $('menu').dataset.view === 'levels' && here !== tab);
-  $('picked').textContent = selected.name;
   $('replay').hidden = !bestFor(trackKey(selected))?.tape;
   $('edit').hidden = here !== 'custom' && !admin; // only admins may copy the levels that come with the game
   $('edit').textContent = here === 'custom' ? 'Edit' : 'Edit a copy';
@@ -367,11 +378,13 @@ const boxKey = pinBoxes({ onOpen: () => { clearKeys(); pause(true); }, onUnlock:
 
 function preview() {
   setRace(null);
-  stage.load(selected);
+  const track = atHome() ? scenery : selected;
+  stage.load(track);
   // The skier in the background is your own best run, once there is one.
-  const tape = bestFor(trackKey(selected))?.tape;
-  setRace({ bot: !tape, tape: tape ? new Tape(tape, bestFor(trackKey(selected)).rules) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; if (e.type === 'bear') race.endAt = 5.5; } });
+  const tape = bestFor(trackKey(track))?.tape;
+  setRace({ bot: !tape, tape: tape ? new Tape(tape, bestFor(trackKey(track)).rules) : null, onEvent: (e) => { if (e.type === 'finish') race.endAt = 2.5; if (e.type === 'bear') race.endAt = 5.5; } });
   race.first = false;
+  if (track !== selected) return;
   const { course } = stage;
   const info = document.createElement('p');
   const line = (k, v) => {
@@ -604,6 +617,7 @@ addEventListener('keydown', (e) => {
     const letter = e.key.toLowerCase();
     if (letter === 'r' || letter === 't') restart();
     else if (letter === 'c') changeView();
+    else if (e.code === 'Digit2' || e.code === 'Numpad2' || letter === '2') { if (admin && !paused && !ended) race.arm(); }
     else if (e.code === 'Digit1' || e.code === 'Numpad1' || letter === '1') { if (admin && !paused && !ended && race.mount()) gates(); }
     else if (e.key === 'Enter') {
       if (e.target.closest?.('#card')) return; // let the focused button work
@@ -614,19 +628,18 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
   } else if (screen === 'editor' && (!typing || (e.target.matches('select') && (e.ctrlKey || e.metaKey)))) {
     if (editor.key(e)) e.preventDefault();
-  } else if (screen === 'menu' && $('menu').dataset.view === 'skier') {
+  } else if (screen === 'menu' && $('menu').dataset.view !== 'levels') {
     if (e.key === 'Escape') goHome();
   } else if (screen === 'menu' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    const levels = $('menu').dataset.view === 'levels';
-    if (levels && (k === 'down' || k === 'up')) {
+    if ((k === 'down' || k === 'up')) {
       const all = levelsIn(tab);
       const to = all[all.findIndex((t) => t.id === selected.id) + (k === 'down' ? 1 : -1)];
       if (to) pick(to);
       e.preventDefault();
-    } else if (levels && (k === 'left' || k === 'right')) {
+    } else if ((k === 'left' || k === 'right')) {
       pickTab(TABS[TABS.indexOf(tab) + (k === 'right' ? 1 : -1)] || tab);
       e.preventDefault();
-    } else if (levels && e.key === 'Escape') goHome();
+    } else if (e.key === 'Escape') goHome();
     else if (e.key === 'Enter' && !e.target.closest?.('button, input') && !$('menu').classList.contains('none')) play();
   }
 });
@@ -666,7 +679,8 @@ $('hud-view').onclick = (e) => { e.currentTarget.blur(); changeView(); };
 $('play').onclick = play;
 $('replay').onclick = () => watch(selected);
 $('open-levels').onclick = () => openLevels(tabOf(selected));
-$('levels-back').onclick = $('skier-back').onclick = goHome;
+$('levels-back').onclick = $('skier-back').onclick = $('settings-back').onclick = goHome;
+$('open-settings').onclick = openSettings;
 $('open-skier').onclick = openWardrobe;
 $('look-random').onclick = () => dress(randomLook());
 $('look-reset').onclick = () => dress({});
@@ -781,6 +795,18 @@ for (const [el, key] of VOLUMES) {
 // Red all over when a bear hits you, seen through your own eyes.
 function hurt() { $('hud-hurt').style.opacity = race.first ? race.hurt : 0; }
 
+// The crosshair of the laser, which goes where the mouse goes.
+function sights() {
+  const on = screen === 'race' && !paused && !ended && !!race?.laser?.live;
+  document.body.classList.toggle('gun', on);
+  $('crosshair').toggleAttribute('hidden', !on);
+  if (!on) return;
+  const { x, y } = race.laser.aim;
+  $('crosshair').style.left = `${(x + 1) * 50}%`;
+  $('crosshair').style.top = `${(1 - y) * 50}%`;
+}
+addEventListener('pointermove', (e) => { if (race?.laser?.on && !paused && !fingers.has(e.pointerId)) race.laser.aim.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2); });
+
 function hud() {
   const { sim } = race;
   hurt();
@@ -824,7 +850,8 @@ function frame(now) {
   if (screen === 'menu' && race?.isBot && !race.pilot.timed) {
     if (race.pilot.done) { race.pilot.timed = true; timer.note(stage.track, race.pilot); }
   } else if (screen === 'menu' || (screen === 'editor' && editor.settled(now))) timer.work(slice(dt));
-  stage.render(settings.blur && race && screen !== 'editor' ? race.motion : null);
+  sights();
+  stage.render(settings.blur && race && screen !== 'editor' ? race.motion : null, atHome());
 }
 
 loud();

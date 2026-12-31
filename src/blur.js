@@ -38,6 +38,55 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// Draws a scene out of focus: small first, then smoothed across and down on the way to the screen. Costs less
+// than drawing it sharp.
+const SMOOTH = `
+uniform sampler2D image;
+uniform vec2 way;
+varying vec2 at;
+void main() {
+  vec3 sum = texture2D(image, at).rgb * .1633;
+  for (int i = 1; i <= 7; i++) sum += (texture2D(image, at + way * float(i)).rgb + texture2D(image, at - way * float(i)).rgb) * .1633 * exp(-float(i * i) / 12.);
+  gl_FragColor = vec4(sum, 1.);
+  #include <colorspace_fragment>
+}`;
+
+export class Haze {
+  constructor(lines = 200) {
+    this.lines = lines; // how many the small picture has
+    this.scene = new T.Scene();
+    this.camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.material = new T.ShaderMaterial({
+      vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: SMOOTH, depthTest: false, depthWrite: false, uniforms: { image: { value: null }, way: { value: new T.Vector2() } },
+    });
+    const quad = new T.Mesh(new T.PlaneGeometry(2, 2), this.material);
+    quad.frustumCulled = false;
+    this.scene.add(quad);
+  }
+
+  render(renderer, scene, camera) {
+    const h = this.lines, w = Math.max(1, Math.round(h * camera.aspect));
+    if (this.small?.width !== w) {
+      this.small?.dispose();
+      this.across?.dispose();
+      this.small = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples: 4 });
+      this.across = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false });
+    }
+    const { image, way } = this.material.uniforms;
+    renderer.setRenderTarget(this.small);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(this.across);
+    image.value = this.small.texture;
+    way.value.set(1 / w, 0);
+    renderer.render(this.scene, this.camera);
+    renderer.setRenderTarget(null);
+    image.value = this.across.texture;
+    way.value.set(0, 1 / h);
+    renderer.render(this.scene, this.camera);
+  }
+}
+
 export class SpeedBlur {
   constructor() {
     this.scene = new T.Scene();

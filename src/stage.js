@@ -2,7 +2,7 @@
 import * as T from '../vendor/three.module.min.js';
 import { buildCourse } from './course.js';
 import { courseMesh, dispose } from './course-mesh.js';
-import { SpeedBlur } from './blur.js';
+import { Haze, SpeedBlur } from './blur.js';
 import { Snowfall } from './snowfall.js';
 import { Backdrop, LOOKS, Mountain } from './scenery.js';
 
@@ -83,11 +83,12 @@ export class Stage {
     this[key] = null;
   }
 
-  // Give a velocity to draw with speed blur.
-  render(velocity = null) {
+  // Give a velocity to draw with speed blur. `hazy` draws everything out of focus instead.
+  render(velocity = null, hazy = false) {
     this.backdrop.follow(this.camera, this.focus);
     this.snowfall.draw(this.camera, this.clock, this.renderer.domElement.height);
-    if (velocity) this.blur.render(this.renderer, this.scene, this.camera, velocity, this.high ? 4 : 0);
+    if (hazy) (this.haze ??= new Haze()).render(this.renderer, this.scene, this.camera);
+    else if (velocity) this.blur.render(this.renderer, this.scene, this.camera, velocity, this.high ? 4 : 0);
     else this.renderer.render(this.scene, this.camera);
   }
 }

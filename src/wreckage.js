@@ -5,7 +5,7 @@ import { V } from './body.js';
 import { Course, EDGE, WALL_H, WALL_W } from './course.js';
 import { merge, paint } from './scenery.js';
 
-const MOST = 90; // pieces lying about at once
+const MOST = 130; // pieces lying about at once
 const PER_BOARD = 6; // corners of the picture on a sign
 
 export class Wreckage {
@@ -19,7 +19,7 @@ export class Wreckage {
   // Everything stands where it did.
   reset() {
     for (const b of this.list) { this.group.remove(b.o); b.o.traverse((m) => m.geometry?.dispose()); }
-    for (const [a, from, was] of this.kept) { a.array.set(was, from); a.needsUpdate = true; }
+    for (const [a, from, was] of this.kept) { a.array.set(was, from); a.addUpdateRange(from, was.length); a.needsUpdate = true; }
     this.list = [];
     this.kept = [];
   }
@@ -30,6 +30,7 @@ export class Wreckage {
     const was = a.array.slice(from * 3, (from + count) * 3);
     this.kept.push([a, from * 3, was]);
     for (let i = 0; i < count * 3; i++) a.array[from * 3 + i] = was[i % 3];
+    a.addUpdateRange(from * 3, count * 3);
     a.needsUpdate = true;
     return was;
   }
@@ -55,8 +56,18 @@ export class Wreckage {
       }
       return;
     }
-    // In one piece, about its middle
-    const mid = o.p.clone().addScaledVector(o.up, o.kind === 'tree' ? 2.6 * o.size : o.mid * 0.75);
+    // Over it goes, outwards and ahead
+    const over = go.clone().multiplyScalar(0.7).addScaledVector(side, away);
+    const spin = V().crossVectors(o.up, over).normalize().multiplyScalar(2.6 + Math.random() * 1.5 + speed * 0.03).add(V(0, (Math.random() - 0.5) * 2, 0));
+    this.throw(mesh, was, from, o.kind === 'sign' ? boards : null, i - signs, o.p.clone().addScaledVector(o.up, o.kind === 'tree' ? 2.6 * o.size : o.mid * 0.75), throwOut(), spin, o.kind === 'tree' ? 0.95 * o.size : 0.12);
+  }
+
+  // Takes one thing out of a mesh of many, with the picture on it if it has one, and throws it.
+  tear(mesh, [from, count], boards, board, mid, v, w, r) { this.throw(mesh, this.cut(mesh, from, count), from, boards, board, mid, v, w, r); }
+
+  // `was` is where its corners were. It goes in one piece, about its middle.
+  throw(mesh, was, from, boards, board, mid, v, w, r) {
+    const count = was.length / 3;
     const lift = (list) => { for (let k = 0; k < list.length; k += 3) { list[k] -= mid.x; list[k + 1] -= mid.y; list[k + 2] -= mid.z; } return new T.BufferAttribute(list, 3); };
     const g = new T.BufferGeometry();
     g.setAttribute('position', lift(was.slice()));
@@ -64,16 +75,29 @@ export class Wreckage {
     g.computeVertexNormals();
     const body = new T.Group();
     body.add(new T.Mesh(g, this.material));
-    if (o.kind === 'sign' && boards) {
-      const at = (i - signs) * PER_BOARD;
+    if (boards) {
+      const at = board * PER_BOARD;
       const face = new T.BufferGeometry();
       face.setAttribute('position', lift(this.cut(boards, at, PER_BOARD).slice()));
       face.setAttribute('uv', new T.BufferAttribute(boards.geometry.attributes.uv.array.slice(at * 2, (at + PER_BOARD) * 2), 2));
       body.add(new T.Mesh(face, boards.material));
     }
-    // Over it goes, outwards and ahead
-    const over = go.clone().multiplyScalar(0.7).addScaledVector(side, away);
-    this.add(body, mid, throwOut(), V().crossVectors(o.up, over).normalize().multiplyScalar(2.6 + Math.random() * 1.5 + speed * 0.03).add(V(0, (Math.random() - 0.5) * 2, 0)), o.kind === 'tree' ? 0.95 * o.size : 0.12, true);
+    this.add(body, mid.clone(), v, w, r, true);
+  }
+
+  // Sends pieces off in all directions from one spot. Each is [geometry, where it is].
+  scatter(pieces, from, v) {
+    for (const [g, at] of pieces) {
+      const o = new T.Mesh(g, this.material), p = V(), q = new T.Quaternion(), size = V();
+      at.decompose(p, q, size);
+      const mid = g.boundingSphere?.center ?? (g.computeBoundingSphere(), g.boundingSphere.center);
+      const off = mid.clone();
+      g.translate(-off.x, -off.y, -off.z).scale(size.x, size.y, size.z);
+      o.quaternion.copy(q);
+      p.add(off.multiply(size).applyQuaternion(q));
+      const out = p.clone().sub(from).multiplyScalar(5).add(V(Math.random() - 0.5, 0.6 + Math.random(), Math.random() - 0.5).multiplyScalar(5)).add(v);
+      this.add(o, p, out, V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(14), 0.3 * size.x, false);
+    }
   }
 
   add(o, p, v, w, r, long) {

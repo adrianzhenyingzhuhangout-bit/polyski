@@ -38,25 +38,34 @@ export function jumpSigns(course) {
   return list;
 }
 
-// Adds posts and arrow boards to `solid`, and returns the mesh of the big boards, if any.
-export function signs(course, look, solid) {
+// Lists the posts and arrow boards in `list`, each as { i, foot, mid, parts, board }: the sample it stands at, where
+// it is, and the number of its big board if it has one. Returns the mesh of the big boards, if any.
+export function signs(course, look, list) {
   const all = [...turnSigns(course), ...jumpSigns(course)];
   if (!all.length || typeof document === 'undefined') return null;
   const boards = sheet(all, faceKey, W, H, PER_ROW, drawFace);
+  let big = 0;
+  const one = (at, s, y, board) => {
+    const foot = new T.Vector3().setFromMatrixPosition(at.m), parts = [];
+    list.push({ i: s.s, foot, mid: foot.clone().setY(foot.y + y), parts, board });
+    return parts;
+  };
   for (const o of all) {
     const out = 0.6 + BIG.w / 2;
     const at = o.jump ? stand(course, o.at, 1, out) || stand(course, o.at, -1, out) : stand(course, o.mine[0], -o.dir, out);
     if (at) {
-      post(solid, at, BIG.y, look, 0.16);
+      const parts = one(at, o.jump ? o.at : o.mine[0], BIG.y, big++);
+      post(parts, at, BIG.y, look, 0.16);
       boards.put(o, at.m, BIG.w, BIG.h, BIG.y, 0.14);
-      solid.push(paint(new T.BoxGeometry(BIG.w + 0.16, BIG.h + 0.16, 0.12).translate(0, BIG.y, 0.06).applyMatrix4(at.m), INK));
+      parts.push(paint(new T.BoxGeometry(BIG.w + 0.16, BIG.h + 0.16, 0.12).translate(0, BIG.y, 0.06).applyMatrix4(at.m), INK));
     }
     for (let i = SPACING; !o.jump && i < o.mine.length - 2; i += SPACING) {
       const a = stand(course, o.mine[i], -o.dir, 1.35);
       if (!a) continue;
-      post(solid, a, 2.1, look, 0.1);
-      solid.push(paint(new T.BoxGeometry(1.7, 1.2, 0.1).translate(0, 2.1, 0.05).applyMatrix4(a.m), SUN));
-      for (const k of [-1, 1]) solid.push(paint(new T.BoxGeometry(0.62, 0.24, 0.05).rotateZ(-k * o.dir * 0.75).translate(o.dir * 0.05, 2.1 + k * 0.2, 0.12).applyMatrix4(a.m), INK));
+      const parts = one(a, o.mine[i], 2.1, -1);
+      post(parts, a, 2.1, look, 0.1);
+      parts.push(paint(new T.BoxGeometry(1.7, 1.2, 0.1).translate(0, 2.1, 0.05).applyMatrix4(a.m), SUN));
+      for (const k of [-1, 1]) parts.push(paint(new T.BoxGeometry(0.62, 0.24, 0.05).rotateZ(-k * o.dir * 0.75).translate(o.dir * 0.05, 2.1 + k * 0.2, 0.12).applyMatrix4(a.m), INK));
     }
   }
   return boards.mesh();

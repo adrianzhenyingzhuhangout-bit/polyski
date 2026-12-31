@@ -304,6 +304,8 @@ export class Course {
     this.lanes = lanes.map(place);
     this.paint = new Map(); // painted cells by piece
     [track.start, ...track.pieces, track.finish].forEach((p, i) => { if (p?.paint || p?.paint2) this.paint.set(i - 1, unpackPaint(p.paint, p.paint2)); });
+    this.gone = null; // metres of track that have been shot away, and what else has (see laser.js)
+    this.barred = true; // the finish gate still stands
     this.grid = new Map();
     const v = new Vector3();
     for (let i = 0; i < samples.length - 1; i++) {
@@ -433,6 +435,7 @@ export class Course {
     if (!list) return false;
     let best = Infinity;
     for (const i of list) {
+      if (this.gone !== null && this.gone.has(i)) continue;
       const a = this.samples[i];
       const b = this.samples[i + 1];
       const da = (p.x - a.p.x) * a.t.x + (p.y - a.p.y) * a.t.y + (p.z - a.p.z) * a.t.z;
@@ -484,6 +487,7 @@ export class Course {
   rampAt(piece, s, x) {
     let best = null;
     for (const o of this.rampsOn.get(piece) || []) {
+      if (o.gone) continue;
       const dm = s - o.s, dx = x - o.x;
       const l = dm * o.cos + dx * o.sin + o.l / 2, q = dx * o.cos - dm * o.sin;
       if (l < 0 || l > o.l || Math.abs(q) > o.w / 2) continue;

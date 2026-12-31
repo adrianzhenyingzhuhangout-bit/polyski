@@ -6,6 +6,7 @@ import { merge, paint, treeGeometry } from './scenery.js';
 import { SOIL } from './matter.js';
 import { messages, signs } from './signs.js';
 
+export const BLAST = 3; // metres of track that break off at once (laser.js)
 const DEPTH = 0.65; // how deep the snow lies on the board
 
 export function courseMesh(course, look, height) {
@@ -28,6 +29,16 @@ export function courseMesh(course, look, height) {
       }
       faceSample.push(i, i);
     };
+    // Where the faces of each metre are, as [first corner, how many].
+    const where = () => {
+      const ranges = [];
+      faceSample.forEach((i, k) => {
+        const own = (ranges[i] ??= []), last = own.at(-1);
+        if (last && last[0] + last[1] === k * 3) last[1] += 3;
+        else own.push([k * 3, 3]);
+      });
+      return ranges;
+    };
     const mesh = (material) => {
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
@@ -36,6 +47,7 @@ export function courseMesh(course, look, height) {
       const m = new T.Mesh(g, material);
       m.castShadow = m.receiveShadow = true;
       m.userData.faceSample = faceSample;
+      Object.defineProperty(m.userData, 'ranges', { get() { return (this.own ??= where()); }, enumerable: false });
       group.add(m);
       return m;
     };
@@ -74,6 +86,17 @@ export function courseMesh(course, look, height) {
     o.under = [low[0], ...row(-w - EDGE, w + EDGE, -BOARD).slice(1, -1), low[1]];
     o.deep = [at(-w - EDGE, -DEPTH), ...row(-w - EDGE, w + EDGE, -DEPTH).slice(1, -1), at(w + EDGE, -DEPTH)];
     return o;
+  };
+  // The snow and the board, seen from the end.
+  const shut = ({ quad }, e, s, i, strips, side) => {
+    if (strips === 1) {
+      quad(e.l.flat, e.r.flat, e.r.foot, e.l.foot, side, i);
+      const [l, r] = s.wall ? [e.l.out, e.r.out] : [e.l.kerb[1], e.r.kerb[1]];
+      quad(l, r, e.under[1], e.under[0], accent, i);
+    } else for (let n = 0; n < strips; n++) {
+      quad(e.top[n], e.top[n + 1], e.deep[n + 1], e.deep[n], side, i);
+      quad(e.deep[n], e.deep[n + 1], e.under[n + 1], e.under[n], accent, i);
+    }
   };
   const { samples } = course;
   const same = (i, j) => samples[i] && samples[j] && samples[i].run === samples[j].run;
@@ -119,16 +142,7 @@ export function courseMesh(course, look, height) {
         }
       }
     }
-    const face = (e) => {
-      if (strips === 1) {
-        base.quad(e.l.flat, e.r.flat, e.r.foot, e.l.foot, side, i);
-        const [l, r] = s.wall ? [e.l.out, e.r.out] : [e.l.kerb[1], e.r.kerb[1]];
-        base.quad(l, r, e.under[1], e.under[0], accent, i);
-      } else for (let n = 0; n < strips; n++) {
-        base.quad(e.top[n], e.top[n + 1], e.deep[n + 1], e.deep[n], side, i);
-        base.quad(e.deep[n], e.deep[n + 1], e.under[n + 1], e.under[n], accent, i);
-      }
-    };
+    const face = (e) => shut(base, e, s, i, strips, side);
     if (!same(i, i - 1)) face(a);
     if (!same(i + 1, i + 2)) face(b);
   }
@@ -156,7 +170,7 @@ export function courseMesh(course, look, height) {
     return m;
   });
 
-  const solid = [];
+  const beside = []; // poles and roadside signs, one by one (see signs.js)
   // Supports down to the snow
   for (let i = 10; i < samples.length; i += 22) {
     const s = samples[i];
@@ -166,9 +180,10 @@ export function courseMesh(course, look, height) {
     const blocked = samples.some((o) => o.p.y < s.p.y - 3 && Math.hypot(o.p.x - s.p.x, o.p.z - s.p.z) < o.w / 2 + 1.5);
     if (blocked || foot.y - base < 1) continue;
     const h = foot.y - base + 2;
-    solid.push(paint(new T.CylinderGeometry(0.55, 0.95, h, 6).translate(foot.x, foot.y - h / 2, foot.z), look.slab));
+    const parts = [paint(new T.CylinderGeometry(0.55, 0.95, h, 6).translate(foot.x, foot.y - h / 2, foot.z), look.slab)];
     const m = new T.Matrix4().makeBasis(s.r, s.n, s.t.clone().negate()).setPosition(foot);
-    solid.push(paint(new T.BoxGeometry(s.curve < 0 ? Math.min(2, s.w * 0.6) : s.w * 0.6, 0.6, 1.4).applyMatrix4(m), look.slab));
+    parts.push(paint(new T.BoxGeometry(s.curve < 0 ? Math.min(2, s.w * 0.6) : s.w * 0.6, 0.6, 1.4).applyMatrix4(m), look.slab));
+    beside.push({ i, foot: foot.clone().setY(base), mid: foot.clone().setY(foot.y - h / 2), top: foot, parts, board: -1 });
   }
   // Rocks, trees and signs are in a mesh of their own, as the snowmobile can take them out of it (wreckage.js).
   const things = course.solids.map(() => []);
@@ -185,9 +200,26 @@ export function courseMesh(course, look, height) {
     const g = treeGeometry(look).rotateY(o.turn).scale(o.size, o.size * (0.92 + (i % 4) * 0.06), o.size).translate(o.p.x, o.p.y - 0.25, o.p.z);
     things[course.rocks.length + i].push(g);
   });
+  // One end of a metre of track, for when what came before or after it has been shot away.
+  const cap = (i, far) => {
+    const o = samples[i], j = far ? i + 1 : i, one = builder();
+    const strips = o.curve || samples[i + 1].curve ? fine : 1;
+    const e = ring(samples[j], j, o.wall, o.ice, strips);
+    shut(one, e, o, i, strips, o.ice ? iceSide : o.soil ? soilSide : snowSide);
+    // From the snow down to the board, which is hidden inside otherwise
+    const deep = [e.deep[0], e.deep.at(-1)];
+    one.quad(e.l.flat, e.r.flat, deep[1], deep[0], o.ice ? iceSide : o.soil ? soilSide : snowSide, i);
+    one.quad(deep[0], deep[1], e.under.at(-1), e.under[0], under, i);
+    if (o.wall) for (const k of ['l', 'r']) {
+      one.quad(...e[k].wall, o.kerb ? accent : second, i);
+      one.quad(...e[k].cap, snowSide, i);
+    }
+    return one.mesh(ribbon.material);
+  };
   const firstSign = course.rocks.length + course.trees.length;
   const words = messages(course, look, (g, i) => things[firstSign + i].push(g));
-  for (const boards of [signs(course, look, solid), words]) if (boards) group.add(boards);
+  const faces = signs(course, look, beside);
+  for (const boards of [faces, words]) if (boards) group.add(boards);
   const flags = [];
   const arch = (s, main, trim, check) => {
     const m = new T.Matrix4().makeBasis(s.r, s.n, s.t.clone().negate()).setPosition(s.p);
@@ -212,32 +244,32 @@ export function courseMesh(course, look, height) {
     const mesh = new T.Mesh(merge(list), new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
     mesh.castShadow = true;
     group.add(mesh);
-    flags.push(mesh);
+    flags.push({ mesh, i: s.s });
   };
+  let line = null;
   arch(samples[8], look.second, look.accent);
   for (const gate of course.gates) {
-    if (gate.type === 'finish') { arch(gate.s, look.accent, 0xffffff, true); group.add(lineMesh(course, gate.s)); }
+    if (gate.type === 'finish') { arch(gate.s, look.accent, 0xffffff, true); group.add((line = lineMesh(course, gate.s))); }
     else arch(gate.s, 0xffffff, 0xffb800);
   }
-  if (solid.length) {
-    const m = new T.Mesh(merge(solid), new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    m.castShadow = m.receiveShadow = true;
-    group.add(m);
-  }
-  const standing = things.flat();
-  let mown = null;
-  if (standing.length) {
-    const mesh = new T.Mesh(merge(standing), new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  // Meshes made of many things, each of which can be taken out again
+  const together = (list) => {
+    if (!list.some((parts) => parts.length)) return null;
+    const mesh = new T.Mesh(merge(list.flat()), new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
     let at = 0;
-    const ranges = things.map((list) => {
-      const count = list.reduce((n, g) => n + (g.index || g.attributes.position).count, 0);
+    const ranges = list.map((parts) => {
+      const count = parts.reduce((n, g) => n + (g.index || g.attributes.position).count, 0);
       return [(at += count) - count, count];
     });
-    mown = { mesh, ranges, boards: words, signs: firstSign };
-  }
-  group.userData = { things: mown, picks, ramps, paint: paintwork, gates: flags.slice(1) };
+    return { mesh, ranges };
+  };
+  const standing = together(things), posts = together(beside.map((o) => o.parts));
+  group.userData = {
+    things: standing && { ...standing, boards: words, signs: firstSign }, roadside: posts && { ...posts, boards: faces, list: beside.map(({ parts, ...o }) => o) },
+    picks, ramps, paint: paintwork, arches: flags, line, cap,
+  };
   return group;
 }
 
@@ -378,7 +410,7 @@ export class PaintMesh {
     const n = PAINT.cols;
     for (let row = b * BLOCK * 2; row < (b + 1) * BLOCK * 2; row++) {
       const s = samples[row >> 1], t = samples[(row + 1) >> 1];
-      if (!s || !t || s.run !== t.run) continue;
+      if (!s || !t || s.run !== t.run || this.course.gone?.has(row >> 1)) continue;
       const ma = paint.get(s.piece), mb = paint.get(t.piece);
       const from = Math.max(0, ((row >> 1) - 1) * SNOW.cols);
       const hilly = !!bumps && bumps.subarray(from, ((row >> 1) + 3) * SNOW.cols).some((h) => h > 0);

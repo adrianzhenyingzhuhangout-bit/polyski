@@ -182,6 +182,7 @@ export class SkierSim {
     this.tame = null; // bears that were already here, until they are clear of the skier
     this.mauled = false;
     this.mown = new Set(); // rocks, trees and signs the snowmobile has taken down
+    this.slain = new Set(); // bears its laser has hit
     this.shy = null; // bears getting out of its way
     this.grounded = true;
     this.air = 0;
@@ -845,6 +846,7 @@ export class SkierSim {
 
   // The finish gate, which is as solid as it looks. Whatever hits it has finished, however it goes on from there.
   gatePosts() {
+    if (!this.course.barred) return;
     const { bars } = this.course;
     const { s } = bars[0];
     const d = A.copy(this.p).sub(s.p);
@@ -944,7 +946,7 @@ export class SkierSim {
     const first = !this.tame;
     if (first) this.tame = new Set();
     for (const [i, o] of this.course.bears.entries()) {
-      if (this.p.distanceToSquared(o.p) > 14400) continue;
+      if (this.slain.has(i) || this.p.distanceToSquared(o.p) > 14400) continue;
       const { p, n, f } = this.bearNow(o, i);
       const d = A.copy(this.p).sub(p);
       const h = d.dot(n);
@@ -1153,6 +1155,7 @@ export class SkierSim {
   faces() {
     for (const run of this.course.runs) {
       const s = this.course.samples[run.first];
+      if (this.course.gone?.has(run.first)) continue;
       const now = A.copy(this.p).sub(s.p);
       if (now.lengthSq() > 200) continue;
       const before = B.copy(this.prev).sub(s.p);

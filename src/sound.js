@@ -247,7 +247,26 @@ export class Sound {
     s.stop(t + 0.2);
   }
 
+  // One shot of the laser. There are many a second, so each is short and soft.
+  zap() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(1250 + Math.random() * 120, t);
+    o.frequency.exponentialRampToValueAtTime(210, t + 0.06);
+    f.type = 'lowpass';
+    f.frequency.value = 2200;
+    g.gain.setValueAtTime(0.07, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+    o.connect(f).connect(g).connect(this.out);
+    o.start(t);
+    o.stop(t + 0.07);
+  }
+
   event(e) {
+    if (e.type === 'shot') return this.zap();
+    if (e.type === 'blast') return this.thump(e.what === 'sign' || e.what === 'tree' ? 0.1 : 0.3);
     if (e.type === 'step') return this.crunch(e.ice, e.soil);
     if (e.type === 'land' && e.air > 0.25) this.thump(Math.min(0.8, e.impact / 18));
     else if (e.type === 'crash') this.thump(0.9);

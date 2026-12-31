@@ -61,6 +61,7 @@ export class Bears {
 
   reset() {
     this.attacker = null;
+    this.slain = null; // which ones are no more, once it is known (see physics.js)
     this.list = this.course.bears.map((o) => ({
       p: new T.Vector3(), n: new T.Vector3(), f: new T.Vector3(), look: null,
       rear: 0, open: 0, yaw: 0, pitch: 0, step: 0, stride: 0, size: o.size,
@@ -72,6 +73,7 @@ export class Bears {
   draw(time, dt, still = -1, shy = null) {
     this.course.bears.forEach((o, i) => {
       const b = this.list[i];
+      if (this.slain?.has(i)) return this.vanish(i);
       if (this.attacker?.b !== b) {
         const g = shy?.[i];
         this.course.bearAt(o, i === still ? 0 : time - (g ? g.late : 0), b, g);
@@ -110,6 +112,20 @@ export class Bears {
       N.copy(front ? body : root).multiply(M.makeTranslation(x, HIP, z)).multiply(M.makeRotationX(swing));
       this.parts.leg.setMatrixAt(i * 4 + k, N);
     });
+  }
+
+  vanish(i) {
+    if (!this.parts.body) return;
+    M.makeScale(0, 0, 0);
+    for (const name of ['body', 'head', 'jaw']) this.parts[name].setMatrixAt(i, M);
+    for (let k = 0; k < 4; k++) this.parts.leg.setMatrixAt(i * 4 + k, M);
+  }
+
+  // The parts of one bear and where they are now, as [geometry, matrix].
+  pieces(i) {
+    if (!this.parts.body) return [];
+    const of = (name, k) => { const m = new T.Matrix4(); this.parts[name].getMatrixAt(k, m); return [this.parts[name].geometry.clone(), m]; };
+    return [of('body', i), of('head', i), of('jaw', i), ...[0, 1, 2, 3].map((k) => of('leg', i * 4 + k))];
   }
 
   attack(i, ragdoll) {

@@ -2,7 +2,7 @@
 // and records the run so a best time can be raced as a ghost.
 import * as T from '../vendor/three.module.min.js';
 import { SkierSim, DT, LATEST } from './physics.js';
-import { Course, clods } from './course.js';
+import { BOARD, Course, CAP, WALL_W, clods } from './course.js';
 import { Skier, Ragdoll, newJoints, JOINTS } from './skier.js';
 import { Trails, Spray, Powder } from './effects.js';
 import { Cones } from './cones.js';
@@ -11,6 +11,7 @@ import { Matter } from './matter.js';
 import { Snowmobile } from './snowmobile.js';
 import { Wreckage } from './wreckage.js';
 import { Boost } from './boost.js';
+import { Laser } from './laser.js';
 import { Pilot } from './pilot.js';
 import { dispose } from './course-mesh.js';
 import { Tape, WAIT, BACK } from './replay.js';
@@ -72,12 +73,14 @@ export class Race {
   }
 
   remove() {
+    this.laser?.reset();
     this.wrecks?.reset();
     this.stage.scene.remove(this.group);
     dispose(this.group);
   }
 
   restart() {
+    this.laser?.reset();
     const { course } = this.stage;
     const { sim } = this;
     let at = 4;
@@ -105,6 +108,7 @@ export class Race {
     this.held = false; // waiting at a checkpoint, with the clock running
     this.cones.reset();
     this.bears.reset();
+    this.bears.slain = sim.slain;
     this.saved = null;
     this.frames = [];
     this.steps = 0;
@@ -128,13 +132,27 @@ export class Race {
       this.sled = new Snowmobile();
       this.wrecks = new Wreckage(course, courseGroup?.userData.things, look, mountain.height);
       this.boost = new Boost();
-      this.group.add(this.sled.group, this.wrecks.group, this.boost.group);
+      this.laser = new Laser(this);
+      this.group.add(this.sled.group, this.wrecks.group, this.boost.group, this.laser.group);
     }
     this.sled.reset();
     sim.sled = this.sled.group.visible = on;
     sim.gas = sim.braking = 0;
+    if (!on) this.laser.arm(false);
     this.skier.setRide(on);
     this.trails.lift();
+    return true;
+  }
+
+  // The laser gun on or off, which only the snowmobile has. The first shot starts the run. True if that worked.
+  arm(on = !this.laser?.on) {
+    const { sim } = this;
+    if (!this.laser || !sim.sled || sim.mode !== 'ski') return false;
+    this.laser.arm(on);
+    if (on && this.waiting) {
+      this.waiting = this.held = false;
+      this.onEvent({ type: 'go' });
+    }
     return true;
   }
 
@@ -201,6 +219,7 @@ export class Race {
     this.powder.update(dt);
     this.playGhost();
     this.moveCamera(dt);
+    this.laser?.update(dt);
   }
 
   get onSoil() { return this.sim.grounded && this.sim.hit.soil && this.sim.mode === 'ski'; }
@@ -296,6 +315,7 @@ export class Race {
     }
     this.steps++;
     this.wrecks?.step(DT);
+    this.laser?.step();
     this.sled?.slide(DT, this.stage.course, this.stage.mountain.height);
     this.cones.step(sim);
     if (sim.finished) this.extra += DT;
@@ -603,10 +623,38 @@ export class Race {
     camera.position.copy(this.focus).addScaledVector(this.camDir, -dist).addScaledVector(up, rag ? 3 : 2.35 * (near + 0.12 * this.zoom));
     const floor = this.stage.mountain.height(camera.position.x, camera.position.z) + 1;
     if (camera.position.y < floor) camera.position.y = floor;
+    this.clear(camera.position, up, snap, dt);
     camera.up.copy(this.camUp);
     camera.lookAt(new T.Vector3().copy(this.focus).addScaledVector(this.camDir, rag ? 0 : 5).addScaledVector(up, rag ? 0.4 : 1.0));
     this.lens(62 + v * v * 30, k);
     this.stage.focus.copy(this.focus);
+  }
+
+  // Brings the camera in along its line of sight until no track is in between, or around it. In at once, and back out
+  // bit by bit.
+  clear(at, up, snap, dt) {
+    const from = FROM.copy(this.focus).addScaledVector(up, 0.9), way = WAY.copy(at).sub(from), long = way.length();
+    const free = (u) => !this.buried(SPOT.copy(from).addScaledVector(way, u));
+    let room = 1, open = false;
+    for (let d = 0; d <= long; d += 0.25) {
+      const u = d / long;
+      if (free(u)) { open = true; room = 1; continue; }
+      if (!open) continue; // starts out inside something: nothing to go by yet
+      let lo = Math.max(0, u - 0.25 / long), hi = u;
+      for (let i = 0; i < 5; i++) { const mid = (lo + hi) / 2; if (free(mid)) lo = mid; else hi = mid; }
+      room = lo;
+      break;
+    }
+    this.room = snap || this.room === undefined ? room : Math.min(room, this.room + (1.02 - this.room) * (1 - Math.exp(-3.5 * dt)));
+    if (this.room < 1) at.copy(from).addScaledVector(way, this.room);
+  }
+
+  // Whether a spot is in the track or up against it: the snow, the board under it, a wall or a ramp.
+  buried(p) {
+    const hit = (this.eyeHit ??= Course.hit());
+    if (!this.stage.course.query(p, hit, 0.75, -BOARD - 0.4, 2)) return false;
+    if (hit.block || (hit.h < 0.35 && hit.h > -BOARD - 0.35 - hit.lift)) return true;
+    return hit.wall && Math.abs(Math.abs(hit.x) - hit.w / 2 + WALL_W / 2) < WALL_W / 2 + 0.15 && hit.h + hit.lift < CAP + 0.1;
   }
 
   lens(fov, k) {
@@ -673,6 +721,7 @@ export class Race {
 
 const isSki = (rag, s) => ['tipL', 'tipR', 'talL', 'talR'].some((n) => rag.pt[n] === s.a || rag.pt[n] === s.b)
   && !(['tipL', 'tipR'].some((n) => rag.pt[n] === s.a) && ['talL', 'talR'].some((n) => rag.pt[n] === s.b));
+const FROM = new T.Vector3(), WAY = new T.Vector3(), SPOT = new T.Vector3();
 const COAST = {};
 const RIGHTING = 0.35;
 const LEFT = new T.Quaternion();

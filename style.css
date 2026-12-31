@@ -41,11 +41,15 @@ select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px soli
 }
 #menu { overflow-y: auto; }
 #menu > * { flex: none; }
-#menu:not([data-view=levels]) .levels, #menu:not([data-view=home]) .home, #menu:not([data-view=skier]) .outfit, #menu[data-view=skier] :is(#run-info, #run-actions), #menu.none :is(#run-info, #run-actions) { display: none; }
+#menu:not([data-view=levels]) :is(.levels, #run-info, #run-actions), #menu:not([data-view=home]) .home, #menu:not([data-view=skier]) .outfit, #menu:not([data-view=settings]) .prefs, #menu.none :is(#run-info, #run-actions) { display: none; }
+/* Home is only the logo and three buttons, over a run that is out of focus */
+#menu[data-view=home] { inset: 0; width: 100%; padding: 24px; align-items: center; justify-content: safe center; gap: clamp(20px, 5vh, 48px); clip-path: none; background: radial-gradient(closest-side, rgb(18 38 61 / .34), rgb(18 38 61 / .16)); }
+#menu h1 { width: min(640px, 100%); } #menu h1 svg { display: block; width: 100%; max-height: 46vh; }
+#menu nav { display: flex; gap: 10px; width: min(640px, 100%); }
+#menu nav button { flex: 1 1 0; min-height: 68px; padding: 0 12px; font-size: 25px; background: #fff; } #menu nav button:hover { background: var(--mist); }
+#menu nav button.main { background: var(--red); } #menu nav button.main:hover { background: #c9261e; }
+#menu[data-view=home] #loading { padding: 2px 16px; background: #fff; }
 #menu header { display: flex; align-items: center; gap: 14px; } #menu header h2 { font-size: 34px; }
-#picked { margin-top: auto; font-size: 34px; }
-[data-view=home] #run-info svg { width: 110px; height: 110px; } [data-view=home] #run-info p { font-size: 18px; }
-[data-view=home] #run-actions button { flex: 1; min-height: 58px; font-size: 21px; }
 #tabs { display: flex; gap: 2px; margin-left: -26px; padding-left: 26px; border-bottom: 3px solid var(--ink); }
 #tabs button { flex: 1 1 auto; padding: 0 10px; clip-path: none; background: none; font-size: 17px; }
 #tabs button:hover { background: var(--mist); }
@@ -56,7 +60,6 @@ select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px soli
 #admin-bar { display: flex; align-items: center; gap: 0 4px; padding-left: 12px; background: var(--gold); }
 #admin-bar b { margin-right: auto; } #admin-bar button { padding: 0 10px; background: none; } #admin-tip { margin-right: auto; } #admin-bar:has(#admin-tip:not([hidden])) b { margin-right: 10px; }
 #admin-actions select { font-size: 16px; }
-h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
 #menu #runs { flex: 1 1 140px; min-height: 140px; overflow: hidden auto; margin-left: -26px; }
 #runs button {
   display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 14px 0 26px;
@@ -80,12 +83,13 @@ h1 { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 #run-info p span { display: block; } #run-info p span[hidden] { display: none; }
 #run-info b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .small button { font-size: 15px; padding: 0 14px; }
-.toggles { gap: 0 16px; font-size: 15px; } .toggles .volume { flex: 0 0 100%; max-width: 320px; }
+.toggles { display: grid; font-size: 18px; } .toggles > * { min-height: 50px; border-bottom: 1px solid var(--line); } .toggles .volume { grid-template-columns: 4em 1fr 2.8em; font-size: 18px; } .toggles .check input { width: 22px; height: 22px; }
 
 /* Racing */
 #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; }
 #hud button { pointer-events: auto; }
 #hud-hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(farthest-corner, rgb(214 18 18 / .45), rgb(160 0 0 / .95)); }
+#crosshair { position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px; } body.gun #view { cursor: none; }
 #hud-gates, #hud-time, #hud-speed { background: rgb(18 38 61 / .84); }
 #hud-gates { padding: 2px 14px; } #hud-gates:empty { display: none; }
 #hud-top { position: absolute; left: 20px; top: 16px; display: flex; gap: 14px; align-items: baseline; font-size: 20px; font-weight: 700; }
@@ -179,9 +183,8 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
 @media (max-width: 620px) {
   #menu { inset: auto 0 0; width: 100%; height: min(66%, 520px); padding: 16px 16px 8px; clip-path: none; gap: 6px;
     background: rgb(255 255 255 / .96); /* fully opaque here makes Chromium drop the canvas behind it */ }
-  #menu[data-view=home] { height: auto; }
-  h1 { font-size: 36px; } #picked, #menu header h2 { font-size: 24px; } #tabs { margin-left: -16px; margin-right: -16px; padding: 0 8px; }
-  [data-view=home] #run-info svg { width: 60px; height: 60px; } [data-view=home] #run-info p { font-size: 15px; }
+  #menu[data-view=home] { inset: 0; height: 100%; padding: 16px; gap: 28px; background: rgb(18 38 61 / .24); } #menu nav { flex-direction: column; width: min(320px, 100%); } #menu nav button { flex: none; min-height: 60px; }
+  #menu header h2 { font-size: 24px; } .toggles > * { min-height: 44px; } #tabs { margin-left: -16px; margin-right: -16px; padding: 0 8px; }
   #menu #runs { margin: 0 -16px; min-height: 100px; } #runs button { padding: 0 16px; min-height: 46px; }
   #run-info { min-height: 48px; } #run-info svg { width: 44px; height: 44px; }
   #hud-time { left: 12px; transform: none; padding: 8px 18px; font-size: 30px; }
@@ -192,7 +195,7 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
   #ed-stats { bottom: calc(100% + 56px); }
 }
 @media (max-height: 640px) and (min-width: 621px) {
-  #menu { padding-top: 14px; gap: 6px; } h1 { font-size: 36px; } #run-info { min-height: 50px; } #run-info svg { width: 48px; height: 48px; }
+  #menu { padding-top: 14px; gap: 6px; } .toggles > * { min-height: 44px; } #run-info { min-height: 50px; } #run-info svg { width: 48px; height: 48px; }
   #runs button { min-height: 44px; }
 }
 
@@ -201,16 +204,15 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
 }
 
 @media (max-height: 460px) and (min-width: 621px) { /* a phone held sideways */
-  #menu[data-view=home] { padding: 10px 60px 6px 22px; gap: 2px; } [data-view=home] h1 { font-size: 26px; } [data-view=home] #picked { font-size: 22px; }
-  [data-view=home] #run-info svg { width: 56px; height: 56px; } [data-view=home] #run-info p { font-size: 14px; line-height: 1.25; }
-  [data-view=home] #run-actions button { min-height: 44px; font-size: 18px; } .toggles :is(.check, .volume) { min-height: 38px; }
+  #menu #runs { flex-basis: 96px; min-height: 96px; } #run-info p { line-height: 1.25; }
+  #menu nav button { min-height: 52px; font-size: 21px; } .toggles > * { min-height: 38px; }
   body.touch #hint { top: 58px; width: min(400px, calc(100% - 360px)); padding: 8px 14px; gap: 4px; } body.touch #hint dl { font-size: 13px; line-height: 1.25; } body.touch #hint p { font-size: 18px; }
 }
 @media (max-width: 1180px) and (min-width: 621px) { #ed-stats { left: 12px; right: auto; bottom: calc(100% + 62px); } } /* clear of the buttons */
 
 /* Everything slides in when it comes up, one thing after the other. src/motion.js puts .reveal on what
    just came up. Most of this needs no help, since a slide starts by itself when something is first shown. */
-#menu:has(> #loading) > :not(h1, #loading) { display: none; }
+#menu:has(> #loading) > :not(h1, #loading) { display: none !important; }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes slide { from { translate: var(--x, 0) var(--y, 0); opacity: 0; } }
   @keyframes slide-again { from { translate: var(--x, 0) var(--y, 0); opacity: 0; } }
@@ -222,7 +224,7 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
   :nth-child(6) { --i: 5; } :nth-child(7) { --i: 6; } :nth-child(8) { --i: 7; } :nth-child(9) { --i: 8; }
 
   #menu > :not(#run-info, #run-actions, #runs, #look, #tabs, #custom-actions, .toggles),
-  #tabs > *, #run-actions > *, #admin-actions > *, #custom-actions > *, .toggles > *, .reveal:is(#runs, #look, #run-info) > *,
+  #tabs > *, #menu nav > *, #run-actions > *, #admin-actions > *, #custom-actions > *, .toggles > *, .reveal:is(#runs, #look, #run-info) > *,
   #hud-gates, #hud-buttons > *, #hud-time, #hud-speed, #hud-split > *, #hint, #hint > *, #touch > *,
   #card > :not(.row, .diff), #card .row > *, #card .diff > *,
   #editor header > *, #ed-tools > *, #ed-add > *, #ed-stats, #ed-note, #ed-strip.reveal > *, #ed-strip > .fresh,
@@ -235,7 +237,8 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
 
   /* Where from. Boxes that scroll only get things from the left or above, which never makes them scroll. */
   #menu { --x: -100%; } #menu > *, #menu > * > * { --x: -56px; }
-  #menu > * { --i: 0; } #levels-note { --at: 3; } #picked, #run-info { --at: 2; }
+  #menu > * { --i: 0; } #levels-note { --at: 3; } #run-info { --at: 2; }
+  #menu[data-view=home] { --x: 0px; animation: none; } #menu > h1 { --x: 0; --y: -60px; } #menu > nav { animation: none; } #menu nav > * { --x: 0; --y: 60px; --at: 3; }
   #tabs { --at: 1; } #runs { --at: 2; } #look { --at: 1; } #run-actions { --at: 4; } #admin-actions, #custom-actions, .toggles { --at: 6; }
   #look + .outfit { --at: 8; }
   [data-view=levels] #run-actions > * { animation-name: slide-again; }
