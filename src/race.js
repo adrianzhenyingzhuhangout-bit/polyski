@@ -12,6 +12,7 @@ import { Snowmobile } from './snowmobile.js';
 import { Wreckage } from './wreckage.js';
 import { Boost } from './boost.js';
 import { Laser } from './laser.js';
+import { Missiles } from './missiles.js';
 import { Pilot } from './pilot.js';
 import { dispose } from './course-mesh.js';
 import { Tape, WAIT, BACK } from './replay.js';
@@ -73,6 +74,7 @@ export class Race {
   }
 
   remove() {
+    this.missiles?.dispose();
     this.laser?.reset();
     this.wrecks?.reset();
     this.stage.scene.remove(this.group);
@@ -80,6 +82,7 @@ export class Race {
   }
 
   restart() {
+    this.missiles?.clear();
     this.laser?.reset();
     const { course } = this.stage;
     const { sim } = this;
@@ -133,12 +136,17 @@ export class Race {
       this.wrecks = new Wreckage(course, courseGroup?.userData.things, look, mountain.height);
       this.boost = new Boost();
       this.laser = new Laser(this);
-      this.group.add(this.sled.group, this.wrecks.group, this.boost.group, this.laser.group);
+      this.missiles = new Missiles(this, this.laser);
+      this.group.add(this.sled.group, this.wrecks.group, this.boost.group, this.laser.group, this.missiles.group);
     }
     this.sled.reset();
-    sim.sled = this.sled.group.visible = on;
-    sim.gas = sim.braking = 0;
-    if (!on) this.laser.arm(false);
+    this.sled.group.visible = on;
+    sim.mount(on);
+    if (!on) {
+      this.laser.arm(false);
+      this.boost.on = 0;
+      this.boost.group.visible = false;
+    }
     this.skier.setRide(on);
     this.trails.lift();
     return true;
@@ -149,11 +157,23 @@ export class Race {
     const { sim } = this;
     if (!this.laser || !sim.sled || sim.mode !== 'ski') return false;
     this.laser.arm(on);
-    if (on && this.waiting) {
-      this.waiting = this.held = false;
-      this.onEvent({ type: 'go' });
-    }
+    if (on) this.go();
     return true;
+  }
+
+  // A missile, also from the snowmobile only. True if there was anything left to send it at.
+  launch() {
+    const { sim } = this;
+    if (!this.missiles || !sim.sled || sim.mode !== 'ski' || !this.missiles.launch()) return false;
+    this.rode = true;
+    this.go();
+    return true;
+  }
+
+  go() {
+    if (!this.waiting) return;
+    this.waiting = this.held = false;
+    this.onEvent({ type: 'go' });
   }
 
   // Back to the last checkpoint, at a standstill, waiting for a key while the clock runs. There is no key for this
@@ -220,6 +240,7 @@ export class Race {
     this.playGhost();
     this.moveCamera(dt);
     this.laser?.update(dt);
+    this.missiles?.update(dt);
   }
 
   get onSoil() { return this.sim.grounded && this.sim.hit.soil && this.sim.mode === 'ski'; }
@@ -572,6 +593,7 @@ export class Race {
   aim() {
     const { sim } = this;
     const dir = sim.fwd(new T.Vector3());
+    if (this.laser?.live) return dir.setY(T.MathUtils.clamp(dir.y, -0.9, 0.9)).normalize(); // where the gun points
     if (sim.flying && sim.mode === 'ski') { // up and down with it, but never quite straight
       const up = Math.max(-0.7, Math.min(0.7, sim.boosted ? dir.y * 0.85 : sim.v.y / 45));
       return dir.setY(0).normalize().multiplyScalar(Math.sqrt(1 - up * up)).setY(up);
@@ -598,8 +620,9 @@ export class Race {
     const { sim } = this;
     const { camera } = this.stage;
     const k = (rate) => (snap ? 1 : 1 - Math.exp(-rate * dt));
-    const loop = sim.grounded && sim.hit.guide && sim.mode === 'ski';
-    this.camDir.lerp(this.aim(), k(loop ? 13 : 5.5)).normalize();
+    const loop = sim.grounded && sim.hit.guide && sim.mode === 'ski', gun = !!this.laser?.live;
+    this.camDir.lerp(this.aim(), k(loop || gun ? 13 : 5.5)).normalize();
+    this.sights = (this.sights || 0) + ((gun ? 1 : 0) - (this.sights || 0)) * k(9);
     const n = sim.lastN;
     this.wantUp = (this.wantUp || new T.Vector3()).copy(UP);
     if (loop) this.wantUp.copy(n);
@@ -615,7 +638,7 @@ export class Race {
     this.skier.setFirst(first);
     if (first) return this.eyes(dt, k, v);
     // Leaning forward brings the camera in close behind the skier.
-    this.zoom += ((rag ? 0 : Math.max(0, sim.leanF)) - this.zoom) * k(3.5);
+    this.zoom += ((rag || gun ? 0 : Math.max(0, sim.leanF)) - this.zoom) * k(3.5);
     const near = 1 - this.zoom * 0.36;
     const dist = rag ? 7.5 : (5.4 + v * 0.8 + (sim.sled ? 1.3 : 0)) * near;
     const right = new T.Vector3().crossVectors(this.camDir, this.camUp).normalize();
@@ -625,7 +648,8 @@ export class Race {
     if (camera.position.y < floor) camera.position.y = floor;
     this.clear(camera.position, up, snap, dt);
     camera.up.copy(this.camUp);
-    camera.lookAt(new T.Vector3().copy(this.focus).addScaledVector(this.camDir, rag ? 0 : 5).addScaledVector(up, rag ? 0.4 : 1.0));
+    // With the gun out it looks over the rider, almost along the snow, so that what is in the middle is well ahead.
+    camera.lookAt(new T.Vector3().copy(this.focus).addScaledVector(this.camDir, rag ? 0 : 5).addScaledVector(up, rag ? 0.4 : 1 + 0.6 * this.sights));
     this.lens(62 + v * v * 30, k);
     this.stage.focus.copy(this.focus);
   }
@@ -696,7 +720,7 @@ export class Race {
       want.slerp(this.q, s.air); // in the air the view is fixed to the body
       // Side to side as the body leans, and down or up with leaning forward or back.
       want.multiply(ER.setFromAxisAngle(ER_AXIS.set(0, 0, 1), -(s.roll * 0.85 + s.leanS * s.air * 0.12)));
-      want.multiply(ER.setFromAxisAngle(ER_AXIS.set(1, 0, 0), -0.2 - s.leanF * 0.13));
+      want.multiply(ER.setFromAxisAngle(ER_AXIS.set(1, 0, 0), (-0.2 - s.leanF * 0.13) * (1 - 0.68 * (this.sights || 0))));
     }
     // Falls are smoothed so they stay watchable, and getting up eases back in.
     this.steady = down ? 7 : Math.min(18, (this.steady ?? 18) + dt * 12);

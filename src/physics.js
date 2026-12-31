@@ -304,6 +304,15 @@ export class SkierSim {
     if (!this.boosted) { this.nose = this.bank = null; this.lifting = false; }
   }
 
+  // On or off the snowmobile. Whatever it was doing in the air ends with it.
+  mount(on) {
+    this.sled = on;
+    this.gas = this.braking = this.power = 0;
+    if (this.flying) this.air = Math.min(this.air, 1);
+    this.boosted = this.flying = this.lifting = this.skims = false;
+    this.nose = this.bank = null;
+  }
+
   ski(input, dt) {
     const n = this.lastN;
     const f = this.fwd(A).addScaledVector(n, -A.dot(n)).normalize();

@@ -622,7 +622,8 @@ addEventListener('keydown', (e) => {
     const letter = e.key.toLowerCase();
     if (letter === 'r' || letter === 't') restart();
     else if (letter === 'c') changeView();
-    else if (e.code === 'Digit2' || e.code === 'Numpad2' || letter === '2') { if (admin && !paused && !ended) race.arm(); }
+    else if (e.code === 'Digit2' || e.code === 'Numpad2' || letter === '2') { if (admin && !paused && !ended && race.arm()) gates(); }
+    else if (e.code === 'Digit3' || e.code === 'Numpad3' || letter === '3') { if (admin && !paused && !ended && race.launch()) gates(); }
     else if (e.code === 'Digit1' || e.code === 'Numpad1' || letter === '1') { if (admin && !paused && !ended && race.mount()) gates(); }
     else if (e.key === 'Enter') {
       if (e.target.closest?.('#card')) return; // let the focused button work
@@ -800,17 +801,12 @@ for (const [el, key] of VOLUMES) {
 // Red all over when a bear hits you, seen through your own eyes.
 function hurt() { $('hud-hurt').style.opacity = race.first ? race.hurt : 0; }
 
-// The crosshair of the laser, which goes where the mouse goes.
+// The crosshair of the laser, in the middle of the picture.
 function sights() {
   const on = screen === 'race' && !paused && !ended && !!race?.laser?.live;
   document.body.classList.toggle('gun', on);
   $('crosshair').toggleAttribute('hidden', !on);
-  if (!on) return;
-  const { x, y } = race.laser.aim;
-  $('crosshair').style.left = `${(x + 1) * 50}%`;
-  $('crosshair').style.top = `${(1 - y) * 50}%`;
 }
-addEventListener('pointermove', (e) => { if (race?.laser?.on && !paused && !fingers.has(e.pointerId)) race.laser.aim.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2); });
 
 function hud() {
   const { sim } = race;

@@ -1,4 +1,5 @@
-// The laser gun on the snowmobile. It fires all the time at whatever is under the crosshair, and what it hits is
+// The laser gun on the snowmobile. It fires all the time at whatever is in the middle of the picture, which faces the
+// way the snowmobile does (see moveCamera in race.js), and what it hits is
 // gone until the run starts over: the track itself, everything standing on it or beside it, and bears.
 import * as T from '../vendor/three.module.min.js';
 import { V, nearest } from './body.js';
@@ -13,7 +14,6 @@ const TOUGH = 3; // hits until a stretch of track gives way
 const GLOW = 0.075; // seconds a shot can be seen
 const RED = 0xff1f3d;
 const SPARKS = [0xff4a3a, 0xffa04a, 0xffe2b0].map((c) => new T.Color(c));
-const HIGH = 0.1; // where the crosshair starts, above the middle: just over the rider's head
 
 export class Laser {
   constructor(race) {
@@ -22,7 +22,6 @@ export class Laser {
     Object.assign(this, { race, course, on: false, due: 0, kick: 0 });
     this.drawn = courseGroup?.userData || {};
     this.props = (land?.children[1]?.children || []).filter((m) => m.isInstancedMesh);
-    this.aim = new T.Vector2(0, HIGH);
     this.group = new T.Group();
     const flat = (color, opacity) => new T.MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false, fog: false });
     const bolt = (r) => new T.CylinderGeometry(r, r, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
@@ -86,7 +85,6 @@ export class Laser {
     this.on = on;
     this.mount.visible = on;
     this.due = 0;
-    this.aim.set(0, HIGH);
   }
 
   // Shooting right now
@@ -135,10 +133,10 @@ export class Laser {
 
   // What is under the crosshair: where, and what it is.
   sight() {
-    const { race, course, aim } = this;
+    const { race, course } = this;
     const { camera, mountain } = race.stage;
     const o = V().setFromMatrixPosition(camera.matrixWorld);
-    const d = V(aim.x, aim.y, 0.5).unproject(camera).sub(o).normalize();
+    const d = camera.getWorldDirection(V());
     const start = Math.max(0, V().copy(race.p).sub(o).dot(d)) + 1.3; // not the snowmobile itself
     const out = { t: RANGE, kind: null, d, p: V() };
     const a = o.clone().addScaledVector(d, start), b = V();
@@ -216,8 +214,7 @@ export class Laser {
       if (n >= TOUGH) this.blow(c, p, d);
       else this.scorch(c);
     } else if (kind === 'solid') {
-      race.sim.mown.add(i);
-      race.handle({ type: 'mow', index: i, kind: course.solids[i].kind, at: course.solids[i], v: this.shove(d, 13) });
+      this.fell(i, this.shove(d, 13));
     } else if (kind === 'cone') this.cone(i, this.shove(d, 14));
     else if (kind === 'bear') this.slay(i, this.shove(d, 9));
     else if (kind === 'ramp') this.ramp(i, d);
@@ -251,8 +248,8 @@ export class Laser {
     }));
   }
 
-  // A stretch of track falls to pieces, and takes what is on it along.
-  blow(c, p, d) {
+  // A stretch of track falls to pieces, and takes what is on it along. `many` if it is one of a whole row of them.
+  blow(c, p, d, many = false) {
     const { race, course, drawn } = this;
     const { samples } = course;
     const there = (i) => samples[i] && samples[i + 1]?.run === samples[i].run;
@@ -261,7 +258,12 @@ export class Laser {
     if (!own.length) return;
     for (const i of own) gone.add(i);
     this.faces(c, (g, from, count) => this.swap(g.attributes.position, from, count, (to, was) => { for (let k = 0; k < count; k++) to[from + k] = was[k % 3]; }));
-    for (const i of own) for (const far of [0, 1]) { this.caps.get(`${i}:${far}`)?.removeFromParent(); this.caps.delete(`${i}:${far}`); }
+    for (const i of own) for (const far of [0, 1]) {
+      const m = this.caps.get(`${i}:${far}`);
+      m?.removeFromParent();
+      m?.geometry.dispose();
+      this.caps.delete(`${i}:${far}`);
+    }
     for (const [i, far] of [[own[0] - 1, 1], [own.at(-1) + 1, 0]]) {
       if (!there(i) || gone.has(i) || (far ? !there(i + 1) : samples[i - 1]?.run !== samples[i].run) || !drawn.cap) continue;
       const m = drawn.cap(i, far);
@@ -273,11 +275,10 @@ export class Laser {
 
     const s = samples[own[Math.floor(own.length / 2)]];
     race.trails.wipe(s.p, s.w / 2 + 1.5);
-    this.shatter(s, own.length, d);
-    const look = race.stage.look;
-    race.debris(p, V().copy(d).multiplyScalar(2), 26, 7, 16, 4, race.stuff('ground', s.s, { ice: s.ice, soil: s.soil }));
-    race.spray.burst(p, V(0, 3, 0), 12, 9, null, SPARKS);
-    race.onEvent({ type: 'blast', what: 'track' });
+    this.shatter(s, own.length, d, many ? 2 : 5);
+    race.debris(p, V().copy(d).multiplyScalar(2), many ? 9 : 26, 7, many ? 6 : 16, 4, race.stuff('ground', s.s, { ice: s.ice, soil: s.soil }));
+    if (!many) race.spray.burst(p, V(0, 3, 0), 12, 9, null, SPARKS);
+    if (!many) race.onEvent({ type: 'blast', what: 'track' });
 
     const from = own[0] - 0.6, to = own.at(-1) + 1.6;
     const on = (o) => o.i + (o.f || 0) > from && o.i + (o.f || 0) < to;
@@ -286,14 +287,13 @@ export class Laser {
     course.ramps.forEach((o, i) => { if (o.s + o.reach > from && o.s - o.reach < to) this.ramp(i, d); });
     drawn.arches?.forEach((o, i) => { if (o.i > from && o.i < to) this.gate(i, d); });
     drawn.roadside?.list.forEach((o, i) => { if (o.i > from && o.i < to) this.board(i, d); });
-    return look;
   }
 
-  // Slabs of a broken stretch of track, `long` metres of it around a sample.
-  shatter(s, long, d) {
+  // Slabs of a broken stretch of track, `long` metres of it around a sample, and `most` of them across.
+  shatter(s, long, d, most) {
     const { look } = this.race.stage;
     const top = s.ice ? 0x7fcdf2 : s.soil ? SOIL[0] : look.snow;
-    const n = Math.max(2, Math.min(5, Math.round(s.w / 3)));
+    const n = Math.max(2, Math.min(most, Math.round(s.w / 3)));
     const turn = new T.Quaternion().setFromRotationMatrix(M.makeBasis(s.r, s.n, V().copy(s.t).negate()));
     const piece = (parts, x, h, r) => {
       const v = V().copy(d).multiplyScalar(3 + Math.random() * 4).addScaledVector(s.n, 1 + Math.random() * 6).addScaledVector(s.r, Math.sign(x) * Math.random() * 4);
@@ -313,6 +313,12 @@ export class Laser {
     if (!o.visible) return;
     o.visible = false;
     this.kept.push(() => { o.visible = true; });
+  }
+
+  fell(i, v) {
+    const o = this.course.solids[i];
+    this.race.sim.mown.add(i);
+    this.race.handle({ type: 'mow', index: i, kind: o.kind, at: o, v });
   }
 
   cone(i, v) {

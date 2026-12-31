@@ -23,7 +23,8 @@ Then go to http://localhost:8080.
 | C | First or third person, also while paused. In first person the view leans, rolls and falls with the skier | |
 | Esc | Pause | |
 | 1 | Admins only: on or off the snowmobile | |
-| 2 | Admins only: the snowmobile's laser gun, on or off. The mouse aims it | |
+| 2 | Admins only: the snowmobile's laser gun, on or off | |
+| 3 | Admins only: a missile from the snowmobile | |
 
 "Touch buttons" on the menu puts four buttons on the screen for left, right, down and up. They come on by themselves on phones and tablets, and stay off on computers, until you tick or untick the box yourself. Hold several at once, or slide from one to the next.
 
@@ -39,7 +40,7 @@ Every part of the body has its own hitbox: head, torso, upper and lower arms and
 
 A level is finished by touching the finish line, or the posts or crossbar of the finish gate, with any part of the body. Flying past without touching either does not count, but you can go back for it. Checkpoints are not places to restart from. They show how your time and speed compare with your best run, and all of them have to be passed, in order, for the finish to count.
 
-The snowmobile is for admins. It goes where it points, does 0 to 100 km/h in about a second, stops as hard, climbs anything, and backs up when you hold down at a standstill. It grips a good third better than skis, and slews a little in fast bends. Nothing knocks you off it: only leaving the run ends the ride. It mows down cones, rocks, trees and signs, which are gone until you start over, and bears run out of its way. Its laser gun fires about 15 times a second at the crosshair, and destroys whatever is there: the track itself, ramps, gates, poles, signs, everything standing on the run, trees and rocks on the mountain, and bears. Starting over puts it all back. A run with any time on it is never kept as a best run.
+The snowmobile is for admins. It goes where it points, does 0 to 100 km/h in about a second, stops as hard, climbs anything, and backs up when you hold down at a standstill. It grips a good third better than skis, and slews a little in fast bends. Nothing knocks you off it: only leaving the run ends the ride. It mows down cones, rocks, trees and signs, which are gone until you start over, and bears run out of its way. Its laser gun fires about 15 times a second at the middle of the picture, which faces the way the snowmobile does, and destroys whatever is there: the track itself, ramps, gates, poles, signs, everything standing on the run, trees and rocks on the mountain, and bears. Its missiles find their own way to whatever is nearest, either something standing on the run or a whole piece of track, but never the piece you are on. Starting over puts it all back. A run with any time on it is never kept as a best run.
 
 ## Skier
 
@@ -94,6 +95,7 @@ Levels made when there were still pieces with rows of cones or rocks load as str
 | `src/body.js` | How the skier stands, and the hitbox of each part of the body |
 | `src/snowmobile.js` | The admins' snowmobile: its looks, and where it ends up without its rider |
 | `src/laser.js` | The snowmobile's laser gun, and what it breaks |
+| `src/missiles.js` | The snowmobile's missiles, and what they go for |
 | `src/wreckage.js` | What the snowmobile mows down or shoots, flying off |
 | `src/boost.js` | Fire, sparks and smoke |
 | `src/looks.js` | What the skier can wear |

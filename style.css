@@ -89,7 +89,7 @@ select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px soli
 #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; }
 #hud button { pointer-events: auto; }
 #hud-hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(farthest-corner, rgb(214 18 18 / .45), rgb(160 0 0 / .95)); }
-#crosshair { position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px; } body.gun #view { cursor: none; }
+#crosshair { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; } body.gun #view { cursor: none; }
 #hud-level, #hud-gates, #hud-time, #hud-speed { background: rgb(18 38 61 / .84); }
 #hud-level, #hud-gates { position: absolute; left: 16px; display: grid; padding: 6px 14px; font-size: 20px; line-height: 1.2; font-weight: 700; }
 #hud-level { top: 12px; max-width: calc(100% - 220px); overflow-wrap: anywhere; } #hud-gates { bottom: 16px; max-width: calc(50% - 150px); } /* clear of the time */

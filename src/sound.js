@@ -264,8 +264,28 @@ export class Sound {
     o.stop(t + 0.07);
   }
 
+  // A missile leaving: a rush of air that rises and fades.
+  whoosh() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    s.buffer = this.noise;
+    f.type = 'bandpass';
+    f.Q.value = 0.8;
+    f.frequency.setValueAtTime(420, t);
+    f.frequency.exponentialRampToValueAtTime(1900, t + 0.35);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.28, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    s.connect(f).connect(g).connect(this.out);
+    s.start(t);
+    s.stop(t + 0.65);
+  }
+
   event(e) {
     if (e.type === 'shot') return this.zap();
+    if (e.type === 'missile') return this.whoosh();
+    if (e.type === 'blast' && e.what === 'missile') { this.thump(0.7); return this.tone(52, 0, 0.45, 0.3, 'sine'); }
     if (e.type === 'blast') return this.thump(e.what === 'sign' || e.what === 'tree' ? 0.1 : 0.3);
     if (e.type === 'step') return this.crunch(e.ice, e.soil);
     if (e.type === 'land' && e.air > 0.25) this.thump(Math.min(0.8, e.impact / 18));

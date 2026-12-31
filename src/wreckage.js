@@ -5,7 +5,7 @@ import { V } from './body.js';
 import { Course, EDGE, WALL_H, WALL_W } from './course.js';
 import { merge, paint } from './scenery.js';
 
-const MOST = 130; // pieces lying about at once
+const MOST = 170; // pieces lying about at once
 const PER_BOARD = 6; // corners of the picture on a sign
 
 export class Wreckage {

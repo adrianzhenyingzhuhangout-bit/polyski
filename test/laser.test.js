@@ -33,18 +33,85 @@ test('the gun is for the snowmobile only, and a run with it never counts', () =>
   assert.equal(race.laser.on, false, 'and it goes away with it');
 });
 
-test('it shoots many times a second, at what is under the crosshair', () => {
-  const { race, events, course } = riding(TRACKS[0]);
-  const goal = course.samples[12];
-  for (let i = 0; i < 120; i++) {
-    race.update(DT, {});
-    const at = goal.p.clone().project(race.stage.camera);
-    race.laser.aim.set(at.x, at.y);
-  }
+test('it shoots many times a second, at what is in the middle of the picture, where the snowmobile faces', () => {
+  const { race, events, course, stage } = riding(TRACKS[0]);
+  for (let i = 0; i < 120; i++) race.update(DT, { left: i > 20 });
   const shots = events.filter((e) => e === 'shot').length;
   assert.ok(shots >= 13 && shots <= 16, `${shots} shots in a second`);
-  assert.ok(course.gone?.has(12), 'the track there is gone');
-  assert.ok(!course.query(goal.p, Course.hit(), 0, -1, 1), 'and there is nothing to stand on');
+  const look = stage.camera.getWorldDirection(new T.Vector3()), f = race.sim.fwd(new T.Vector3());
+  look.y = f.y = 0;
+  assert.ok(look.angleTo(f) < 0.12, 'it looks where the snowmobile does');
+  race.laser.arm(false);
+  // Pointed at the snow until it gives way
+  const goal = course.samples[60];
+  for (let i = 0; i < 3; i++) {
+    stage.camera.position.copy(goal.p).addScaledVector(goal.n, 6).addScaledVector(goal.t, -3);
+    stage.camera.lookAt(goal.p);
+    stage.camera.updateMatrixWorld();
+    race.p.copy(stage.camera.position);
+    const at = race.laser.sight();
+    assert.equal(at.kind, 'track');
+    race.laser.strike(at);
+  }
+  assert.ok(course.gone?.size >= 3, 'the track there is gone');
+  assert.ok(!course.query(course.samples[[...course.gone][1]].p, Course.hit(), 0, -1, 1), 'and there is nothing to stand on');
+});
+
+test('getting off with the booster on leaves none of it on the skis', () => {
+  const race = new Race(stageFor(TRACKS[0]), { onEvent() {} });
+  race.mount();
+  for (let i = 0; i < 200; i++) race.update(DT, { boost: true });
+  assert.ok(race.sim.boosted && race.boost.group.visible && !race.sim.grounded);
+  race.mount();
+  const up = race.sim.v.y;
+  for (let i = 0; i < 30; i++) {
+    race.update(DT, { boost: true });
+    assert.ok(!race.sim.boosted && !race.sim.flying && !race.boost.group.visible);
+  }
+  assert.ok(race.sim.v.y < up - 1, 'and down it goes');
+});
+
+test('a missile takes out the nearest thing, but never the piece underneath', () => {
+  const at = (sample) => {
+    const { race, course, events } = riding(woods);
+    race.laser.arm(false);
+    const s = course.samples[sample];
+    race.sim.reset({ p: course.stand(s, 0), f: s.t.clone(), n: s.n.clone() }, 0);
+    race.sim.sled = true;
+    race.waiting = false;
+    race.update(DT, {});
+    return { race, course, events, s };
+  };
+  const { race, course, events, s } = at(20);
+  const goal = race.missiles.nearest();
+  assert.ok(goal.kind !== 'piece' || goal.i !== s.piece);
+  for (let i = 0; i < 60; i++) {
+    race.launch();
+    for (let k = 0; k < 900 && race.missiles.flying.length + race.missiles.breaking.length; k++) race.update(DT * 2, {});
+  }
+  assert.ok(events.filter((e) => e === 'missile').length > course.track.pieces.length - 2);
+  assert.ok(race.rode);
+  assert.equal(race.sim.mown.size, course.solids.length, 'everything goes in the end');
+  assert.equal(race.sim.slain.size, course.bears.length);
+  assert.equal(race.missiles.nearest(), null);
+  assert.equal(race.launch(), false, 'and then there is nothing to shoot at');
+  assert.ok(race.sim.grounded && race.sim.mode === 'ski', 'you are still standing');
+  const left = course.samples.filter((o, i) => course.samples[i + 1]?.run === o.run && !course.gone.has(i));
+  assert.ok(left.length && left.every((o) => o.piece === s.piece), 'on the only piece there is');
+  race.launch();
+  race.restart();
+  assert.equal(course.gone, null);
+  assert.equal(race.missiles.flying.length + race.missiles.breaking.length, 0);
+  // From the middle of a piece with nothing about, the next one goes as a whole
+  const two = at(20);
+  two.race.sim.mown = new Set(two.course.solids.keys());
+  two.race.sim.slain = new Set(two.course.bears.keys());
+  const next = two.race.missiles.nearest();
+  assert.equal(next.kind, 'piece');
+  two.race.launch();
+  for (let k = 0; k < 400; k++) two.race.update(DT * 2, {});
+  const own = two.course.samples.map((o, i) => [o, i]).filter(([o, i]) => o.piece === next.i && two.course.samples[i + 1]?.run === o.run);
+  assert.ok(own.length > 5 && own.every(([, i]) => two.course.gone.has(i)));
 });
 
 test('a hole in the track takes what is on it along, and all of it is back after a restart', () => {
