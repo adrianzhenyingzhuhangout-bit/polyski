@@ -460,12 +460,17 @@ function resetHud() {
   $('hint').querySelector('dl').hidden = hintDone;
   $('hint').querySelector('.keys').hidden = hintDone;
   $('hud-split').hidden = true;
+  const [name, by] = $('hud-level').children;
+  name.textContent = stage.track.name;
+  by.textContent = stage.track.by ? `by ${stage.track.by}` : '';
   gates();
 }
 
 function gates() {
   const total = stage.course.checkpoints.length;
-  $('hud-gates').textContent = race.replay ? 'Replay of your best run' : race.rode || race.sim.sled ? 'Snowmobile, does not count' : race.practice ? 'Practice, not timed for records' : total ? `Checkpoint ${Math.min(race.sim.nextGate, total)} of ${total}` : '';
+  const [count, note] = $('hud-gates').children;
+  count.textContent = total ? `Checkpoint ${Math.min(race.sim.nextGate, total)} of ${total}` : '';
+  note.textContent = race.replay ? 'Replay of your best run' : race.rode || race.sim.sled ? 'Snowmobile, does not count' : race.practice ? 'Practice, not timed for records' : '';
 }
 
 function restart() {

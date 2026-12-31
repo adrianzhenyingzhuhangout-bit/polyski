@@ -90,9 +90,10 @@ select, #ed-name, textarea { min-height: 44px; padding: 0 10px; border: 2px soli
 #hud button { pointer-events: auto; }
 #hud-hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(farthest-corner, rgb(214 18 18 / .45), rgb(160 0 0 / .95)); }
 #crosshair { position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px; } body.gun #view { cursor: none; }
-#hud-gates, #hud-time, #hud-speed { background: rgb(18 38 61 / .84); }
-#hud-gates { padding: 2px 14px; } #hud-gates:empty { display: none; }
-#hud-top { position: absolute; left: 20px; top: 16px; display: flex; gap: 14px; align-items: baseline; font-size: 20px; font-weight: 700; }
+#hud-level, #hud-gates, #hud-time, #hud-speed { background: rgb(18 38 61 / .84); }
+#hud-level, #hud-gates { position: absolute; left: 16px; display: grid; padding: 6px 14px; font-size: 20px; line-height: 1.2; font-weight: 700; }
+#hud-level { top: 12px; max-width: calc(100% - 220px); overflow-wrap: anywhere; } #hud-gates { bottom: 16px; max-width: calc(50% - 150px); } /* clear of the time */
+#hud-level small, #hud-gates small { font-size: 15px; font-weight: 500; } #hud-gates:not(:has(:not(:empty))) { display: none; }
 .diff { display: flex; gap: 6px; justify-content: center; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
 .diff:empty { display: none; }
 .diff span { padding: 2px 16px; background: var(--ink); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); white-space: nowrap; }
@@ -187,10 +188,12 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
   #menu header h2 { font-size: 24px; } .toggles > * { min-height: 44px; } #tabs { margin-left: -16px; margin-right: -16px; padding: 0 8px; }
   #menu #runs { margin: 0 -16px; min-height: 100px; } #runs button { padding: 0 16px; min-height: 46px; }
   #run-info { min-height: 48px; } #run-info svg { width: 44px; height: 44px; }
+  #hud-level { left: 12px; padding: 4px 12px; font-size: 17px; } #hud-level small { font-size: 14px; } #hud-split { top: 88px; }
+  body.touch #touch { bottom: 112px; } #hud-gates { left: 12px; bottom: 78px; display: flex; gap: 0 12px; align-items: baseline; max-width: calc(100% - 24px); padding: 2px 12px; font-size: 16px; } #hud-gates small { font-size: 14px; }
   #hud-time { left: 12px; transform: none; padding: 8px 18px; font-size: 30px; }
   #hud-speed { right: 12px; padding: 4px 12px 8px; } #hud-speed b { font-size: 30px; }
   #slide { width: 110px; margin-left: auto; }
-  #hint { grid-template-columns: 1fr; top: 70px; padding: 14px 16px; } .keys { display: none; }
+  #hint { grid-template-columns: 1fr; top: 88px; padding: 14px 16px; } .keys { display: none; }
   #ed-panel { width: auto; left: 12px; top: auto; bottom: 212px; max-height: 34%; }
   #ed-stats { bottom: calc(100% + 56px); }
 }
@@ -206,7 +209,7 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
 @media (max-height: 460px) and (min-width: 621px) { /* a phone held sideways */
   #menu #runs { flex-basis: 96px; min-height: 96px; } #run-info p { line-height: 1.25; }
   #menu nav button { min-height: 52px; font-size: 21px; } .toggles > * { min-height: 38px; }
-  body.touch #hint { top: 58px; width: min(400px, calc(100% - 360px)); padding: 8px 14px; gap: 4px; } body.touch #hint dl { font-size: 13px; line-height: 1.25; } body.touch #hint p { font-size: 18px; }
+  body.touch #hint { top: 72px; width: min(400px, calc(100% - 360px)); padding: 8px 14px; gap: 4px; } body.touch #hint dl { font-size: 13px; line-height: 1.25; } body.touch #hint p { font-size: 18px; }
 }
 @media (max-width: 1180px) and (min-width: 621px) { #ed-stats { left: 12px; right: auto; bottom: calc(100% + 62px); } } /* clear of the buttons */
 
@@ -225,7 +228,7 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
 
   #menu > :not(#run-info, #run-actions, #runs, #look, #tabs, #custom-actions, .toggles),
   #tabs > *, #menu nav > *, #run-actions > *, #admin-actions > *, #custom-actions > *, .toggles > *, .reveal:is(#runs, #look, #run-info) > *,
-  #hud-gates, #hud-buttons > *, #hud-time, #hud-speed, #hud-split > *, #hint, #hint > *, #touch > *,
+  #hud-level, #hud-gates, #hud-buttons > *, #hud-time, #hud-speed, #hud-split > *, #hint, #hint > *, #touch > *,
   #card > :not(.row, .diff), #card .row > *, #card .diff > *,
   #editor header > *, #ed-tools > *, #ed-add > *, #ed-stats, #ed-note, #ed-strip.reveal > *, #ed-strip > .fresh,
   #ed-panel.reveal :is(h2, #ed-params > *, .row > *, #ed-from),
@@ -242,7 +245,7 @@ dialog textarea { width: 100%; margin: 12px 0; padding: 10px; font: 14px/1.4 ui-
   #tabs { --at: 1; } #runs { --at: 2; } #look { --at: 1; } #run-actions { --at: 4; } #admin-actions, #custom-actions, .toggles { --at: 6; }
   #look + .outfit { --at: 8; }
   [data-view=levels] #run-actions > * { animation-name: slide-again; }
-  #hud-gates { --x: -120%; } #hud-buttons > * { --x: 120px; } #hud-time { --y: 90px; } #hud-speed { --x: 120%; }
+  #hud-level, #hud-gates { --x: -120%; } #hud-buttons > * { --x: 120px; } #hud-time { --y: 90px; } #hud-speed { --x: 120%; }
   #hud-split > * { --y: -60px; } #hint { --y: -60px; } #hint > * { --x: -40px; --y: 0; --at: 2; } #touch > * { --y: 90px; }
   #card { --y: 70px; animation-name: slide; } #card > * { --y: 28px; } #card .diff > *, #card .row > * { --y: 28px; } #card .diff { --at: 3; } #card .row { --at: 4; }
   #editor header { --y: -100%; } #editor header > * { --y: -40px; }
